@@ -4,7 +4,7 @@ dateAdded: 2026-11-30
 image: "windward-slope.jpg"
 alt: "An abstract landscape painting with a pale cream wedge and dark charcoal shapes below washes of sage green and blue."
 sold: false
-draft: true
+draft: false
 price: 650.00
 medium: "Acrylic on canvas"
 modelGlb: "/models/windward-slope.glb"
