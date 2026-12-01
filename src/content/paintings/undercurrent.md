@@ -1,5 +1,6 @@
 ---
-title: "Undercurrent"
+slugHistory: "undercurrent"
+title: "Undercurrent - Print"
 dateAdded: 2026-10-27
 image: "undercurrent.jpg"
 alt: "Wide abstract painting of sloping teal, navy, cream and peach shapes with thin grey sketch lines."
