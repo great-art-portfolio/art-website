@@ -5,7 +5,7 @@ image: "where-water-turns.jpg"
 alt: "Abstract painting with a central turquoise and black oval surrounded by sweeping white and blue curves, muted green, and dark shapes."
 sold: false
 draft: false
-price: 780.00
+price: 850.00
 widthIn: 42
 heightIn: 24
 depthIn: 0.8
