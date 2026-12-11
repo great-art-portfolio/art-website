@@ -47,7 +47,7 @@ export const it: Strings = {
   home: {
     tagline: "Originali di natura e astratti, dipinti a mano",
     headline: "Dipinti originali, dallo studio",
-    lede: "Originali di natura e astratti, dipinti a mano e venduti direttamente dallo studio. Quello che vedi è il dipinto vero — e quando un originale viene venduto, restano solo le sue stampe.",
+    lede: "Originali di natura e astratti, dipinti a mano e venduti direttamente dallo studio. Quello che vedi è il dipinto vero.",
     browse: "Sfoglia la collezione",
     getNotified: "Ricevi un avviso per le nuove opere",
     points: [
@@ -58,7 +58,7 @@ export const it: Strings = {
     aboutEyebrow: "Dallo studio",
     aboutTitle: (place: string) => `Dipinti a ${place}`,
     about: [
-      "Barbara Straka dipinge la natura e l’astrazione nel suo studio di Calgary — la luce della prateria, acque tranquille e studi di colore a metà strada tra paesaggio ed emozione. Ogni opera qui nasce come originale, e la maggior parte è disponibile anche in stampa. Quando un originale viene venduto, non torna più — ma le sue stampe restano.",
+      "Barbara Straka dipinge la natura e l’astrazione nel suo studio di Calgary — la luce della prateria, acque tranquille e studi di colore a metà strada tra paesaggio ed emozione. Ogni opera qui nasce come originale, e la maggior parte è disponibile anche in stampa.",
       "Qui tutto si vende direttamente dallo studio: il prezzo indicato è il prezzo pieno, e la spedizione si organizza insieme dopo l’acquisto. Per chiedere di un’opera, aprila e tocca <strong>Ti interessa?</strong> — il tuo messaggio arriva direttamente all’artista.",
     ],
   },

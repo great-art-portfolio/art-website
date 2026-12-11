@@ -57,7 +57,7 @@ export const pl: Strings = {
   home: {
     tagline: "Oryginały — przyroda i abstrakcja, malowane ręcznie",
     headline: "Oryginalne obrazy, prosto z pracowni",
-    lede: "Oryginalne obrazy przyrody i abstrakcje, malowane ręcznie i sprzedawane bezpośrednio z pracowni. To, co widzisz, to prawdziwy obraz — a gdy oryginał zostanie sprzedany, zostają już tylko jego reprodukcje.",
+    lede: "Oryginalne obrazy przyrody i abstrakcje, malowane ręcznie i sprzedawane bezpośrednio z pracowni. To, co widzisz, to prawdziwy obraz.",
     browse: "Zobacz kolekcję",
     getNotified: "Powiadom mnie o nowych pracach",
     points: [
@@ -68,7 +68,7 @@ export const pl: Strings = {
     aboutEyebrow: "Z pracowni",
     aboutTitle: (place: string) => `Malowane w ${place}`,
     about: [
-      "Barbara Straka maluje przyrodę i abstrakcję w swojej pracowni w Calgary — światło prerii, spokojną wodę i studia koloru, które sytuują się gdzieś między pejzażem a uczuciem. Każda praca zaczyna się tu jako oryginał — większość jest też dostępna jako reprodukcja. Sprzedany oryginał znika na dobre — ale jego reprodukcje pozostają.",
+      "Barbara Straka maluje przyrodę i abstrakcję w swojej pracowni w Calgary — światło prerii, spokojną wodę i studia koloru, które sytuują się gdzieś między pejzażem a uczuciem. Każda praca zaczyna się tu jako oryginał — większość jest też dostępna jako reprodukcja.",
       "Wszystko tutaj sprzedawane jest bezpośrednio z pracowni: podana cena to cena pełna, a wysyłkę ustalamy wspólnie po zakupie. Aby zapytać o pracę, otwórz ją i dotknij <strong>Interesuje Cię?</strong> — Twoja wiadomość trafi prosto do artystki.",
     ],
   },

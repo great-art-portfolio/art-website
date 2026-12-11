@@ -48,7 +48,7 @@ export const es: Strings = {
   home: {
     tagline: "Originales de naturaleza y abstractos, pintados a mano",
     headline: "Pinturas originales, desde el estudio",
-    lede: "Originales de naturaleza y abstractos, pintados a mano y vendidos directamente desde el estudio. Lo que ve es la pintura real — y cuando se vende un original, solo quedan sus reproducciones.",
+    lede: "Originales de naturaleza y abstractos, pintados a mano y vendidos directamente desde el estudio. Lo que ve es la pintura real.",
     browse: "Ver la colección",
     getNotified: "Reciba avisos de obras nuevas",
     points: [
@@ -59,7 +59,7 @@ export const es: Strings = {
     aboutEyebrow: "Desde el estudio",
     aboutTitle: (place: string) => `Pintado en ${place}`,
     about: [
-      "Barbara Straka pinta naturaleza y abstracción en su estudio de Calgary — luz de la pradera, aguas tranquilas y estudios de color que quedan en algún lugar entre el paisaje y el sentimiento. Cada obra aquí nace como un original — la mayoría también está disponible en reproducción. Cuando un original se vende, se va para siempre — aunque sus reproducciones siguen vivas.",
+      "Barbara Straka pinta naturaleza y abstracción en su estudio de Calgary — luz de la pradera, aguas tranquilas y estudios de color que quedan en algún lugar entre el paisaje y el sentimiento. Cada obra aquí nace como un original — la mayoría también está disponible en reproducción.",
       "Todo aquí se vende directamente desde el estudio: el precio indicado es el precio completo, y el envío se coordina juntos después de la compra. Para preguntar por una obra, ábrala y toque <strong>¿Le interesa?</strong> — su mensaje le llega directo a la artista.",
     ],
   },

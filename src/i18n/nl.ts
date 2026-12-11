@@ -48,7 +48,7 @@ export const nl: Strings = {
   home: {
     tagline: "Originele natuur- en abstracte werken, met de hand geschilderd",
     headline: "Originele schilderijen, uit het atelier",
-    lede: "Originele natuur- en abstracte werken, met de hand geschilderd en rechtstreeks vanuit het atelier verkocht. Wat u ziet is het echte schilderij — en is een origineel verkocht, dan blijven alleen de prints over.",
+    lede: "Originele natuur- en abstracte werken, met de hand geschilderd en rechtstreeks vanuit het atelier verkocht. Wat u ziet is het echte schilderij.",
     browse: "Bekijk de collectie",
     getNotified: "Ontvang bericht over nieuw werk",
     points: [
@@ -59,7 +59,7 @@ export const nl: Strings = {
     aboutEyebrow: "Uit het atelier",
     aboutTitle: (place: string) => `Geschilderd in ${place}`,
     about: [
-      "Barbara Straka schildert natuur en abstractie in haar atelier in Calgary — prairielicht, stil water en kleurstudies die ergens tussen landschap en gevoel in zitten. Elk werk hier begint als origineel — de meeste zijn ook als print verkrijgbaar. Is een origineel verkocht, dan is het voorgoed weg — maar de prints blijven bestaan.",
+      "Barbara Straka schildert natuur en abstractie in haar atelier in Calgary — prairielicht, stil water en kleurstudies die ergens tussen landschap en gevoel in zitten. Elk werk hier begint als origineel — de meeste zijn ook als print verkrijgbaar.",
       "Alles hier wordt rechtstreeks vanuit het atelier verkocht: de vermelde prijs is de volledige prijs, en de verzending regelen we samen na aankoop. Wilt u iets vragen over een werk? Open het en tik op <strong>Interesse?</strong> — uw bericht gaat rechtstreeks naar de kunstenaar.",
     ],
   },

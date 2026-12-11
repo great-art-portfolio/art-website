@@ -54,7 +54,7 @@ export const en = {
   home: {
     tagline: "Nature & abstract originals, painted by hand",
     headline: "Original paintings, from the studio",
-    lede: "Nature and abstract originals, painted by hand and sold directly from the studio. What you see is the actual painting — and when an original sells, only its prints remain.",
+    lede: "Nature and abstract originals, painted by hand and sold directly from the studio. What you see is the actual painting.",
     browse: "Browse the collection",
     getNotified: "Get notified of new work",
     points: [
@@ -65,7 +65,7 @@ export const en = {
     aboutEyebrow: "From the studio",
     aboutTitle: (place: string) => `Painted in ${place}`,
     about: [
-      "Barbara Straka paints nature and abstraction from her Calgary studio — prairie light, quiet water, and colour studies that sit somewhere between landscape and feeling. Every piece here starts as an original — most are also available as prints. When an original sells, it's gone for good — though its prints live on.",
+      "Barbara Straka paints nature and abstraction from her Calgary studio — prairie light, quiet water, and colour studies that sit somewhere between landscape and feeling. Every piece here starts as an original — most are also available as prints.",
       "Everything here sells directly from the studio: the listed price is the full price, and shipping is arranged together after purchase. To ask about a piece, open it and tap <strong>Interested?</strong> — your note goes straight to the artist.",
     ],
   },

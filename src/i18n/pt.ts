@@ -47,7 +47,7 @@ export const pt: Strings = {
   home: {
     tagline: "Originais de natureza e abstratos, pintados à mão",
     headline: "Pinturas originais, direto do ateliê",
-    lede: "Originais de natureza e abstratos, pintados à mão e vendidos direto do ateliê. O que você vê é a pintura de verdade — e, quando um original é vendido, ficam só as reproduções.",
+    lede: "Originais de natureza e abstratos, pintados à mão e vendidos direto do ateliê. O que você vê é a pintura de verdade.",
     browse: "Ver a coleção",
     getNotified: "Receba avisos de obras novas",
     points: [
@@ -58,7 +58,7 @@ export const pt: Strings = {
     aboutEyebrow: "Do ateliê",
     aboutTitle: (place: string) => `Pintado em ${place}`,
     about: [
-      "Barbara Straka pinta natureza e abstração em seu ateliê em Calgary — a luz das pradarias, águas tranquilas e estudos de cor que ficam em algum lugar entre a paisagem e o sentimento. Cada obra aqui nasce como original — a maioria também está disponível em reprodução. Quando um original é vendido, ele se vai para sempre — mas suas reproduções continuam.",
+      "Barbara Straka pinta natureza e abstração em seu ateliê em Calgary — a luz das pradarias, águas tranquilas e estudos de cor que ficam em algum lugar entre a paisagem e o sentimento. Cada obra aqui nasce como original — a maioria também está disponível em reprodução.",
       "Tudo aqui é vendido direto do ateliê: o preço anunciado é o preço total, e o envio é combinado junto após a compra. Para perguntar sobre uma obra, abra-a e toque em <strong>Tem interesse?</strong> — sua mensagem vai direto para a artista.",
     ],
   },

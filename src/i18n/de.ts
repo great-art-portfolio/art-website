@@ -50,7 +50,7 @@ export const de: Strings = {
   home: {
     tagline: "Natur- und abstrakte Originale, von Hand gemalt",
     headline: "Originalgemälde, direkt aus dem Atelier",
-    lede: "Natur- und abstrakte Originale, von Hand gemalt und direkt aus dem Atelier verkauft. Was Sie sehen, ist das echte Gemälde — und wenn ein Original verkauft ist, bleiben nur noch seine Drucke.",
+    lede: "Natur- und abstrakte Originale, von Hand gemalt und direkt aus dem Atelier verkauft. Was Sie sehen, ist das echte Gemälde.",
     browse: "Zur Sammlung",
     getNotified: "Über neue Werke informiert werden",
     points: [
@@ -61,7 +61,7 @@ export const de: Strings = {
     aboutEyebrow: "Aus dem Atelier",
     aboutTitle: (place: string) => `Gemalt in ${place}`,
     about: [
-      "Barbara Straka malt Natur und Abstraktion in ihrem Atelier in Calgary — Prärielicht, stilles Wasser und Farbstudien, die irgendwo zwischen Landschaft und Gefühl liegen. Jedes Stück hier beginnt als Original — die meisten gibt es auch als Druck. Ist ein Original verkauft, ist es für immer fort — seine Drucke aber bleiben.",
+      "Barbara Straka malt Natur und Abstraktion in ihrem Atelier in Calgary — Prärielicht, stilles Wasser und Farbstudien, die irgendwo zwischen Landschaft und Gefühl liegen. Jedes Stück hier beginnt als Original — die meisten gibt es auch als Druck.",
       "Alles hier wird direkt aus dem Atelier verkauft: Der angegebene Preis ist der volle Preis, und der Versand wird nach dem Kauf gemeinsam abgestimmt. Um nach einem Werk zu fragen, öffnen Sie es und tippen Sie auf <strong>Interesse?</strong> — Ihre Nachricht geht direkt an die Künstlerin.",
     ],
   },

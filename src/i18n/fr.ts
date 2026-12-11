@@ -50,7 +50,7 @@ export const fr: Strings = {
   home: {
     tagline: "Originaux nature et abstraits, peints à la main",
     headline: "Des tableaux originaux, tout droit de l’atelier",
-    lede: "Des originaux nature et abstraits, peints à la main et vendus directement par l’atelier. Ce que vous voyez, c’est le vrai tableau — et quand un original est vendu, il n’en reste que les reproductions.",
+    lede: "Des originaux nature et abstraits, peints à la main et vendus directement par l’atelier. Ce que vous voyez, c’est le vrai tableau.",
     browse: "Parcourir la collection",
     getNotified: "Recevoir les nouvelles œuvres par courriel",
     points: [
@@ -61,7 +61,7 @@ export const fr: Strings = {
     aboutEyebrow: "De l’atelier",
     aboutTitle: (place: string) => `Peint à ${place}`,
     about: [
-      "Barbara Straka peint la nature et l’abstraction dans son atelier de Calgary — lumière des prairies, eaux calmes et études de couleur, quelque part entre paysage et émotion. Chaque pièce présentée ici est d’abord un original — la plupart existent aussi en reproduction. Quand un original est vendu, il part pour de bon — mais ses reproductions lui survivent.",
+      "Barbara Straka peint la nature et l’abstraction dans son atelier de Calgary — lumière des prairies, eaux calmes et études de couleur, quelque part entre paysage et émotion. Chaque pièce présentée ici est d’abord un original — la plupart existent aussi en reproduction.",
       "Tout se vend ici directement par l’atelier : le prix affiché est le prix complet, et l’expédition s’organise ensemble après l’achat. Pour vous renseigner sur une pièce, ouvrez-la et touchez <strong>Ça vous intéresse ?</strong> — votre mot arrive directement à l’artiste.",
     ],
   },
