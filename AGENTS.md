@@ -41,6 +41,10 @@ here, check whether Google has fixed it, and tell the owner when it has:
   then open Google's Astronaut sample through Scene Viewer and see whether
   it stays open.
 
+Last checked on the S24 on 2026-12-10: still closes within a second
+(Google app 17.82.15, ARCore 1.58). The threads going quiet proves
+nothing; only the phone does.
+
 Once it's fixed nothing needs changing: the bounce stops, so the relabel
 never shows. Keep our viewer as the fallback.
 
