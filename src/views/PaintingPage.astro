@@ -29,8 +29,11 @@ const { painting, locale = "en" } = Astro.props;
 const s = t(locale);
 const { Content } = await render(painting);
 // Without a model file, omit the wall preview instead of showing an empty
-// viewer.
-const modelGlb = modelGlbOrEmpty(painting.data.modelGlb);
+// viewer. Without her width and height too: the model is then a 24-inch-wide
+// guess, and a buyer would hang the wrong size on their wall.
+const measured =
+  (painting.data.widthIn ?? 0) > 0 && (painting.data.heightIn ?? 0) > 0;
+const modelGlb = measured ? modelGlbOrEmpty(painting.data.modelGlb) : "";
 const mdPath =
   painting.filePath ??
   `src/content/paintings/${painting.id.endsWith(".md") ? painting.id : `${painting.id}.md`}`;

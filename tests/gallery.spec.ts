@@ -16,6 +16,7 @@ interface Painting {
   draft: boolean;
   price: string;
   modelGlb: string;
+  measured: boolean;
 }
 
 function loadPaintings(): Painting[] {
@@ -38,6 +39,9 @@ function loadPaintings(): Painting[] {
         draft: /^draft:\s*true/m.test(raw),
         price: raw.match(/^price:\s*([\d.]+)/m)?.[1] ?? "0",
         modelGlb: raw.match(/^modelGlb:\s*"([^"]+)"/m)?.[1] ?? "",
+        measured:
+          /^widthIn:\s*[\d.]*[1-9]/m.test(raw) &&
+          /^heightIn:\s*[\d.]*[1-9]/m.test(raw),
       };
     });
 }
@@ -256,8 +260,9 @@ for (const p of published) {
       await expect(
         page.locator('#inquiry-form input[name="website"]'),
       ).toHaveCount(1);
-      // The AR section appears only when the frontmatter lists models.
-      if (p.modelGlb === "") {
+      // The AR section appears only when the frontmatter lists models and
+      // her width and height (unmeasured, the model is only a guess).
+      if (p.modelGlb === "" || !p.measured) {
         await expect(page.locator("#ar-mount")).toHaveCount(0);
         const glb = await page.locator("main.detail").getAttribute("data-glb");
         expect(glb ?? "").toBe("");
@@ -301,7 +306,9 @@ test("page share stays parked behind its flag", async ({ page }) => {
 test("inquiry comes before the wall preview, skeleton holds the stage", async ({
   page,
 }) => {
-  const [target] = available.filter((p) => p.modelGlb !== "") as [Painting];
+  const [target] = available.filter((p) => p.modelGlb !== "" && p.measured) as [
+    Painting,
+  ];
   // The skeleton is in the served HTML. The poster replaces it on load, so
   // check the source rather than the live DOM.
   const html = await (

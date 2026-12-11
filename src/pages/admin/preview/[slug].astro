@@ -21,7 +21,11 @@ export async function getStaticPaths() {
 
 const { painting } = Astro.props;
 const { Content } = await render(painting);
-const modelGlb = modelGlbOrEmpty(painting.data.modelGlb);
+// As buyers will see it: no wall preview until she's entered a width and
+// height (PaintingPage.astro).
+const measured =
+  (painting.data.widthIn ?? 0) > 0 && (painting.data.heightIn ?? 0) > 0;
+const modelGlb = measured ? modelGlbOrEmpty(painting.data.modelGlb) : "";
 const meta = [
   painting.data.medium,
   formatDimensions(

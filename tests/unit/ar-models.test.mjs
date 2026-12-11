@@ -54,6 +54,9 @@ describe("AR models match the tape measurements", () => {
         glb.length < 512 * 1024,
         `model is bloated: ${glb.length} bytes`,
       );
+      // Unmeasured, the model is a 24-inch-wide guess and the buyer page
+      // hides it (PaintingPage.astro): there's no tape size to match yet.
+      if (!(Number(fm.widthIn) > 0 && Number(fm.heightIn) > 0)) return;
       const { min, max } = boxExtents(glb);
       const want = [
         Number(fm.widthIn) * IN_TO_M,
