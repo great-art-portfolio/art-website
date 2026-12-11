@@ -47,7 +47,7 @@ export const it: Strings = {
   home: {
     tagline: "Originali di natura e astratti, dipinti a mano",
     headline: "Dipinti originali, dallo studio",
-    lede: "Originali di natura e astratti, dipinti a mano e venduti direttamente dallo studio. Quello che vedi è il dipinto vero.",
+    lede: "Originali di natura e astratti, dipinti a mano e venduti direttamente dallo studio.",
     browse: "Sfoglia la collezione",
     getNotified: "Ricevi un avviso per le nuove opere",
     points: [

@@ -50,7 +50,7 @@ export const de: Strings = {
   home: {
     tagline: "Natur- und abstrakte Originale, von Hand gemalt",
     headline: "Originalgemälde, direkt aus dem Atelier",
-    lede: "Natur- und abstrakte Originale, von Hand gemalt und direkt aus dem Atelier verkauft. Was Sie sehen, ist das echte Gemälde.",
+    lede: "Natur- und abstrakte Originale, von Hand gemalt und direkt aus dem Atelier verkauft.",
     browse: "Zur Sammlung",
     getNotified: "Über neue Werke informiert werden",
     points: [

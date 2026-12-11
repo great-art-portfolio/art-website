@@ -50,7 +50,7 @@ export const fr: Strings = {
   home: {
     tagline: "Originaux nature et abstraits, peints à la main",
     headline: "Des tableaux originaux, tout droit de l’atelier",
-    lede: "Des originaux nature et abstraits, peints à la main et vendus directement par l’atelier. Ce que vous voyez, c’est le vrai tableau.",
+    lede: "Des originaux nature et abstraits, peints à la main et vendus directement par l’atelier.",
     browse: "Parcourir la collection",
     getNotified: "Recevoir les nouvelles œuvres par courriel",
     points: [

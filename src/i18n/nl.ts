@@ -48,7 +48,7 @@ export const nl: Strings = {
   home: {
     tagline: "Originele natuur- en abstracte werken, met de hand geschilderd",
     headline: "Originele schilderijen, uit het atelier",
-    lede: "Originele natuur- en abstracte werken, met de hand geschilderd en rechtstreeks vanuit het atelier verkocht. Wat u ziet is het echte schilderij.",
+    lede: "Originele natuur- en abstracte werken, met de hand geschilderd en rechtstreeks vanuit het atelier verkocht.",
     browse: "Bekijk de collectie",
     getNotified: "Ontvang bericht over nieuw werk",
     points: [

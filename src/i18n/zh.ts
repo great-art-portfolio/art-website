@@ -45,7 +45,7 @@ export const zh: Strings = {
   home: {
     tagline: "手绘的自然与抽象原作",
     headline: "来自工作室的原创画作",
-    lede: "手绘的自然与抽象原作，由工作室直接出售。你看到的就是真实的画作。",
+    lede: "手绘的自然与抽象原作，由工作室直接出售。",
     browse: "浏览作品集",
     getNotified: "订阅新作通知",
     points: [

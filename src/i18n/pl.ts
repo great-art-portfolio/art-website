@@ -57,7 +57,7 @@ export const pl: Strings = {
   home: {
     tagline: "Oryginały — przyroda i abstrakcja, malowane ręcznie",
     headline: "Oryginalne obrazy, prosto z pracowni",
-    lede: "Oryginalne obrazy przyrody i abstrakcje, malowane ręcznie i sprzedawane bezpośrednio z pracowni. To, co widzisz, to prawdziwy obraz.",
+    lede: "Oryginalne obrazy przyrody i abstrakcje, malowane ręcznie i sprzedawane bezpośrednio z pracowni.",
     browse: "Zobacz kolekcję",
     getNotified: "Powiadom mnie o nowych pracach",
     points: [

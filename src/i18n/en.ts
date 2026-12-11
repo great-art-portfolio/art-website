@@ -54,7 +54,7 @@ export const en = {
   home: {
     tagline: "Nature & abstract originals, painted by hand",
     headline: "Original paintings, from the studio",
-    lede: "Nature and abstract originals, painted by hand and sold directly from the studio. What you see is the actual painting.",
+    lede: "Nature and abstract originals, painted by hand and sold directly from the studio.",
     browse: "Browse the collection",
     getNotified: "Get notified of new work",
     points: [

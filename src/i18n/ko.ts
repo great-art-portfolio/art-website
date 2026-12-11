@@ -47,7 +47,7 @@ export const ko: Strings = {
   home: {
     tagline: "손으로 그린 자연과 추상 원화",
     headline: "작업실에서 바로 온 원화",
-    lede: "손으로 그린 자연과 추상 원화를 작업실에서 직접 판매해요. 화면에 보이는 그림이 바로 실제 작품이에요.",
+    lede: "손으로 그린 자연과 추상 원화를 작업실에서 직접 판매해요.",
     browse: "컬렉션 둘러보기",
     getNotified: "새 작품 소식 받기",
     points: [

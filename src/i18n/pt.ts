@@ -47,7 +47,7 @@ export const pt: Strings = {
   home: {
     tagline: "Originais de natureza e abstratos, pintados à mão",
     headline: "Pinturas originais, direto do ateliê",
-    lede: "Originais de natureza e abstratos, pintados à mão e vendidos direto do ateliê. O que você vê é a pintura de verdade.",
+    lede: "Originais de natureza e abstratos, pintados à mão e vendidos direto do ateliê.",
     browse: "Ver a coleção",
     getNotified: "Receba avisos de obras novas",
     points: [
