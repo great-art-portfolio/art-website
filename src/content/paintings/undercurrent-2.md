@@ -3,7 +3,7 @@ title: "Undercurrent"
 dateAdded: 2026-12-22
 image: "undercurrent-2.jpg"
 alt: ""
-sold: false
+sold: true
 draft: false
 price: 650.00
 widthIn: 24
