@@ -1,5 +1,6 @@
 ---
-title: "Endurance Under Pressure"
+slugHistory: "endurance-under-pressure"
+title: "Endurance Under Pressure- Reserved"
 dateAdded: 2026-10-27
 image: "endurance-under-pressure.jpg"
 alt: "Abstract painting with a large off-white shape in the centre surrounded by dark brown brushwork with ochre accent."
