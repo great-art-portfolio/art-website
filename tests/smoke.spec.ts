@@ -475,31 +475,32 @@ test("public header becomes a bar only once the page scrolls", async ({
     .toMatch(/blur\(/);
 });
 
-test("the moving gallery background limits paper grain to a small tile", async ({
+test("the gallery drifts an inline SVG with a small paper grain tile", async ({
   page,
 }) => {
-  // A full-image noise filter left entire sections blank on a return
-  // swipe in Android Firefox. A settled screenshot misses that stall.
+  // A settled screenshot misses the blank frames on fast Firefox swipes.
+  // Keep both the inline rendering and the bounded noise filter.
   await page.goto("/");
-  const filters = await page
-    .locator("#background")
-    .evaluate(async (img: HTMLImageElement) => {
-      const response = await fetch(img.currentSrc);
-      const svg = new DOMParser().parseFromString(
-        await response.text(),
-        "image/svg+xml",
-      );
-      return [...svg.querySelectorAll("[filter]")].map((el) => {
-        const tile = el.closest("pattern");
-        return tile === null
-          ? null
-          : [
-              Number(tile.getAttribute("width")),
-              Number(tile.getAttribute("height")),
-            ];
-      });
-    });
+  const backdrop = page.locator("svg#background");
+  await expect(backdrop).toHaveAttribute(
+    "preserveAspectRatio",
+    "xMidYMid slice",
+  );
+  await expect(backdrop).toHaveCSS("animation-name", /blob-drift/);
+  const filters = await backdrop.locator("[filter]").evaluateAll((elements) =>
+    elements.map((el) => {
+      const tile = el.closest("pattern");
+      return tile === null
+        ? null
+        : [
+            Number(tile.getAttribute("width")),
+            Number(tile.getAttribute("height")),
+          ];
+    }),
+  );
   expect(filters).toEqual([[64, 64]]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(backdrop).toHaveCSS("animation-name", "none");
 });
 
 test("print media hides the fixed wash and backdrop on QR sheets", async ({

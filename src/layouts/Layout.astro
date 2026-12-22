@@ -73,17 +73,15 @@ const {
   backdrop = "warm",
 } = Astro.props;
 
-// Each studio page gets its own wash, drawn with the same layer and opacity
-// as the default.
-const backdropSrc = (
-  {
-    warm: background,
-    collection: backgroundCollection,
-    banner: backgroundBanner,
-    metrics: backgroundMetrics,
-    guide: backgroundGuide,
-  } as const
-)[backdrop].src;
+// Keep the drifting wash as inline vectors. Scaling an external SVG image
+// stalled painting during fast swipes in Android Firefox.
+const Backdrop = {
+  warm: background,
+  collection: backgroundCollection,
+  banner: backgroundBanner,
+  metrics: backgroundMetrics,
+  guide: backgroundGuide,
+}[backdrop];
 
 // Use the path only. The static build renders with a placeholder origin,
 // so a full URL would be wrong on every real host.
@@ -331,11 +329,9 @@ const offers = Object.fromEntries(
       )
     }
 
-    <img
+    <Backdrop
       id="background"
-      src={backdropSrc}
-      alt=""
-      fetchpriority="high"
+      preserveAspectRatio="xMidYMid slice"
       aria-hidden="true"
       transition:persist={backdrop}
     />
@@ -1609,7 +1605,7 @@ const offers = Object.fromEntries(
     height: 100%;
     height: 100lvh;
     z-index: -1;
-    object-fit: cover;
+    overflow: hidden;
     opacity: 0.35;
     pointer-events: none;
     /* Slow ambient drift. Transform-only to avoid repaints. Reduced motion
