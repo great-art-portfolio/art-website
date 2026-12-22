@@ -929,16 +929,22 @@ const offers = Object.fromEntries(
           ro.observe(header);
         }
       }
+      const barDistance = 80;
+      let barFull = false;
       function syncScrollBar() {
         const header = document.querySelector(".site-header[data-scroll-bar]");
         if (!(header instanceof HTMLElement)) return;
-        const bar = Math.min(Math.max(window.scrollY / 80, 0), 1);
+        const bar = Math.min(Math.max(window.scrollY / barDistance, 0), 1);
+        barFull = bar === 1;
         header.style.setProperty("--bar", bar.toFixed(3));
         header.toggleAttribute("data-scrolled", bar > 0);
       }
       let scrollBarQueued = false;
       function queueScrollBar() {
         if (scrollBarQueued) return;
+        // Leave the header alone while browsing the collection. Page
+        // changes still sync the new header even at the same scroll offset.
+        if (barFull && window.scrollY >= barDistance) return;
         scrollBarQueued = true;
         window.requestAnimationFrame(() => {
           scrollBarQueued = false;

@@ -447,7 +447,21 @@ test("public header becomes a bar only once the page scrolls", async ({
     )
     .toMatch(/blur\(/);
   await expect(header).toHaveCSS("isolation", "auto");
-  // Back at the top it clears again.
+  // Coming back through the collection leaves the bar full until the
+  // first 80px, where it must start tracking the scroll again.
+  for (const [top, expected] of [
+    [1200, "1.000"],
+    [300, "1.000"],
+    [20, "0.250"],
+  ] as const) {
+    await page.evaluate(
+      (y) => window.scrollTo({ top: y, behavior: "instant" }),
+      top,
+    );
+    await expect
+      .poll(() => header.evaluate((el) => el.style.getPropertyValue("--bar")))
+      .toBe(expected);
+  }
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(header).not.toHaveAttribute("data-scrolled");
   // Studio pages keep their always-on bar.
@@ -459,6 +473,33 @@ test("public header becomes a bar only once the page scrolls", async ({
       adminHeader.evaluate((el) => getComputedStyle(el).backdropFilter),
     )
     .toMatch(/blur\(/);
+});
+
+test("the moving gallery background limits paper grain to a small tile", async ({
+  page,
+}) => {
+  // A full-image noise filter left entire sections blank on a return
+  // swipe in Android Firefox. A settled screenshot misses that stall.
+  await page.goto("/");
+  const filters = await page
+    .locator("#background")
+    .evaluate(async (img: HTMLImageElement) => {
+      const response = await fetch(img.currentSrc);
+      const svg = new DOMParser().parseFromString(
+        await response.text(),
+        "image/svg+xml",
+      );
+      return [...svg.querySelectorAll("[filter]")].map((el) => {
+        const tile = el.closest("pattern");
+        return tile === null
+          ? null
+          : [
+              Number(tile.getAttribute("width")),
+              Number(tile.getAttribute("height")),
+            ];
+      });
+    });
+  expect(filters).toEqual([[64, 64]]);
 });
 
 test("print media hides the fixed wash and backdrop on QR sheets", async ({

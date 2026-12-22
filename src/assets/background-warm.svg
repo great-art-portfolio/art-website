@@ -23,6 +23,11 @@
       <feColorMatrix in="n" type="matrix" values="0 0 0 0 0.45  0 0 0 0 0.41  0 0 0 0 0.35  0 0 0 0.05 0"/>
       <feComposite operator="over" in2="SourceGraphic"/>
     </filter>
+    <!-- Only filter one small tile. On a phone the full cover image can
+         be several thousand pixels wide, most of it outside the screen. -->
+    <pattern id="paper" width="64" height="64" patternUnits="userSpaceOnUse">
+      <rect width="64" height="64" filter="url(#grain)"/>
+    </pattern>
   </defs>
 
   <!-- Broad warm light, top-center fading down -->
@@ -41,5 +46,5 @@
   </g>
 
   <!-- Paper grain over everything, very faint -->
-  <rect x="0" y="0" width="1440" height="1024" filter="url(#grain)" opacity="0.5"/>
+  <rect x="0" y="0" width="1440" height="1024" fill="url(#paper)" opacity="0.5"/>
 </svg>
