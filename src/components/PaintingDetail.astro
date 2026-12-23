@@ -376,6 +376,26 @@ const comparisons = room
                   </div>
                 </div>
                 <span class="room-true">{s.painting.roomTrue}</span>
+                <button
+                  id="room-close"
+                  type="button"
+                  aria-label={s.painting.roomHide}
+                  title={s.painting.roomHide}
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 6l12 12M18 6 6 18"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </button>
               </div>
             )}
           </div>
@@ -390,7 +410,7 @@ const comparisons = room
                   data-pixels={original.width}
                 >
                   <img
-                    src={thumbnail}
+                    data-thumb={thumbnail}
                     width="76"
                     height="76"
                     alt={[data.title, s.browse.detail, i + 1].join(" ")}
@@ -982,14 +1002,44 @@ const comparisons = room
       )}
       {!studio && !data.sold && data.modelGlb !== "" && (
         <div id="ar-mount">
-          <h2>{s.painting.wallTitle}</h2>
-          {/* One line per screen: phones get the how-to here, computers
-              get it once, beside the QR code below. */}
-          <p class="hint ar-intro-touch" set:html={s.painting.wallTouch} />
-          <p class="hint ar-intro-desk">{s.painting.wallDesk}</p>
-          <div id="ar-stage">
-            <div class="ar-skeleton" aria-hidden="true" />
+          <h2>
+            <span class="ar-wall">{s.painting.wallTitle}</span>
+            <span class="ar-preview">{s.painting.previewTitle}</span>
+          </h2>
+          <p class="hint ar-drag">{s.painting.dragToRotate}</p>
+          <div id="ar-stage" data-state="idle">
+            <div class="ar-skeleton">
+              <span role="status">
+                <span class="ar-loading">{s.painting.loading3D}</span>
+                <span class="ar-error">{s.painting.failed3D}</span>
+              </span>
+              <button type="button" id="ar-retry">
+                {s.painting.retry3D}
+              </button>
+            </div>
           </div>
+          <div class="ar-controls">
+            <button id="ar-front" type="button">
+              {s.painting.frontView}
+            </button>
+            <button id="ar-reset" type="button">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="17"
+                height="17"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7" />
+              </svg>
+              {s.painting.resetView}
+            </button>
+          </div>
+          <p class="hint ar-intro-touch" set:html={s.painting.wallTouch} />
           <p class="ar-status" id="ar-status" role="status" />
           {/* A draft's preview has no public page for a code to open. The
               code opens this page in the language it's shown in. */}
@@ -1053,32 +1103,6 @@ const comparisons = room
     return await takeTurnstileToken("#turnstile-mount");
   }
 
-  /** Tracks whether the last navigation input was keyboard Tab (once per session). */
-  let viaKeys = false;
-  let kbdFocusTrackWired = false;
-  function wireKbdFocusTracking() {
-    if (kbdFocusTrackWired) return;
-    kbdFocusTrackWired = true;
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Tab") viaKeys = true;
-    });
-    document.addEventListener("pointerdown", () => {
-      viaKeys = false;
-    });
-  }
-
-  /** A line under the 3D preview for a few seconds: the wall view didn't
-   * open, instead of the button doing nothing. */
-  let arFailedTimer = 0;
-  function showArNote(msg = "") {
-    const el = document.getElementById("ar-status");
-    if (el === null) return;
-    window.clearTimeout(arFailedTimer);
-    el.textContent = msg;
-    el.classList.add("show");
-    arFailedTimer = window.setTimeout(() => el.classList.remove("show"), 8000);
-  }
-
   /** "View on your wall" AR viewer, rendered only when models exist. */
   function initAr() {
     const mount = document.getElementById("ar-mount");
@@ -1088,160 +1112,74 @@ const comparisons = room
     mount.dataset.wiredSrc = glb;
     const stage = document.getElementById("ar-stage");
     if (stage === null) return;
-    // Load the viewer and models only once someone is here and the stage
-    // is in view. Until then the soft pulsing placeholder holds its place
-    // (the full photo there read as a different, much bigger painting).
-    const photo = document.querySelector("#photo-wrap img");
-    const poster =
-      photo instanceof HTMLImageElement
-        ? photo.currentSrc === ""
-          ? photo.src
-          : photo.currentSrc
-        : "";
+    const retry = mount.querySelector("#ar-retry");
     const build = () => {
-      // Loaded with a script tag because Vite dev won't serve /public files
-      // as modules.
-      void import("../lib/vendor-loader")
-        .then((vendor) => vendor.loadModelViewer().then(() => vendor))
-        .then(({ arModes, wireWallAr }) => {
-          const modes = arModes(navigator.userAgent);
-          if (!document.contains(mount)) return;
-          const liveStage = document.getElementById("ar-stage");
-          if (liveStage === null) return;
-          const el = document.createElement("model-viewer");
-          el.setAttribute("src", glb);
-          if (usdz !== "") el.setAttribute("ios-src", usdz);
-          if (poster !== "") el.setAttribute("poster", poster);
-          el.setAttribute("loading", "lazy");
-          el.setAttribute("ar", "");
-          // WebXR first on Android only (see arModes).
-          el.setAttribute("ar-modes", modes);
-          el.setAttribute("ar-scale", "fixed");
-          el.setAttribute("ar-placement", "wall");
-          el.setAttribute("camera-controls", "");
-          // A three-quarter turn shows the canvas edge, so it reads as a
-          // painting hung on the wall rather than a flat photo. The wiggle
-          // prompt is off: stills caught mid-wiggle looked skewed. 125% of
-          // the fitted distance leaves room for the button underneath.
-          el.setAttribute("camera-orbit", "-25deg 85deg 125%");
-          // The default cap is the fitted distance, which ignored the 125%.
-          el.setAttribute("max-camera-orbit", "auto auto 125%");
-          el.setAttribute("interaction-prompt", "none");
-          // Vertical swipes scroll the page, and horizontal drags rotate
-          // the model. Otherwise phones capture the scroll.
-          el.setAttribute("touch-action", "pan-y");
-          el.setAttribute("alt", alt === "" ? title : alt);
-          el.style.width = "100%";
-          el.style.height = "20rem";
-          el.style.borderRadius = "1rem";
-          // model-viewer shows the slotted button only where AR works.
-          const arButton = document.createElement("button");
-          arButton.slot = "ar-button";
-          arButton.type = "button";
-          arButton.className = "ar-button";
-          arButton.textContent = pageMsg("viewOnWall") || "View on your wall";
-          liveStage.replaceChildren(el);
-          // One focus ring: hide the inner blue one, and mark keyboard
-          // focus so the accent ring shows on the viewer instead.
-          void customElements.whenDefined("model-viewer").then(() => {
-            const inner = el.shadowRoot?.querySelector(".userInput");
-            if (inner instanceof HTMLElement) inner.style.outline = "none";
-          });
-          wireKbdFocusTracking();
-          el.addEventListener("keydown", () => {
-            viaKeys = true;
-          });
-          el.addEventListener("focusin", () => {
-            if (viaKeys) el.setAttribute("data-kbd-focus", "");
-          });
-          el.addEventListener("focusout", () =>
-            el.removeAttribute("data-kbd-focus"),
-          );
-          // appendChild, since the Workers types give append() HTMLRewriter's
-          // signature.
-          liveStage.firstElementChild?.appendChild(arButton);
-          wireWallAr(
-            el,
-            arButton,
-            glb,
-            {
-              move: pageMsg("arMove") || "Move your phone slowly",
-              stuck: pageMsg("arStuck") || "Point at the floor for a moment",
-              aim: pageMsg("arAim") || "Point at the wall",
-              tap: pageMsg("arTap") || "Tap to hang it here",
-              hint:
-                pageMsg("arHint") || "Point at a switch or outlet on the wall",
-              close: pageMsg("arClose") || "Close",
-            },
-            () =>
-              showArNote(
-                pageMsg("arFailed") ||
-                  "The wall view didn't open. Please try again.",
-              ),
-            // Google's viewer closed at once: the same button now opens ours.
-            () =>
-              (arButton.textContent =
-                pageMsg("arTryFallback") || "Try again with fallback"),
-          );
-          // An empty slot hides the loading bar, which the wall shadow
-          // smeared into a grey band across the top.
-          const noBar = document.createElement("span");
-          noBar.slot = "progress-bar";
-          liveStage.firstElementChild?.appendChild(noBar);
-        })
-        .catch(() => {
-          mount.hidden = true;
+      if (!stage.isConnected || stage.dataset.state === "loading") return;
+      stage.dataset.state = "loading";
+      void import("../lib/painting-viewer")
+        .then(({ mountViewer }) =>
+          mountViewer(mount, stage, glb, usdz, alt, title, pageMsg),
+        )
+        .catch((err) => {
+          if (!stage.isConnected) return;
+          stage.dataset.state = "error";
+          if (!retry) mount.hidden = true;
+          void import("../lib/report")
+            .then(({ reportError }) => reportError("ar.preview", err, { glb }))
+            .catch(() => {});
         });
     };
-    // The viewer and model are ~550 KB, so they wait for both: the stage in
-    // view, and a sign someone is here (a scroll, touch, key or pointer).
-    // On a big screen the stage starts in view, and a page left open
-    // untouched never downloads it.
-    let stopWake = () => {};
-    let stopIo = () => {};
-    const someoneHere = new Promise((resolve) => {
-      const events = [
-        "scroll",
-        "pointermove",
-        "pointerdown",
-        "keydown",
-        "touchstart",
-      ];
-      const go = () => {
-        stopWake();
-        resolve(undefined);
-      };
-      stopWake = () => {
-        for (const e of events) window.removeEventListener(e, go);
-      };
-      for (const e of events)
-        window.addEventListener(e, go, { passive: true, once: true });
-    });
-    const inView = new Promise((resolve) => {
-      if (!("IntersectionObserver" in window)) {
-        resolve(undefined);
-        return;
-      }
-      const io = new IntersectionObserver((entries, obs) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          obs.disconnect();
-          resolve(undefined);
-        }
-      });
-      stopIo = () => io.disconnect();
-      io.observe(mount);
-    });
-    const cleanupArWait = () => {
-      stopWake();
-      stopIo();
+    retry?.addEventListener("click", build);
+    // Wait for both a visitor and the canvas itself. A heading in view
+    // or a canvas that has already scrolled away must not start a download.
+    let active = false;
+    let visible = !("IntersectionObserver" in window);
+    let started = false;
+    const wake = new AbortController();
+    const observer = visible
+      ? null
+      : new IntersectionObserver(
+          (entries) => {
+            visible = (entries.at(-1)?.intersectionRatio ?? 0) >= 0.01;
+            maybeBuild();
+          },
+          { threshold: 0.01 },
+        );
+    function stop() {
+      observer?.disconnect();
+      wake.abort();
+    }
+    function maybeBuild() {
+      if (started || !active || !visible || !stage?.isConnected) return;
+      // A scroll event can precede the observer's exit notification.
+      const bounds = stage.getBoundingClientRect();
+      if (bounds.bottom <= 0 || bounds.top >= innerHeight) return;
+      started = true;
+      stop();
+      build();
+    }
+    const activate = () => {
+      active = true;
+      maybeBuild();
     };
-    document.addEventListener("astro:before-swap", cleanupArWait, {
+    for (const event of [
+      "scroll",
+      "pointermove",
+      "pointerdown",
+      "keydown",
+      "touchstart",
+    ]) {
+      window.addEventListener(event, activate, {
+        passive: true,
+        once: true,
+        signal: wake.signal,
+      });
+    }
+    document.addEventListener("astro:before-swap", stop, {
       once: true,
+      signal: wake.signal,
     });
-    void Promise.all([inView, someoneHere]).then(() => {
-      document.removeEventListener("astro:before-swap", cleanupArWait);
-      if (document.contains(mount)) build();
-    });
+    observer?.observe(stage);
   }
 
   // View Transitions don't re-run page scripts, so initDetail() runs
@@ -1350,6 +1288,12 @@ const comparisons = room
     if (toggle === null || photo === null || room === null) return;
     if (toggle.dataset.wired === "1") return;
     toggle.dataset.wired = "1";
+    // The size line can be below the fold while comparing on a phone.
+    document.getElementById("room-close")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggle.click();
+      photo.focus({ preventScroll: true });
+    });
     photo.dataset.origTitle = photo.getAttribute("title") ?? "";
     photo.dataset.origAriaLabel = photo.getAttribute("aria-label") ?? "";
     // Start the low-priority room images together at idle, even if the
@@ -1661,12 +1605,34 @@ const comparisons = room
         }
       };
       wrap.addEventListener("click", () => open());
+      // Low priority alone still lets close-ups compete with the main
+      // painting. Leave their space reserved and release them together.
+      const thumbs = document.querySelectorAll("#detail-strip img");
+      if (thumbs.length) {
+        const reveal = () => {
+          for (const thumb of thumbs) {
+            if (
+              thumb instanceof HTMLImageElement &&
+              thumb.isConnected &&
+              thumb.dataset.thumb
+            ) {
+              thumb.src = thumb.dataset.thumb;
+            }
+          }
+        };
+        if (photo.complete) reveal();
+        else {
+          photo.addEventListener("load", reveal, { once: true });
+          photo.addEventListener("error", reveal, { once: true });
+        }
+      }
       for (const button of document.querySelectorAll("#detail-strip button")) {
         if (button instanceof HTMLButtonElement)
           button.addEventListener("click", () => open(button));
       }
       // Enter or Space opens it from the keyboard, like a button.
       wrap.addEventListener("keydown", (e) => {
+        if (e.target !== wrap) return;
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
         open();
@@ -1733,6 +1699,9 @@ const comparisons = room
     background: var(--card);
     border-radius: 0.4rem;
     cursor: zoom-in;
+  }
+  #detail-strip img:not([src]) {
+    opacity: 0;
   }
   #detail-strip img,
   #de-detail-list :global(img) {
@@ -2202,6 +2171,29 @@ const comparisons = room
       transition: none;
     }
   }
+  #room-close {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.45rem;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(30 26 22 / 0.66);
+    color: white;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  #room-close:hover {
+    background: rgb(30 26 22 / 0.83);
+  }
+  #room-close:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -4px;
+  }
   .room-true {
     position: absolute;
     left: 0.6rem;
@@ -2290,15 +2282,72 @@ const comparisons = room
   #ar-mount .hint {
     margin: 0 0 0.75rem;
   }
-  /* Loading skeleton sized to the viewer box so the swap doesn't shift
-     layout. replaceChildren removes it on render. */
+  /* Reserve space for the model. Leave the feedback visible during
+     both the viewer download and the painting download. */
   .ar-skeleton {
     width: 100%;
     height: 20rem;
     border-radius: 1rem;
     background: var(--card);
     border: 1px solid var(--line);
+    box-sizing: border-box;
+    display: grid;
+    gap: 0.7rem;
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+    padding: 1rem;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+  #ar-stage[data-state="loading"] .ar-skeleton {
     animation: ar-pulse 1.6s ease-in-out infinite;
+  }
+  #ar-stage:not([data-state="loading"]) .ar-loading,
+  #ar-stage:not([data-state="error"]) :is(.ar-error, #ar-retry),
+  #ar-stage[data-state="ready"] .ar-skeleton {
+    display: none;
+  }
+  #ar-stage[data-state="loading"] :global(model-viewer) {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .ar-controls {
+    display: flex;
+    gap: 0.3rem 1rem;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  #ar-stage:not([data-state="ready"]) + .ar-controls {
+    visibility: hidden;
+  }
+  .ar-controls button,
+  #ar-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.4rem;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.92rem;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    text-decoration: underline transparent;
+    text-underline-offset: 0.22em;
+    transition: text-decoration-color 0.16s;
+  }
+  .ar-controls button:hover,
+  #ar-retry:hover {
+    text-decoration-color: currentColor;
+  }
+  .ar-controls button:focus-visible,
+  #ar-retry:focus-visible {
+    outline: 2px solid var(--accent);
+    border-radius: 0.4rem;
   }
   @keyframes ar-pulse {
     0%,
@@ -2330,6 +2379,7 @@ const comparisons = room
   }
   /* The viewer hangs on a soft wall, lit from above. */
   #ar-stage {
+    position: relative;
     border-radius: 1rem;
     background: radial-gradient(
       90% 70% at 50% 30%,
@@ -2373,17 +2423,26 @@ const comparisons = room
   .ar-status.show {
     opacity: 1;
   }
-  /* Desktop only: a QR code takes the page to a phone, where AR works.
-     The intro line swaps with it, so the how-to is said once. */
+  /* Only suggest the wall button on a device that can actually show
+     it. A desktop can send the visitor to a phone via the QR code. */
   .ar-scan,
-  .ar-intro-desk {
+  .ar-intro-touch,
+  .ar-wall {
     display: none;
   }
+  #ar-mount[data-wall] .ar-preview {
+    display: none;
+  }
+  #ar-mount[data-wall] .ar-wall,
+  #ar-mount[data-wall] .ar-intro-touch {
+    display: block;
+  }
   @media (hover: hover) and (pointer: fine) {
-    .ar-intro-touch {
+    .ar-preview,
+    #ar-mount[data-wall] .ar-intro-touch {
       display: none;
     }
-    .ar-intro-desk {
+    .ar-wall {
       display: block;
     }
     .ar-scan {
@@ -2420,7 +2479,7 @@ const comparisons = room
   /* Reduced motion stops the skeleton. The lightbox fade still runs. Button
      lifts and the form reveal slide are handled right after their rules below. */
   @media (prefers-reduced-motion: reduce) {
-    .ar-skeleton {
+    #ar-stage[data-state="loading"] .ar-skeleton {
       animation: none;
     }
   }

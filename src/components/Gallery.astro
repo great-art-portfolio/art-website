@@ -1,5 +1,5 @@
 ---
-import { Picture } from "astro:assets";
+import { getImage, Picture } from "astro:assets";
 import Favourite from "./Favourite.astro";
 import { publicPaintings, type Painting } from "../lib/collection";
 import { sizeFor } from "../lib/dims";
@@ -49,6 +49,20 @@ const pageOf = (p: Painting): string =>
 const { available, sold, featured } = await publicPaintings();
 // The newest painting hangs up top, so the grid skips it.
 const hung = available.filter((p) => p !== featured);
+// Favourites reuses an already selected gallery image. A card still waiting
+// for lazy loading only needs a 40 CSS px preview, even on a 3x phone.
+const savedThumbs = new Map(
+  await Promise.all(
+    (view === "grid" ? [...hung, ...sold] : []).map(async (p) => {
+      const thumb = await getImage({
+        src: p.data.image,
+        width: 120,
+        format: "webp",
+      });
+      return [p.id, thumb.src] as const;
+    }),
+  ),
+);
 
 const NEW_MS = 7 * 24 * 60 * 60 * 1000;
 const isNewStatic = (d: Date): boolean => Date.now() - d.getTime() < NEW_MS;
@@ -169,7 +183,12 @@ const slotClass = (i: number): string[] => {
             ...slotClass(i),
           ]}
         >
-          <a class="card" href={pageOf(painting)} data-astro-prefetch="hover">
+          <a
+            class="card"
+            data-thumb={savedThumbs.get(painting.id)}
+            href={pageOf(painting)}
+            data-astro-prefetch="hover"
+          >
             <span
               class="mat"
               transition:name={`painting-${slugifyTitle(painting.data.title)}`}
@@ -239,7 +258,12 @@ const slotClass = (i: number): string[] => {
     <div class="gallery sold-grid">
       {sold.map((painting) => (
         <div class="tile">
-          <a class="card" href={pageOf(painting)} data-astro-prefetch="hover">
+          <a
+            class="card"
+            data-thumb={savedThumbs.get(painting.id)}
+            href={pageOf(painting)}
+            data-astro-prefetch="hover"
+          >
             <span
               class="mat"
               transition:name={`painting-${slugifyTitle(painting.data.title)}`}

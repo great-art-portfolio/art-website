@@ -119,7 +119,13 @@ export const fr: Strings = {
     wallTitle: "Essayez-le sur votre mur",
     wallTouch:
       "Affiché à peu près en taille réelle. Touchez <strong>Voir sur votre mur</strong>, puis pointez votre téléphone là où il serait accroché.",
-    wallDesk: "Affiché à peu près en taille réelle.",
+    previewTitle: "Aperçu 3D",
+    dragToRotate: "Faites glisser le tableau pour le faire pivoter.",
+    loading3D: "Chargement de l’aperçu 3D…",
+    failed3D: "Impossible de charger l’aperçu 3D.",
+    retry3D: "Réessayer",
+    frontView: "Vue de face",
+    resetView: "Réinitialiser la vue",
     machineNote: "Titre et description traduits automatiquement de l’anglais.",
     wallScan:
       "Scannez ceci avec l’appareil photo de votre téléphone, puis touchez <strong>Voir sur votre mur</strong>.",

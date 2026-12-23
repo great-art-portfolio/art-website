@@ -121,9 +121,10 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   await page.locator("#compare-back").click();
   await expect(art).toHaveAttribute("alt", /Night Reeds/);
   await expect(page.locator("#inquiry-reveal")).toBeVisible();
-  // And back to the painting.
-  await toggle.click();
+  // Close from inside the room without also opening the full-screen photo.
+  await page.locator("#room-close").click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#lightbox")).toBeHidden();
   await waitForRoomFade(room);
   await expect(room).toBeHidden();
   await expect(photo).not.toHaveClass(/in-room/);

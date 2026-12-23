@@ -117,7 +117,13 @@ export const nl: Strings = {
     wallTitle: "Probeer het aan uw muur",
     wallTouch:
       "Ongeveer op ware grootte getoond. Tik op <strong>Bekijk aan uw muur</strong> en richt uw telefoon op de plek waar het zou hangen.",
-    wallDesk: "Ongeveer op ware grootte getoond.",
+    previewTitle: "3D-weergave",
+    dragToRotate: "Sleep het schilderij om het te draaien.",
+    loading3D: "3D-weergave laden…",
+    failed3D: "De 3D-weergave kon niet worden geladen.",
+    retry3D: "Opnieuw proberen",
+    frontView: "Vooraanzicht",
+    resetView: "Weergave herstellen",
     machineNote: "Titel en beschrijving automatisch vertaald uit het Engels.",
     wallScan:
       "Scan dit met de camera van uw telefoon en tik dan op <strong>Bekijk aan uw muur</strong>.",

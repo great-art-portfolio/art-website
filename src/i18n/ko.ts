@@ -114,7 +114,13 @@ export const ko: Strings = {
     wallTitle: "내 벽에 걸어 보기",
     wallTouch:
       "거의 실제 크기로 보여 드려요. <strong>내 벽에서 보기</strong>를 누른 뒤, 그림을 걸 곳에 휴대폰을 비춰 보세요.",
-    wallDesk: "거의 실제 크기로 보여 드려요.",
+    previewTitle: "3D 미리보기",
+    dragToRotate: "그림을 드래그하여 회전하세요.",
+    loading3D: "3D 미리보기를 불러오는 중…",
+    failed3D: "3D 미리보기를 불러올 수 없습니다.",
+    retry3D: "다시 시도",
+    frontView: "정면 보기",
+    resetView: "보기 초기화",
     machineNote: "제목과 설명은 영어에서 자동으로 번역되었어요.",
     wallScan:
       "휴대폰 카메라로 이 코드를 스캔한 뒤 <strong>내 벽에서 보기</strong>를 눌러 주세요.",

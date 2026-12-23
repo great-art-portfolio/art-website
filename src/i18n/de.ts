@@ -119,7 +119,13 @@ export const de: Strings = {
     wallTitle: "An Ihrer Wand ausprobieren",
     wallTouch:
       "Ungefähr in Originalgröße dargestellt. Tippen Sie auf <strong>An Ihrer Wand ansehen</strong> und richten Sie Ihr Handy dorthin, wo es hängen würde.",
-    wallDesk: "Ungefähr in Originalgröße dargestellt.",
+    previewTitle: "3D-Ansicht",
+    dragToRotate: "Zum Drehen am Bild ziehen.",
+    loading3D: "3D-Ansicht wird geladen…",
+    failed3D: "Die 3D-Ansicht konnte nicht geladen werden.",
+    retry3D: "Erneut versuchen",
+    frontView: "Vorderansicht",
+    resetView: "Zurücksetzen",
     machineNote:
       "Titel und Beschreibung wurden automatisch aus dem Englischen übersetzt.",
     wallScan:

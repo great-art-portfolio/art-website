@@ -27,14 +27,22 @@ translations through DeepSeek).
 Visitors can swipe across a painting or use the arrows, then return to
 their place in the collection. Hearts save favourites in this browser's
 local storage, keyed by the painting file so a title change keeps the
-heart. The room selector compares available, measured paintings at the
-same distance. Open the selected work to inquire about it.
+heart. The saved list reuses gallery images and requests a 120-pixel
+thumbnail for a painting the gallery hasn't loaded yet.
+
+The room selector compares available, measured paintings at the same
+distance. Open the selected work to inquire about it. The 3D preview loads
+when its canvas is on screen and the visitor has interacted with the page.
+Drag to rotate it, choose **Front view** for a straight-on look, or use
+**Reset view** to restore the starting angle, zoom and position.
 
 In a studio painting room, **More photos** adds up to nine optional views
 alongside the main photo and both wall models in one save. Use actual
 close-ups for texture. The gallery and wall still use the main photo.
-Extra views start as small thumbnails. Opening one loads a larger preview,
-and zoom requests the original when the preview runs out of detail.
+The room preview downloads alongside the painting at low priority. Extra
+photo thumbnails wait for the main photo to finish loading. Opening one
+loads a larger preview, and zoom requests the original when the preview
+runs out of detail.
 
 ## Deleting a painting
 

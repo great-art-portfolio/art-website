@@ -2,14 +2,14 @@
  * Browser globals used by the inline page scripts. Those scripts are plain
  * JavaScript with no annotations, so non-standard globals are declared here.
  */
-/**
- * The <model-viewer> element registered by /js/model-viewer.js. It's
- * configured by attributes, so it needs no extra members. Declaring it lets
- * `document.createElement("model-viewer")` return a typed element without
- * a cast.
- */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- declaration-merging point for future model-viewer members
-interface ModelViewerElement extends HTMLElement {}
+/** Public camera and AR controls supplied by the vendored model-viewer. */
+interface ModelViewerElement extends HTMLElement {
+  readonly canActivateAR: boolean;
+  cameraOrbit: string;
+  cameraTarget: string;
+  fieldOfView: string;
+  jumpCameraToGoal(): void;
+}
 
 interface HTMLElementTagNameMap {
   "model-viewer": ModelViewerElement;

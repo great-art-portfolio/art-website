@@ -122,7 +122,13 @@ export const en = {
     wallTitle: "Try it on your wall",
     wallTouch:
       "Shown about true size. Tap <strong>View on your wall</strong>, then point your phone where it would hang.",
-    wallDesk: "Shown about true size.",
+    previewTitle: "3D preview",
+    dragToRotate: "Drag to rotate the painting.",
+    loading3D: "Loading 3D preview…",
+    failed3D: "The 3D preview couldn’t load.",
+    retry3D: "Try again",
+    frontView: "Front view",
+    resetView: "Reset view",
     /** Under a painting's title and description in other languages. */
     machineNote: "Title and description translated automatically from English.",
     wallScan:

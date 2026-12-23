@@ -118,7 +118,13 @@ export const ja: Strings = {
     wallTitle: "お部屋の壁で試してみる",
     wallTouch:
       "ほぼ実物大で表示しています。「<strong>壁に飾ってみる</strong>」をタップし、飾りたい場所にスマートフォンを向けてください。",
-    wallDesk: "ほぼ実物大で表示しています。",
+    previewTitle: "3Dプレビュー",
+    dragToRotate: "ドラッグすると絵が回転します。",
+    loading3D: "3Dプレビューを読み込み中…",
+    failed3D: "3Dプレビューを読み込めませんでした。",
+    retry3D: "再試行",
+    frontView: "正面から見る",
+    resetView: "表示をリセット",
     machineNote: "タイトルと説明文は英語から自動翻訳したものです。",
     wallScan:
       "このコードをスマートフォンのカメラで読み取り、「<strong>壁に飾ってみる</strong>」をタップしてください。",

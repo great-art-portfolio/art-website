@@ -209,6 +209,14 @@ test("a saved painting stays saved through a swipe and returns to the same galle
   await expect(tile).toBeInViewport();
   await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(top, 0);
   await page.locator("#favourites-toggle").click();
+  const painting = tile.locator("a.card img");
+  await expect(painting).toHaveJSProperty("complete", true);
+  await expect(page.locator("#favourites img")).toHaveJSProperty(
+    "src",
+    await painting.evaluate((img) =>
+      img instanceof HTMLImageElement ? img.currentSrc : "",
+    ),
+  );
   await page.locator("#favourites a").click();
   await page.locator(".browse-tools .heart").click();
   await page.goBack();
@@ -339,6 +347,10 @@ test("the wall preview follows the inquiry form and waits for a visitor on deskt
   await expect(viewer).toHaveAttribute("loading", "lazy");
   await expect(viewer).toHaveAttribute("touch-action", "pan-y");
   await expect(viewer).toHaveAttribute("poster", /.+/);
+  await page.locator("#ar-front").click();
+  await expect(viewer).toHaveJSProperty("cameraOrbit", "0deg 90deg 110%");
+  await page.locator("#ar-reset").click();
+  await expect(viewer).toHaveJSProperty("cameraOrbit", "-25deg 85deg 125%");
 });
 
 test("viewing one painting after another shows each painting's own 3D model", async ({
@@ -371,7 +383,6 @@ test("viewing one painting after another shows each painting's own 3D model", as
 test("3D model waits for the visitor to scroll to it", async ({ page }) => {
   // On a small phone viewport the AR section starts below the fold.
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.clock.install();
   const target = available.find((p) => p.measured && p.modelGlb !== "");
   if (!target) throw new Error("Missing measured painting with a model");
   const requests = watchModelRequests(page);
@@ -380,19 +391,31 @@ test("3D model waits for the visitor to scroll to it", async ({ page }) => {
   await expect(mount).toHaveAttribute("data-wired-src", target.modelGlb);
   await expect(mount).toBeVisible();
   await expect(mount).not.toBeInViewport();
-  // Input alone must not fetch 3D while the viewer is below the fold.
+  // Seeing just the heading while scrolling must not fetch 3D.
   await page.mouse.move(100, 100);
-  await page.clock.fastForward(2000);
+  const stage = page.locator("#ar-stage");
+  await stage.evaluate((el) =>
+    window.scrollBy({
+      top: el.getBoundingClientRect().top - innerHeight - 12,
+      behavior: "instant",
+    }),
+  );
+  await expect(mount).toBeInViewport();
+  await expect(stage).not.toBeInViewport();
   await page.waitForLoadState("networkidle");
   expect(requests).toEqual([]);
 
+  // A dropped model download needs a real second request on retry.
+  await page.route("**/*.glb", (route) => route.abort(), { times: 1 });
   await mount.scrollIntoViewIfNeeded();
+  await expect(page.locator("#ar-retry")).toBeVisible({ timeout: 15_000 });
+  await page.locator("#ar-retry").click();
   await expect(page.locator("#ar-stage model-viewer")).toHaveJSProperty(
     "loaded",
     true,
     { timeout: 15_000 },
   );
-  expect(requests).toContain(target.modelGlb);
+  expect(requests.filter((path) => path === target.modelGlb)).toHaveLength(2);
   expect(requests).toContain("/js/model-viewer.js");
 });
 

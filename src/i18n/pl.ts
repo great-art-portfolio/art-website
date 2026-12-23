@@ -126,7 +126,13 @@ export const pl: Strings = {
     wallTitle: "Sprawdź, jak wygląda na ścianie",
     wallTouch:
       "Pokazany mniej więcej w rzeczywistym rozmiarze. Dotknij <strong>Zobacz na swojej ścianie</strong>, a potem skieruj telefon tam, gdzie miałby zawisnąć.",
-    wallDesk: "Pokazany mniej więcej w rzeczywistym rozmiarze.",
+    previewTitle: "Podgląd 3D",
+    dragToRotate: "Przeciągnij obraz, aby go obrócić.",
+    loading3D: "Ładowanie podglądu 3D…",
+    failed3D: "Nie udało się wczytać podglądu 3D.",
+    retry3D: "Spróbuj ponownie",
+    frontView: "Widok z przodu",
+    resetView: "Przywróć widok",
     machineNote: "Tytuł i opis przetłumaczono automatycznie z angielskiego.",
     wallScan:
       "Zeskanuj ten kod aparatem telefonu, a potem dotknij <strong>Zobacz na swojej ścianie</strong>.",

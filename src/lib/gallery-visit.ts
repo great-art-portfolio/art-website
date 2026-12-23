@@ -39,8 +39,7 @@ function paintSaved() {
       thumbnail.alt = "";
       thumbnail.loading = "lazy";
       thumbnail.fetchPriority = "low";
-      thumbnail.src =
-        image.currentSrc || image.srcset.split(" ")[0] || image.src;
+      thumbnail.src = image.currentSrc || card.dataset.thumb || image.src;
       link.appendChild(thumbnail);
     }
     link.appendChild(

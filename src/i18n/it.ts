@@ -116,7 +116,13 @@ export const it: Strings = {
     wallTitle: "Provalo sulla tua parete",
     wallTouch:
       "Mostrato in dimensioni quasi reali. Tocca <strong>Guardalo sulla tua parete</strong>, poi punta il telefono dove lo appenderesti.",
-    wallDesk: "Mostrato in dimensioni quasi reali.",
+    previewTitle: "Anteprima 3D",
+    dragToRotate: "Trascina il quadro per ruotarlo.",
+    loading3D: "Caricamento dell’anteprima 3D…",
+    failed3D: "Impossibile caricare l’anteprima 3D.",
+    retry3D: "Riprova",
+    frontView: "Vista frontale",
+    resetView: "Ripristina vista",
     machineNote: "Titolo e descrizione tradotti automaticamente dall’inglese.",
     wallScan:
       "Inquadra questo codice con la fotocamera del telefono, poi tocca <strong>Guardalo sulla tua parete</strong>.",

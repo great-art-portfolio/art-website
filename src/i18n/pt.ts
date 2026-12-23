@@ -117,7 +117,13 @@ export const pt: Strings = {
     wallTitle: "Experimente na sua parede",
     wallTouch:
       "Mostrada em tamanho quase real. Toque em <strong>Ver na sua parede</strong> e aponte o celular para onde ela ficaria pendurada.",
-    wallDesk: "Mostrada em tamanho quase real.",
+    previewTitle: "Vista 3D",
+    dragToRotate: "Arraste o quadro para girá-lo.",
+    loading3D: "Carregando a vista 3D…",
+    failed3D: "Não foi possível carregar a vista 3D.",
+    retry3D: "Tentar de novo",
+    frontView: "Vista frontal",
+    resetView: "Redefinir vista",
     machineNote: "Título e descrição traduzidos automaticamente do inglês.",
     wallScan:
       "Escaneie isto com a câmera do celular e depois toque em <strong>Ver na sua parede</strong>.",
