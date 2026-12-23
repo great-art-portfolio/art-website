@@ -113,7 +113,6 @@ const at = (b: Box) =>
   data-md-path={data.mdPath}
   data-slug={data.slug}
   data-draft={data.draft ? "1" : ""}
-  data-image={data.image?.src ?? ""}
 >
   <p class="crumbs">
     <a href={backHref}>{backLabel}</a>
@@ -442,7 +441,13 @@ const at = (b: Box) =>
           ></path>
         </svg>
       </button>
-      <img id="lightbox-img" alt="" />
+      <img
+        id="lightbox-img"
+        alt=""
+        draggable="false"
+        data-original={studio ? undefined : data.image?.src}
+        data-pixels={studio ? undefined : data.image?.width}
+      />
     </dialog>
     <div class="info">
       <p class="eyebrow">{eyebrow}</p>
@@ -1422,6 +1427,13 @@ const at = (b: Box) =>
         // A modal dialog keeps keyboard focus inside it; Tab reaches the ✕.
         if (box instanceof HTMLDialogElement && !box.open) box.showModal();
         box.focus();
+        // The code and the larger image stay off the initial load. A failed
+        // import still leaves the ordinary fullscreen photo usable.
+        if (box instanceof HTMLDialogElement && full.dataset.original) {
+          void import("../lib/painting-zoom")
+            .then(({ wireZoom }) => wireZoom(box, full))
+            .catch(() => {});
+        }
         if (
           typeof box.requestFullscreen === "function" &&
           document.fullscreenEnabled
@@ -1652,6 +1664,7 @@ const at = (b: Box) =>
   }
   #lightbox {
     position: fixed;
+    overflow: hidden;
     inset: 0;
     width: 100%;
     height: 100%;
@@ -1677,6 +1690,7 @@ const at = (b: Box) =>
   /* A quiet round ✕ in the corner, clear of the painting. */
   #lightbox-close {
     position: absolute;
+    z-index: 1;
     top: max(1rem, env(safe-area-inset-top));
     right: max(1rem, env(safe-area-inset-right));
     width: 2.75rem;
@@ -1759,6 +1773,17 @@ const at = (b: Box) =>
     max-height: 100dvh;
     object-fit: contain;
     border-radius: 0;
+  }
+  #lightbox img[data-zoom] {
+    touch-action: none;
+    user-select: none;
+    cursor: zoom-in;
+  }
+  #lightbox img[data-zoom="in"] {
+    cursor: grab;
+  }
+  #lightbox img[data-zoom="in"]:active {
+    cursor: grabbing;
   }
   .eyebrow {
     margin: 0 0 0.6rem;

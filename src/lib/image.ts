@@ -13,9 +13,8 @@ export interface PreparedImage {
   height: number;
 }
 
-export const MAX_SIDE = 2000;
-/** A crop keeps the detail of a bigger source before it's cut down. */
-const FIX_SOURCE_SIDE = 3200;
+/** Keep zoom detail in the upload. Normal pages still use smaller variants. */
+export const MAX_SIDE = 4000;
 export const JPEG_QUALITY = 0.85;
 
 export async function loadImageFile(file: File): Promise<HTMLImageElement> {
@@ -83,11 +82,13 @@ function drawFixed(
   fix: PhotoFix,
   dims: { widthIn: number | null; heightIn: number | null },
 ): { canvas: HTMLCanvasElement; width: number; height: number } {
-  const src = drawPrepared(img, rotationDeg, FIX_SOURCE_SIDE);
+  const src = drawPrepared(img, rotationDeg);
   const srcCtx = src.canvas.getContext("2d");
   if (srcCtx === null)
     throw new Error("Canvas is not available in this browser");
   const pixels = srcCtx.getImageData(0, 0, src.width, src.height);
+  // Release the large source canvas before allocating the corrected photo.
+  src.canvas.width = 0;
   const { width, height } = outputSize(
     fix.quad,
     src.width,
@@ -126,6 +127,7 @@ export async function prepareImage(
       JPEG_QUALITY,
     );
   });
+  canvas.width = 0;
   return { blob, previewUrl: URL.createObjectURL(blob), width, height };
 }
 

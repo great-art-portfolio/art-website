@@ -11,8 +11,9 @@ Source of truth is code, not docs/ (docs may be stale).
 - Auto-variants: `src/content.config.ts` `image()` + Astro `<Image>` build webp
   srcsets. Gallery `400/700/1000`, sold `400/700`, detail `640/960/1280/1600`.
   Locked by `tests/images.spec.ts`.
-- `src/lib/image.ts` is browser prep only (MAX_SIDE 2000, JPEG 0.85). Leave
-  thumbnails to sharp.
+- Studio uploads keep up to 4000 pixels on the long edge at JPEG quality
+  0.85. The fullscreen viewer reuses the loaded image until a zoom needs
+  more pixels and the uploaded photo has them. No AI enlargement.
 - Grid preserves aspect (`width:100%; height:auto`). 1-col / 2-col@40rem /
   12-col editorial@60rem (7 / 5+offset / trios). Ragged rows are by design.
 - AR models already compressed (1024px JPEG texture, <512KB assert) + lazy

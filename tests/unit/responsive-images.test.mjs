@@ -67,8 +67,11 @@ describe("scaleFor (pure upload sizing)", () => {
   });
 
   it("downscales the long side to MAX_SIDE", () => {
-    assert.deepEqual(scaleFor(4000, 3000, 0), { width: 2000, height: 1500 });
-    assert.equal(Math.max(...Object.values(scaleFor(3000, 4000, 0))), MAX_SIDE);
+    assert.deepEqual(scaleFor(4000, 3000, 0), { width: 4000, height: 3000 });
+    assert.deepEqual(scaleFor(6000, 4500, 90), {
+      width: 3000,
+      height: MAX_SIDE,
+    });
   });
 
   it("swaps dimensions on 90/270 rotation", () => {

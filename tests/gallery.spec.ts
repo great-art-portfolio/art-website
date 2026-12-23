@@ -359,20 +359,44 @@ test("install option stays hidden until the browser offers it", async ({
   await expect(install).toBeHidden();
 });
 
-test("photo lightbox works from the keyboard", async ({ page }) => {
-  await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
+test("fullscreen reuses the photo until keyboard zoom needs the original", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: string[] = [];
+  page.on("request", (request) =>
+    requests.push(new URL(request.url()).pathname),
+  );
+  await page.goto("/paintings/night-reeds");
   const photo = page.locator("#photo-wrap");
+  const preview = await photo
+    .locator("picture img")
+    .evaluate((img: HTMLImageElement) => img.currentSrc);
   await photo.focus();
   await page.keyboard.press("Enter");
   const box = page.locator("#lightbox");
   await expect(box).toBeVisible();
   await expect(box).toBeFocused();
+  const full = page.locator("#lightbox-img");
+  const original = await full.getAttribute("data-original");
+  expect(original).toBeTruthy();
+  await expect(full).toHaveAttribute("data-zoom", "fit");
+  await expect(full).toHaveJSProperty("currentSrc", preview);
+  expect(requests).not.toContain(original);
+  await page.keyboard.press("=");
+  await page.keyboard.press("=");
+  await expect(full).toHaveJSProperty(
+    "naturalWidth",
+    Number(await full.getAttribute("data-pixels")),
+  );
+  expect(requests.filter((url) => url === original)).toHaveLength(1);
   await page.keyboard.press("Escape");
   await expect(box).toBeHidden();
   // Focus comes back to the photo, then Space opens it too.
   await expect(photo).toBeFocused();
   await page.keyboard.press(" ");
   await expect(box).toBeVisible();
+  await expect(full).toHaveAttribute("data-zoom", "fit");
 });
 
 test("unknown painting slug is a real 404 with a way back", async ({
