@@ -10,6 +10,10 @@ export default defineConfig({
   // a redirect to /paintings/x/, and the canonical pointed at the redirect.
   build: { format: "file" },
   trailingSlash: "never",
+  // Astro keys its build cache by image URL, which doesn't include the
+  // encoder effort. Refresh the build copies while letting visitors keep
+  // the same paintings they already have cached.
+  cacheDir: "./node_modules/.astro/avif-v2",
   image: {
     // The stock sharp service drops embedded ICC profiles, and most painting
     // photos are Display P3. This one keeps them.
