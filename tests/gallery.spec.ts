@@ -510,29 +510,31 @@ test("studio pages render their section and new-painting door", async ({
 
 test("guide drawer fades open and shut, every time", async ({ page }) => {
   await page.goto("/admin/guide");
-  // Sample the whole fade in one evaluate so no frames are missed between
-  // round trips. An instant change gives at most two distinct values; a fade
-  // gives a rising series on open and a falling one on close.
+  // Sample from the click through the last animation frame. A fixed timer
+  // can miss either end of the fade when the browser is busy.
   const curve = () =>
-    page.evaluate(() => {
-      const vals: number[] = [];
-      const el = document.querySelector("#sec-info details > :not(summary)");
-      if (el === null) return vals;
-      const take = async () => {
-        // 400ms covers the 80ms delay plus the 250ms fade.
-        for (let i = 0; i < 10; i++) {
-          await new Promise((r) => setTimeout(r, 40));
-          vals.push(Number(getComputedStyle(el).opacity));
-        }
-      };
-      return take().then(() => vals);
+    page.locator("#sec-info details").evaluate(async (drawer) => {
+      const summary = drawer.querySelector("summary");
+      const el = drawer.querySelector(":scope > :not(summary)");
+      if (summary === null || el === null)
+        throw new Error("Missing guide drawer");
+      const opacity = () => Number(getComputedStyle(el).opacity);
+      summary.click();
+      const vals = [opacity()];
+      do {
+        await new Promise(requestAnimationFrame);
+        vals.push(opacity());
+      } while (
+        drawer
+          .getAnimations({ subtree: true })
+          .some((a) => a.playState === "running")
+      );
+      return vals;
     });
-  await page.locator("#sec-info summary").click();
   const opening = await curve();
   expect(opening[0]).toBeLessThan(1);
   expect(opening.at(-1)).toBe(1);
   expect(new Set(opening).size).toBeGreaterThan(2);
-  await page.locator("#sec-info summary").click();
   const shutting = await curve();
   expect(shutting[0]).toBe(1);
   expect(shutting.at(-1)).toBe(0);
