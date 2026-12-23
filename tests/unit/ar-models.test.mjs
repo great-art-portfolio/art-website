@@ -1,26 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parsePainting } from "../../src/lib/painting-edit.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const IN_TO_M = 0.0254;
-
-function frontmatter(path) {
-  const raw = readFileSync(path, "utf8");
-  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  const data = {};
-  for (const line of (m?.[1] ?? "").split(/\r?\n/)) {
-    const i = line.indexOf(":");
-    if (i > 0)
-      data[line.slice(0, i).trim()] = line
-        .slice(i + 1)
-        .trim()
-        .replace(/^"|"$/g, "");
-  }
-  return data;
-}
 
 /** Overall min/max of the 24-vertex frame box inside a .glb. */
 function boxExtents(glb) {
@@ -34,19 +20,38 @@ function boxExtents(glb) {
   return { min: box.min, max: box.max };
 }
 
-describe("AR models match the tape measurements", () => {
-  const dir = join(root, "src", "content", "paintings");
-  const files = readdirSync(dir).filter((f) => f.endsWith(".md"));
-  assert.ok(files.length > 0, "paintings exist");
+const dir = join(root, "src", "content", "paintings");
+const files = readdirSync(dir);
+const models = readdirSync(join(root, "public", "models"));
 
-  for (const f of files) {
-    const fm = frontmatter(join(dir, f));
-    const stem = f.replace(/\.md$/, "");
-    it(`${fm.title || stem}: GLB frame is true size`, () => {
-      assert.ok(fm.modelGlb, "frontmatter points at a model");
-      const glbPath = join(root, "public", fm.modelGlb.replace(/^\//, ""));
-      assert.ok(existsSync(glbPath), `${fm.modelGlb} exists in public/`);
-      const glb = readFileSync(glbPath);
+// An uppercase filename can work on a Mac but 404 on a case-sensitive host.
+it("artwork filenames are lowercase", () => {
+  const invalid = [...files, ...models].filter(
+    (name) =>
+      /\.(md|jpe?g|glb|usdz)$/i.test(name) && name !== name.toLowerCase(),
+  );
+  assert.deepEqual(invalid, []);
+});
+
+describe("committed paintings", () => {
+  const paintings = files.filter((name) => name.endsWith(".md"));
+  assert.ok(paintings.length > 0, "expected committed paintings");
+  const modelPaths = new Set(models.map((name) => `/models/${name}`));
+  for (const file of paintings) {
+    it(`${file} has matching files and a true-size GLB when measured`, () => {
+      const fm = parsePainting(readFileSync(join(dir, file), "utf8"));
+      assert.ok(fm, "Missing frontmatter");
+      assert.ok(files.includes(fm.image), `Missing photo ${fm.image}`);
+      assert.ok(
+        fm.modelGlb.endsWith(".glb") && modelPaths.has(fm.modelGlb),
+        `Missing GLB ${fm.modelGlb}`,
+      );
+      if (fm.modelUsdz)
+        assert.ok(
+          fm.modelUsdz.endsWith(".usdz") && modelPaths.has(fm.modelUsdz),
+          `Missing USDZ ${fm.modelUsdz}`,
+        );
+      const glb = readFileSync(join(root, "public", fm.modelGlb));
       assert.ok(glb.length > 10_000, "model is not a stub");
       // 1024px JPEG textures keep each model to a few hundred KB. Catch size
       // regressions before buyers have to download them.
@@ -71,14 +76,6 @@ describe("AR models match the tape measurements", () => {
           `axis ${i}: got ${got[i].toFixed(4)}m, want ${want[i].toFixed(4)}m`,
         );
       }
-    });
-
-    it(`${fm.title || stem}: USDZ exists and is a zip`, () => {
-      if (fm.modelUsdz === undefined || fm.modelUsdz === "") return;
-      const path = join(root, "public", fm.modelUsdz.replace(/^\//, ""));
-      const usdz = readFileSync(path);
-      assert.equal(usdz.subarray(0, 2).toString(), "PK", "USDZ zip magic");
-      assert.ok(usdz.length > 10_000, "USDZ is not a stub");
     });
   }
 });

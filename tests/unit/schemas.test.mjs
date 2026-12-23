@@ -3,11 +3,9 @@ import assert from "node:assert/strict";
 import {
   parseBakedCollection,
   parseBannerPreview,
-  parseJsonWith,
   parsePracticeOverlay,
   parseStatsSeed,
 } from "../../src/lib/schemas.ts";
-import { z } from "zod";
 
 const row = {
   slug: "night-reeds",
@@ -115,14 +113,5 @@ describe("parseBannerPreview", () => {
   it("rejects empty text", () => {
     assert.equal(parseBannerPreview({ text: "" }), null);
     assert.equal(parseBannerPreview({}), null);
-  });
-});
-
-describe("parseJsonWith", () => {
-  it("validates against the given schema", () => {
-    const schema = z.object({ a: z.string() });
-    assert.deepEqual(parseJsonWith('{"a":"b"}', schema), { a: "b" });
-    assert.equal(parseJsonWith('{"a":1}', schema), null);
-    assert.equal(parseJsonWith("nope", schema), null);
   });
 });

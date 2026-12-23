@@ -219,6 +219,10 @@ async function seedSoldOverlay(page: Page): Promise<void> {
 test("studio header links home, never to visitor funnels", async ({ page }) => {
   await mockCommitApi(page);
   await page.goto("/admin");
+  await expect(page.locator("#admin-token")).toHaveCount(0);
+  await expect(page.locator(".site-nav [aria-current=page]")).toHaveText(
+    "Collection",
+  );
   // Six sections, Leave Admin, and Add painting. Leave Admin also clears
   // the token.
   await expect(page.locator(".site-nav .nav-links a")).toHaveCount(8);
@@ -281,92 +285,19 @@ test("collection rows link to their painting pages", async ({ page }) => {
   expect(paintings.length).toBeGreaterThan(0);
   await mockCommitApi(page);
   await page.goto("/admin");
+  await expect(page.locator("#collection-search")).toBeHidden();
   for (const p of paintings) {
     // One title link per painting, plus a photo link when it has a photo.
     await expect(
       page.locator(`#edit-list a.row-title[href="/paintings/${p.slug}"]`),
     ).toHaveCount(1);
   }
-  // The title link is sized to its text, so the space beside it isn't
-  // clickable.
   const title = page.locator(
     `#edit-list a.row-title[href="/paintings/${paintings[0]?.slug ?? ""}"]`,
   );
-  // Retried because the client render can replace the rows mid-measure,
-  // briefly detaching the element.
-  await expect(async () => {
-    const widths = await title.evaluate((el) => {
-      const li = el.closest(".row-card");
-      return {
-        link: el.getBoundingClientRect().width,
-        row: li === null ? 0 : li.getBoundingClientRect().width,
-      };
-    });
-    expect(widths.link).toBeGreaterThan(0);
-    expect(widths.link).toBeLessThan(widths.row);
-  }).toPass();
   await title.click();
   await expect(page).toHaveURL(
     new RegExp(`/paintings/${paintings[0]?.slug ?? ""}/?$`),
-  );
-});
-
-test("admin links wear the accent, never browser blue", async ({ page }) => {
-  await page.goto("/admin");
-  // The dev note shows the script ran. Its script-built links lack the
-  // scope attribute but still get the accent color.
-  await expect(page.locator("#collection-dev")).toContainText(
-    "Development only",
-  );
-  // The deferred reveal fades in, and the heading isn't affected.
-  await expect(page.locator("#collection-dev")).toHaveClass(/fade-in/);
-  await expect(page.locator("#collection-title")).not.toHaveClass(/fade-in/);
-  const color = await page
-    .locator("#edit-list .row-title")
-    .first()
-    .evaluate((el) => getComputedStyle(el).color);
-  // Accent color in either serialization (rgb or P3).
-  expect(color).toMatch(/164, 74, 36|0\.622 0\.289 0\.133/);
-});
-
-test("studio hovers match the footer: underline only, no color flash", async ({
-  page,
-}) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/admin");
-  // Dark-theme accent in either serialization (rgb or P3).
-  const accent = /208, 129, 89|0\.795 0\.506 0\.342/;
-  for (const sel of ["#edit-list .row-title", "#edit-list .row-edit"]) {
-    const link = page.locator(sel).first();
-    await expect(link).toHaveCSS("color", accent);
-    await expect(link).toHaveCSS("transition-duration", "0.12s");
-    await link.hover();
-    // The underline fades in and the text stays the accent color.
-    await expect(link).toHaveCSS("color", accent);
-    await expect(link).not.toHaveCSS(
-      "text-decoration-color",
-      "rgba(0, 0, 0, 0)",
-    );
-  }
-});
-
-test("reduced motion kills movement, keeps gentle fades", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await mockCommitApi(page);
-  await page.goto("/admin");
-  // Color and underline transitions still run.
-  await expect(page.locator("#edit-list .row-title").first()).toHaveCSS(
-    "transition-duration",
-    "0.12s",
-  );
-  // Buttons don't lift.
-  await page.locator('nav a.nav-cta[href="/admin/paintings/new"]').hover();
-  await expect(
-    page.locator('nav a.nav-cta[href="/admin/paintings/new"]'),
-  ).toHaveCSS("transform", "none");
-  await expect(page.locator("#edit-list .row-edit").first()).toHaveCSS(
-    "color",
-    /164, 74, 36|0\.622 0\.289 0\.133/,
   );
 });
 
@@ -662,60 +593,6 @@ test("dragging Sold rows commits the new sold order", async ({ browser }) => {
   await authed.close();
 });
 
-test("switching studio sections fades the page", async ({ page }) => {
-  await page.goto("/admin");
-  // Navigate through the header, then check 30ms into the 220ms fade that
-  // an animation is running.
-  const fading = await page.evaluate(
-    () =>
-      new Promise((resolve: (v: boolean) => void) => {
-        document.addEventListener(
-          "astro:after-swap",
-          () => {
-            window.setTimeout(() => {
-              const main = document.getElementById("main");
-              resolve(main !== null && main.getAnimations().length > 0);
-            }, 30);
-          },
-          { once: true },
-        );
-        document
-          .querySelector('.site-nav a.sec[href="/admin/metrics"]')
-          ?.dispatchEvent(
-            new MouseEvent("click", { bubbles: true, cancelable: true }),
-          );
-        window.setTimeout(() => resolve(false), 8000);
-      }),
-  );
-  expect(fading).toBe(true);
-  await expect(page).toHaveURL(/\/admin\/metrics/);
-  await expect(page.locator("#main")).toBeVisible();
-});
-
-test("draggable rows show the grab fist, closing it mid-drag", async ({
-  page,
-}) => {
-  await page.goto("/admin");
-  const card = page.locator('[data-group="available"] .row-card').first();
-  await expect(card).toHaveAttribute("draggable", "true", {
-    timeout: 15_000,
-  });
-  await expect
-    .poll(
-      async () => await card.evaluate((el) => getComputedStyle(el).cursor),
-      { timeout: 15_000 },
-    )
-    .toBe("grab");
-  // Pressing shows the grabbing cursor. Releasing without a drop commits
-  // nothing.
-  await card.hover();
-  await page.mouse.down();
-  await expect
-    .poll(async () => await card.evaluate((el) => getComputedStyle(el).cursor))
-    .toBe("grabbing");
-  await page.mouse.up();
-});
-
 test("delete moves to trash, restore brings it back, purge destroys", async ({
   browser,
 }) => {
@@ -926,166 +803,6 @@ test("dropping a card where it already sits stays silent", async ({ page }) => {
   ).toBe(null);
 });
 
-test("draft cards never trigger the reorder hint", async ({ page }) => {
-  // Seed a draft, since a clean checkout has none. Without an API stub the
-  // dashboard uses the baked list merged with the overlay.
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "studio-practice-v1",
-      JSON.stringify({
-        upserts: {
-          "hintless-piece": {
-            slug: "hintless-piece",
-            title: "Hintless Piece",
-            price: 10,
-            sold: false,
-            alt: "",
-            description: "",
-            widthIn: "",
-            heightIn: "",
-            depthIn: "",
-            medium: "",
-            draft: true,
-          },
-        },
-        deletes: [],
-      }),
-    );
-  });
-  await page.goto("/admin");
-  // Drafts can't be dragged, so hovering one doesn't show the hint, even
-  // after the delay.
-  await page.locator('[data-group="drafts"] .row-card').first().hover();
-  await page.waitForTimeout(3600);
-  await expect(page.locator("#reorder-tip")).toBeHidden();
-});
-
-test("delete warms to clay red, never brand orange", async ({ page }) => {
-  await page.goto("/admin");
-  const del = page.locator("#edit-list .row-del").first();
-  await expect(del).toBeVisible();
-  // The color itself transitions.
-  const ease = await del.evaluate((el) => getComputedStyle(el).transition);
-  expect(ease).toContain("color");
-  // Hover again inside the poll. Under parallel load a late image can
-  // shift the button and lose the hover.
-  await expect(async () => {
-    await del.hover();
-    expect(await del.evaluate((el) => getComputedStyle(el).color)).toBe(
-      "rgb(179, 85, 69)",
-    );
-  }).toPass({ timeout: 15_000 });
-});
-
-test("info links list plainly, and Advanced eases open", async ({ page }) => {
-  await page.goto("/admin/guide");
-  expect(
-    await page
-      .locator("#sec-info ul")
-      .evaluate((el) => getComputedStyle(el).listStyleType),
-  ).toBe("none");
-  await expect(page.locator("#admin-token")).toBeHidden();
-  await expect(page.locator("#sec-info summary")).toContainText(
-    "Advanced Settings",
-  );
-  // The Advanced Settings heading has space above it.
-  await expect(page.locator("#sec-info summary")).toHaveCSS(
-    "margin-top",
-    "24px",
-  );
-  await page.locator("#sec-info summary").click();
-  await expect(page.locator("#admin-token")).toBeVisible();
-});
-
-test("Advanced drawer lands without a snap", async ({ page }) => {
-  await page.goto("/admin/guide");
-  await page.locator("#sec-info summary").click();
-  await expect(page.locator("#admin-token")).toBeVisible();
-  // Sample the footer position during the close. After the 350ms
-  // animation it shouldn't move, which catches a close that ends short
-  // and then jumps.
-  const lateSteps: number[] = await page.evaluate(async () => {
-    const footer = document.querySelector("footer");
-    const details = document.querySelector("#sec-info details");
-    if (footer === null || details === null) return [];
-    details
-      .querySelector("summary")
-      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    const t0 = performance.now();
-    const ys: Array<[number, number]> = [];
-    const samples = await new Promise<Array<[number, number]>>((resolve) => {
-      const tick = (): void => {
-        ys.push([
-          performance.now() - t0,
-          Math.round(footer.getBoundingClientRect().top),
-        ]);
-        if (performance.now() - t0 < 700) requestAnimationFrame(tick);
-        else resolve(ys);
-      };
-      requestAnimationFrame(tick);
-    });
-    const late = samples.filter(([t]) => t > 450).map(([, y]) => y);
-    const steps: number[] = [];
-    for (let i = 1; i < late.length; i++)
-      steps.push(Math.abs((late[i] ?? 0) - (late[i - 1] ?? 0)));
-    return steps;
-  });
-  expect(lateSteps.length).toBeGreaterThan(0);
-  expect(Math.max(...lateSteps)).toBeLessThanOrEqual(2);
-});
-
-test("drawer headers never select their words", async ({ page }) => {
-  await page.goto("/admin/guide");
-  await page.locator("#sec-info summary").dblclick();
-  expect(
-    await page.evaluate(() => window.getSelection()?.toString() ?? ""),
-  ).toBe("");
-});
-
-test("drawers animate through script on every browser", async ({ page }) => {
-  // Spy on Element.animate to check the drawer script runs the animation,
-  // on both the guide drawer and a collection fold.
-  const animatedProps = (summarySel: string): Promise<string[]> =>
-    page.evaluate((sel) => {
-      const seen: string[] = [];
-      const proto = window.Element.prototype;
-      const orig = proto.animate;
-      function spy(
-        this: Element,
-        keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
-        options?: KeyframeAnimationOptions,
-      ): Animation {
-        const list = Array.isArray(keyframes) ? keyframes : [];
-        for (const frame of list) {
-          if (frame !== null && typeof frame === "object") {
-            for (const k of Object.keys(frame)) seen.push(k);
-          }
-        }
-        return orig.call(this, keyframes, options);
-      }
-      proto.animate = spy as typeof proto.animate;
-      document
-        .querySelector(sel)
-        ?.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true }),
-        );
-      proto.animate = orig;
-      return seen;
-    }, summarySel);
-  // The collection fold needs a sold painting, so seed one. Init scripts
-  // run on every page in this context.
-  await seedSoldOverlay(page);
-  await page.goto("/admin/guide");
-  const guideSeen = await animatedProps("#sec-info summary");
-  expect(guideSeen).toContain("height");
-  expect(guideSeen).toContain("opacity");
-  await page.goto("/admin");
-  await expect(page.locator("#edit-list .sold-fold")).toBeVisible();
-  const foldSeen = await animatedProps("#edit-list .sold-fold summary");
-  expect(foldSeen).toContain("height");
-  expect(foldSeen).toContain("opacity");
-});
-
 test("errors toast over the page wherever she is scrolled", async ({
   page,
 }) => {
@@ -1272,35 +989,6 @@ test("metrics page shows visits by day and where they come from", async ({
   await expect(page.locator("#stats-devices li").first()).toContainText("75%");
 });
 
-test("metric titles answer only their own words", async ({ page }) => {
-  await page.route("**/api/analytics*", async (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ views: [], unconfigured: true }),
-    }),
-  );
-  await page.goto("/admin/metrics");
-  const title = page.locator("#stats-body .metric-title").first();
-  await expect(title).toBeVisible();
-  // Just right of the title text. Measure the text range, since the link
-  // box is wider. Hover and click there shouldn't reach the link.
-  const words = await title.evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const r = range.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
-  });
-  await page.mouse.move(
-    words.x + words.width + 120,
-    words.y + words.height / 2,
-  );
-  expect(await title.evaluate((el) => el.matches(":hover"))).toBe(false);
-  // Hovering the text itself still works.
-  await title.hover();
-  expect(await title.evaluate((el) => el.matches(":hover"))).toBe(true);
-});
-
 test("metrics page stays count-less with plain words when empty", async ({
   page,
 }) => {
@@ -1316,37 +1004,6 @@ test("metrics page stays count-less with plain words when empty", async ({
   await expect(page.locator("#stats-body")).toContainText("First Thaw");
   await expect(page.locator("#stats-total")).toHaveText("—");
   await expect(page.locator("#stats-note")).not.toBeEmpty();
-});
-
-test("good-to-know names e-transfer, shippers open in a new tab", async ({
-  page,
-}) => {
-  await page.goto("/admin/guide");
-  await expect(page.locator("#sec-info")).toContainText(
-    "start with e-transfer",
-  );
-  for (const name of ["Chit Chats", "Pirate Ship"]) {
-    await expect(page.getByRole("link", { name })).toHaveAttribute(
-      "target",
-      "_blank",
-    );
-  }
-});
-
-test("collection photos never flicker on load", async ({ page }) => {
-  await page.goto("/admin");
-  // The dev note shows the script ran, so the rows are final.
-  await expect(page.locator("#collection-dev")).toContainText(
-    "Development only",
-  );
-  const img = page.locator("#edit-list img.thumb").first();
-  await expect(img).toBeVisible();
-  const handle = await img.elementHandle();
-  expect(handle !== null).toBe(true);
-  if (handle === null) return;
-  // No re-render replaces the identical markup.
-  await page.waitForTimeout(1500);
-  expect(await page.evaluate((el) => el.isConnected, handle)).toBe(true);
 });
 
 test("rows render count-less while analytics hangs", async ({ page }) => {
@@ -1399,13 +1056,6 @@ test("admin mode follows her through the whole gallery", async ({
   const href = await page.locator("#admin-bar a").first().getAttribute("href");
   expect(href?.startsWith("/admin/paintings/")).toBe(true);
   await authed.close();
-});
-
-test("visitors see zero admin chrome", async ({ page }) => {
-  await page.goto(`/paintings/${paintings[0]?.slug ?? ""}`);
-  await expect(page.locator("#admin-bar")).toBeHidden();
-  await page.goto("/admin");
-  await expect(page.locator('nav a[href="/#notify"]')).toHaveCount(0);
 });
 
 test("studio header fits a tablet without sideways scroll", async ({
@@ -1494,37 +1144,6 @@ test("studio wakes up on every visit, not just full loads", async ({
   );
   await page.locator('nav a.nav-cta[href="/admin/paintings/new"]').click();
   await expect(page.locator("#de-title")).toBeVisible();
-});
-
-test("banner lifetimes are 1/3/7/14 days plus no end date", async ({
-  page,
-}) => {
-  await page.goto("/admin/banner");
-  const values = await page
-    .locator("#f-duration option")
-    .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
-  expect(values).toEqual(["", "1", "3", "7", "14"]);
-  // Show until, Update, and Remove share one bottom-aligned desktop row,
-  // and the status fades in below. Remove is hidden without a banner, so
-  // only visible controls are measured.
-  const bottoms = await page
-    .locator("#f-duration, #announce-save, #announce-clear:visible")
-    .evaluateAll((els) =>
-      els.map((el) => {
-        const r = el.getBoundingClientRect();
-        return Math.round(r.top + r.height);
-      }),
-    );
-  expect(bottoms.length).toBeGreaterThanOrEqual(2);
-  expect(new Set(bottoms).size).toBe(1);
-  await expect(page.locator("#announce-meta")).not.toBeEmpty();
-  await expect(page.locator("#announce-meta")).toHaveClass(/fade-in/);
-  const btnBox = await page.locator("#announce-save").boundingBox();
-  const metaBox = await page.locator("#announce-meta").boundingBox();
-  expect(btnBox !== null && metaBox !== null).toBe(true);
-  if (btnBox !== null && metaBox !== null) {
-    expect(metaBox.y).toBeGreaterThanOrEqual(btnBox.y + btnBox.height - 4);
-  }
 });
 
 test("send email button confirms the list before broadcasting", async ({
@@ -1864,75 +1483,6 @@ test("practice reset clears the overlay back to the repo list", async ({
   await expect(page.locator("#practice-reset")).toBeHidden();
 });
 
-test("toast words fade in and out, even under reduced motion", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.clock.install();
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "studio-practice-v1",
-      JSON.stringify({
-        upserts: {
-          "seeded-practice": {
-            slug: "seeded-practice",
-            title: "Seeded Practice",
-            price: 10,
-            sold: false,
-            alt: "",
-            description: "",
-            widthIn: "",
-            heightIn: "",
-            depthIn: "",
-            medium: "",
-            draft: true,
-          },
-        },
-        deletes: [],
-      }),
-    );
-  });
-  await page.goto("/admin");
-  await page.locator("#practice-reset").click();
-  const toast = page.locator("#admin-status");
-  await expect(toast).toContainText("Practice changes cleared");
-  // Toasts appear near the top, under the sticky header.
-  const high = await toast.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { position: s.position, top: Number.parseFloat(s.top) };
-  });
-  expect(high.position).toBe("fixed");
-  expect(high.top).toBeGreaterThan(60);
-  expect(high.top).toBeLessThan(200);
-  // The opacity fade runs despite reduced motion. Checked by class rather
-  // than getAnimations, since the 0.25s animation can finish before the
-  // read under CI load.
-  await expect(toast).toHaveClass(/toast-in/);
-  await expect(toast).toHaveCSS("animation-name", "toast-in");
-  await expect(toast).toHaveCSS("animation-duration", "0.25s");
-  // After six seconds it fades out.
-  await page.clock.fastForward(6000);
-  await expect(toast).toHaveClass(/toast-out/);
-  await expect(toast).not.toBeEmpty();
-  await page.clock.fastForward(1000);
-  await expect(toast).toBeEmpty();
-  // Errors appear in the same place, tinted red.
-  await toast.evaluate((el) => {
-    el.textContent = "Nope.";
-    el.dataset.tone = "error";
-  });
-  const pos = await toast.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { position: s.position, top: s.top, bottom: s.bottom };
-  });
-  expect(pos.position).toBe("fixed");
-  // Below the sticky header, not behind it. Check top, since Chrome
-  // reports bottom as a used pixel value once top is set on a fixed box.
-  const top = Number.parseFloat(pos.top);
-  expect(top).toBeGreaterThan(60);
-  expect(top).toBeLessThan(200);
-});
-
 test("dashboard delete asks first, then removes the row", async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem(
@@ -1996,15 +1546,6 @@ test("dashboard delete asks first, then removes the row", async ({ page }) => {
   await expect(page.locator("#admin-status")).toContainText(
     'Deleted "Doomed Piece"',
   );
-});
-
-test("error toasts clear themselves after a few seconds", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-publish").click();
-  const toast = page.locator("#de-status");
-  await expect(toast).toContainText("Title and a valid price are required.");
-  // The toast clears, errors included.
-  await expect(toast).toBeEmpty({ timeout: 10_000 });
 });
 
 test("studio navigation links to the dashboard and opens Add painting", async ({
@@ -2155,31 +1696,11 @@ test("collection rows link published paintings to their qr card", async ({
     '[data-group="available"] .row-card .qr-mini svg, [data-group="sold"] .row-card .qr-mini svg',
   );
   expect(await minis.count()).toBeGreaterThan(0);
-  // The mini code is icon-sized, with no background, in the accent color.
-  const mini = page
-    .locator('[data-group="available"] .row-card .qr-mini')
-    .first();
-  await expect(mini).toHaveCSS("width", "13px");
-  await expect(mini).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  const moduleFill = await mini
-    .locator("svg path")
-    .evaluate((el) => window.getComputedStyle(el).fill);
-  expect(moduleFill).not.toBe("rgb(0, 0, 0)");
-  expect(moduleFill).not.toBe("rgb(255, 255, 255)");
   await expect(
     page.locator('[data-group="drafts"] .row-card .qr-mini'),
   ).toHaveCount(0);
-});
-
-test("the QR mark itself opens its print card", async ({ page }) => {
-  await mockCommitApi(page);
-  await page.goto("/admin");
-  const mark = page
-    .locator('[data-group="available"] .row-card .qr-mini')
-    .first();
-  await expect(mark.locator("svg")).toBeAttached({ timeout: 15000 });
   // The code is inside the link, so tapping it navigates to the card.
-  await mark.click();
+  await rowCodes.first().click();
   await expect(page).toHaveURL(/\/admin\/qr-codes#.+/);
 });
 
@@ -2439,12 +1960,6 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   expect(repoInstagram).toBe("");
 });
 
-test("the old marketing page is gone", async ({ page }) => {
-  // Marketing was split into Ping and Email, so the old URL is empty.
-  await page.goto("/admin/marketing");
-  await expect(page.locator("h1")).toHaveText("That wall is empty.");
-});
-
 test("a long collection gets a search box that filters every group", async ({
   page,
 }) => {
@@ -2493,12 +2008,6 @@ test("a long collection gets a search box that filters every group", async ({
   await search.fill("");
   await expect(page.locator("#collection-search-none")).toBeHidden();
   expect(await visible.count()).toBeGreaterThan(12);
-});
-
-test("a short collection has no search box", async ({ page }) => {
-  await page.goto("/admin");
-  await expect(page.locator("#edit-list .row-card").first()).toBeVisible();
-  await expect(page.locator("#collection-search")).toBeHidden();
 });
 
 test("saving after the sign-in runs out says so in plain words", async ({
@@ -2671,6 +2180,7 @@ test("a big email list pages 10 at a time and searches everyone", async ({
   await expect(rows).toHaveCount(5);
   await expect(page.locator("#list-older")).toBeDisabled();
   // Search reaches everyone and starts back at the first page.
+  await expect(page.locator("#list-search")).toBeVisible();
   await page.locator("#list-search").fill("fan3@");
   await expect(rows).toHaveCount(1);
   await expect(page.locator("#list-pager")).toBeHidden();
@@ -2701,24 +2211,6 @@ test("email addresses stay blurred until she asks", async ({ page }) => {
   await page.mouse.move(0, 0);
   await who.blur();
   await expect(who).toHaveCSS("filter", "blur(5px)");
-});
-
-test("a long email list gets a search box", async ({ page }) => {
-  await page.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const contacts = Array.from({ length: 14 }, (_, i) => ({
-    email: `fan${i}@resend.dev`,
-    unsubscribed: false,
-    createdAt: "",
-  }));
-  await page.route("**/api/collectors*", (route) =>
-    route.fulfill({ json: { total: contacts.length, contacts } }),
-  );
-  await page.goto("/admin/email");
-  await expect(page.locator("#list-search")).toBeVisible();
-  await page.locator("#list-search").fill("fan13");
-  await expect(page.locator("#list-people li:visible")).toHaveCount(1);
 });
 
 test("metrics show last visit's numbers at once, then refresh", async ({

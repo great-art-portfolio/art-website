@@ -1,11 +1,6 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  cleanLocales,
-  LOCALES,
-  localePath,
-  splitLocale,
-} from "../../src/i18n/locales.ts";
+import { cleanLocales, LOCALES, localePath } from "../../src/i18n/locales.ts";
 import {
   formatTranslationFile,
   missingLocales,
@@ -52,20 +47,6 @@ describe("language paths", () => {
     assert.equal(localePath("fr", "/paintings/x"), "/fr/paintings/x");
     assert.equal(localePath("fr", "/"), "/fr");
     assert.equal(localePath("ja", "/#about"), "/ja#about");
-  });
-
-  it("reads the language back off a path", () => {
-    assert.deepEqual(splitLocale("/fr/paintings/x"), {
-      locale: "fr",
-      path: "/paintings/x",
-    });
-    assert.deepEqual(splitLocale("/fr"), { locale: "fr", path: "/" });
-    assert.deepEqual(splitLocale("/paintings/x"), {
-      locale: "en",
-      path: "/paintings/x",
-    });
-    // Two letters that aren't one of hers stay English.
-    assert.deepEqual(splitLocale("/xx/y"), { locale: "en", path: "/xx/y" });
   });
 
   it("keeps only offered languages, in order, without English", () => {

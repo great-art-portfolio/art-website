@@ -55,15 +55,3 @@ export function localePath(locale: Locale, path: string): string {
   if (path.startsWith("/#")) return `/${locale}${path.slice(1)}`;
   return `/${locale}${path}`;
 }
-
-/** The language a path is in and the same path in English:
- * "/fr/paintings/x" → { locale: "fr", path: "/paintings/x" }. */
-export function splitLocale(pathname: string): {
-  locale: Locale;
-  path: string;
-} {
-  const m = pathname.match(/^\/([a-z]{2})(?=\/|$)(.*)$/);
-  if (m !== null && isLocale(m[1]) && m[1] !== "en")
-    return { locale: m[1], path: m[2] === "" ? "/" : (m[2] ?? "/") };
-  return { locale: "en", path: pathname === "" ? "/" : pathname };
-}

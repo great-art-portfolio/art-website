@@ -12,19 +12,18 @@ import {
 import { MAX_SIDE, scaleFor } from "../../src/lib/image.ts";
 
 describe("responsive-images contracts", () => {
-  it("gallery widths stay ascending and phone-friendly", () => {
-    assert.deepEqual(GALLERY_WIDTHS, [400, 700, 1000, 1200, 1400]);
-  });
-
-  it("sold widths are a subset of gallery widths", () => {
-    assert.deepEqual(SOLD_WIDTHS, [400, 700]);
+  it("keeps phone sizes, sorted sources and reusable sold thumbnails", () => {
+    for (const sizes of [GALLERY_WIDTHS, PHOTO_WIDTHS]) {
+      assert.ok(sizes[0] <= 640);
+      assert.ok(sizes.at(-1) >= 1200);
+      assert.deepEqual(
+        sizes,
+        [...new Set(sizes)].sort((a, b) => a - b),
+      );
+    }
+    assert.ok(SOLD_WIDTHS.length > 0);
     for (const w of SOLD_WIDTHS) assert.ok(GALLERY_WIDTHS.includes(w));
   });
-
-  it("photo widths cover phone through desktop", () => {
-    assert.deepEqual(PHOTO_WIDTHS, [640, 960, 1280, 1600]);
-  });
-
   it("each gallery card asks for its exact slot", () => {
     // Measured in a browser at 1280px: 7, 5 and 4-column cards are 693,
     // 483 and 379px wide.

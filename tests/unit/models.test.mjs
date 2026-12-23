@@ -20,7 +20,9 @@ describe("usdz wall anchoring", () => {
   assert.ok(files.length > 0, "expected committed models");
   for (const file of files) {
     it(`${file} anchors to walls, not floors`, () => {
-      const zip = unzipSync(readFileSync(join(dir, file)));
+      const usdz = readFileSync(join(dir, file));
+      assert.ok(usdz.length > 10_000, "USDZ is not a stub");
+      const zip = unzipSync(usdz);
       const names = Object.keys(zip);
       const scene = names.find((n) => n.endsWith("model.usda"));
       assert.ok(scene, "usdz holds a scene description");

@@ -59,7 +59,8 @@ Refactor (Phase 1) -> responsive (Phase 2) -> tests again (Phase 3).
   are now actually loaded (painting page + admin, via @vite-ignore stable
   URLs). FIX: vendor script bundled the viewer instead of copying it
   verbatim — the raw module imports bare "three" and never loaded in a
-  browser. vendor.test.mjs guards this (no bare imports, entry points).
+  browser. The gallery and AR rebuild specs load the actual bundles.
+  `vendor.test.mjs` checks that their cache keys match the files.
   Re-run `pnpm vendor` after upgrading deps OR editing src/lib/ar.ts.
 - Phase 2 DONE: hero eager/high/decoding + webp pin; first gallery card
   eager/high, rest lazy; grid align-items:start; admin preview echoes card;

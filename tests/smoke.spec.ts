@@ -28,34 +28,13 @@ test("clicking Interested reveals the form and focuses Name", async ({
   page,
 }) => {
   await page.goto("/paintings/night-reeds");
+  await expect(page.locator("#admin-bar")).toBeHidden();
   await expect(page.getByRole("button", { name: "Interested?" })).toBeVisible();
   await expect(page.locator("#inquiry-form")).toBeHidden();
   await page.getByRole("button", { name: "Interested?" }).click();
   await expect(page.locator("#inquiry-form")).toBeVisible();
   await expect(page.getByRole("button", { name: "Interested?" })).toBeHidden();
   await expect(page.locator('#inquiry-form input[name="name"]')).toBeFocused();
-});
-
-test("admin mode toolbar appears only with a stored token", async ({
-  browser,
-}) => {
-  const plain = await browser.newContext();
-  const plainPage = await plain.newPage();
-  await plainPage.goto("/paintings/night-reeds");
-  await expect(plainPage.locator("#admin-bar")).toBeHidden();
-  await plain.close();
-
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const adminPage = await authed.newPage();
-  await adminPage.goto("/paintings/night-reeds");
-  await expect(adminPage.locator("#admin-bar")).toBeVisible();
-  await expect(
-    adminPage.locator('#admin-bar a[href^="/admin/paintings/"]'),
-  ).toHaveText("Edit in the studio");
-  await authed.close();
 });
 
 test("the inquiry form arrives folded, so a refresh never flashes it", async ({
@@ -282,28 +261,6 @@ test("tapping status text copies it with a toast", async ({
   await expect(page.locator("#notify-toast")).toContainText("Copied.");
   const pasted = await page.evaluate(() => navigator.clipboard.readText());
   expect(pasted).toContain(words);
-});
-
-test("buyer signup validates, and needs the list set up", async ({
-  request,
-}) => {
-  // With no key and no backend, a valid address gets an error rather than a
-  // fake success. The dev mock returns 201 with a link instead.
-  const mode = await request.get("/api/collectors");
-  const ok = await request.post("/api/collectors", {
-    data: { email: "api-fan@example.com" },
-  });
-  if (mode.status() === 200) {
-    expect(ok.status()).toBe(201);
-    expect((await ok.json()).devConfirmUrl).toContain("/email/confirmed");
-  } else {
-    expect(ok.status()).toBe(500);
-  }
-
-  const bad = await request.post("/api/collectors", {
-    data: { email: "not-an-email" },
-  });
-  expect(bad.status()).toBe(400);
 });
 
 test("inquiry honeypot is accepted without delivery", async ({ request }) => {

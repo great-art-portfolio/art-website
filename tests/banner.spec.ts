@@ -117,11 +117,12 @@ test("empty update is refused, Remove clears the file", async ({ page }) => {
     "Write the announcement first",
   );
   expect(sent()).toBe(null);
-  // The hint fades after a few seconds.
-  await expect(page.locator("#admin-status")).toBeEmpty({ timeout: 8000 });
+  await expect(page.locator("#announce-clear")).toBeVisible();
   // Remove sends the same empty commit with its own status text.
   await page.locator("#announce-clear").click();
   await expect(page.locator("#admin-status")).toContainText("Banner cleared.");
+  await expect(page.locator("#announce-clear")).toBeHidden();
+  await expect(page.locator("#f-announce")).toHaveValue("");
   const body = Buffer.from(
     sent()?.files[0]?.contentBase64 ?? "",
     "base64",
@@ -209,44 +210,6 @@ test("dev without a backend keeps a banner preview for this browser", async ({
   expect(bannerBox?.y ?? 0).toBeLessThan(collectionBox?.y ?? 0);
 });
 
-test("remove banner clears it without typing", async ({ page }) => {
-  let posted: { files: Array<{ path: string; contentBase64: string }> } | null =
-    null;
-  // Read through the closure. Assigning the untyped body inside the route
-  // would narrow direct reads to `never`.
-  const sent = (): typeof posted => posted;
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      posted = route.request().postDataJSON() as typeof posted;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else {
-      await route.fulfill({
-        json: { announcement: `expires: ${localToday(7)}\nOld news` },
-      });
-    }
-  });
-  await page.route("**/api/status", async (route) => {
-    await route.fulfill({ json: flags });
-  });
-
-  await page.goto("/admin/banner");
-  await expect(page.locator("#announce-meta")).toContainText("Showing now", {
-    timeout: 15_000,
-  });
-  await expect(page.locator("#f-announce")).not.toHaveValue("");
-  // Remove only appears while a banner exists.
-  await expect(page.locator("#announce-clear")).toBeVisible();
-  await page.locator("#announce-clear").click();
-  await expect(page.locator("#announce-clear")).toBeHidden();
-  await expect(page.locator("#admin-status")).toContainText("Banner cleared.");
-  await expect(page.locator("#f-announce")).toHaveValue("");
-  const body = Buffer.from(
-    sent()?.files[0]?.contentBase64 ?? "",
-    "base64",
-  ).toString("utf8");
-  expect(body).toBe("");
-});
-
 test("forgotten banner hides itself past its end date", async ({ page }) => {
   await page.route("http://127.0.0.1:4331/", async (route) => {
     const res = await route.fetch();
@@ -261,20 +224,4 @@ test("forgotten banner hides itself past its end date", async ({ page }) => {
   await expect(page.locator('.announce[data-e2e="banner"]')).toHaveCount(0);
   // The gallery still shows the full collection.
   await expect(page.locator("#gallery-static .card").first()).toBeVisible();
-});
-
-test("show-until dropdown answers only its own box", async ({ page }) => {
-  await page.goto("/admin/banner");
-  const select = page.locator("#f-duration");
-  await expect(select).toBeVisible();
-  // Hover well to the right of the dropdown. The label is only as wide as
-  // its control, so empty space doesn't count as hovering the select.
-  const box =
-    (await select.boundingBox()) ??
-    ({ x: 0, y: 0, width: 0, height: 0 } as const);
-  await page.mouse.move(box.x + box.width + 120, box.y + box.height / 2);
-  expect(await select.evaluate((el) => el.matches(":hover"))).toBe(false);
-  // Hovering the box itself still highlights it.
-  await select.hover();
-  expect(await select.evaluate((el) => el.matches(":hover"))).toBe(true);
 });

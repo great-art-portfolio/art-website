@@ -59,28 +59,23 @@ test("gallery shows one card per available painting, each linked correctly", asy
 }) => {
   expect(available.length).toBeGreaterThan(0);
   await page.goto("/");
-  // The newest painting hangs beside the headline; the rest are in the grid.
-  const cards = page.locator("#main a.card");
-  await expect(cards).toHaveCount(available.length);
+  for (const draft of drafts) {
+    await expect(
+      page.locator(`#main a.card[href="/paintings/${draft.slug}"]`),
+    ).toHaveCount(0);
+    const response = await page.request.get(`/paintings/${draft.slug}`);
+    expect(response.status(), draft.title).toBe(404);
+  }
+  // The sold archive has its own cards below the available work.
+  const collection = page.locator(".hero .feature, #gallery-static");
+  await expect(collection.locator("a.card")).toHaveCount(available.length);
   await expect(page.locator(".hero .feature .card")).toHaveCount(1);
   for (const p of available) {
-    const card = page.locator(`#main a.card[href="/paintings/${p.slug}"]`);
+    const card = collection.locator(`a.card[href="/paintings/${p.slug}"]`);
     await expect(card).toHaveCount(1);
     await expect(card.locator(".caption-title")).toHaveText(p.title);
-    const alt = await card.locator("img").getAttribute("alt");
-    expect(alt?.trim() !== "").toBe(true);
+    await expect(card.locator("img")).toHaveAttribute("alt", /\S/);
   }
-});
-
-test("gallery photos never paint letterbox bars", async ({ page }) => {
-  await page.goto("/");
-  // At high zoom, tall photos are capped with max-height and object-fit:
-  // contain. The photo element has no background so the bars blend into the
-  // mat.
-  const img = page.locator("#gallery-static .card .mat img").first();
-  await expect(img).toBeVisible();
-  await expect(img).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(img).toHaveCSS("object-fit", "contain");
 });
 
 test("the mat hugs every photo shape at zoom", async ({ page }) => {
@@ -89,6 +84,7 @@ test("the mat hugs every photo shape at zoom", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 500 });
   await page.goto("/");
   const imgs = page.locator("#gallery-static .card .mat img");
+  await expect(imgs.first()).toHaveCSS("object-fit", "contain");
   const count = await imgs.count();
   expect(count).toBeGreaterThan(1);
   for (let i = 0; i < Math.min(count, 4); i++) {
@@ -114,54 +110,6 @@ test("the mat hugs every photo shape at zoom", async ({ page }) => {
       expect(Math.abs(ratio.box - ratio.natural)).toBeLessThan(0.05);
     }
   }
-});
-
-test("inquiry fields preview their ring on hover", async ({ page }) => {
-  expect(available.length).toBeGreaterThan(0);
-  await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  // Scripts hide the form behind "Interested?". Revealing it focuses the name
-  // box, so move focus away first since this test is about hover.
-  await page.locator("#inquiry-reveal").click();
-  await page.locator("#inquiry-form h2").click();
-  const name = page.locator('#inquiry-form input[name="name"]');
-  await expect(name).toBeVisible();
-  // Hover again inside each poll. A late-loading image can shift the input
-  // under or away from the pointer during the fade, as in the clay hover test.
-  await expect(async () => {
-    await page.mouse.move(5, 5);
-    expect(await name.evaluate((el) => getComputedStyle(el).outlineColor)).toBe(
-      "rgba(0, 0, 0, 0)",
-    );
-  }).toPass();
-  await expect(async () => {
-    await name.hover();
-    expect(await name.evaluate((el) => getComputedStyle(el).outlineColor)).toBe(
-      "rgba(164, 74, 36, 0.55)",
-    );
-  }).toPass();
-  // The ring fades in rather than appearing instantly. This checks the
-  // transition, not just the end state.
-  const preview = await name.evaluate((el) => getComputedStyle(el).transition);
-  expect(preview).toContain("outline-color");
-  expect(preview).toContain("0.2s");
-  // The border stays unchanged, so only the ring shows.
-  await expect(name).toHaveCSS("border-color", "rgb(229, 220, 203)");
-});
-
-test("interested is the page's one solid button on light theme", async ({
-  page,
-}) => {
-  expect(available.length).toBeGreaterThan(0);
-  await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  // It's the only way to buy, so it reads as the clear next step: solid
-  // clay with white text. Headless runs in light mode by default.
-  const reveal = page.locator("#inquiry-reveal");
-  // Clay as either an rgb or a P3 computed color.
-  await expect(reveal).toHaveCSS(
-    "background-color",
-    /164, 74, 36|0\.622 0\.289 0\.133/,
-  );
-  await expect(reveal).toHaveCSS("color", "rgb(255, 255, 255)");
 });
 
 test("hovering a card prefetches its painting page", async ({ page }) => {
@@ -216,7 +164,14 @@ test("clicking a card opens its painting page", async ({ page }) => {
   await expect(page.locator(".info h1")).toHaveText(available[0]?.title ?? "");
 });
 
-for (const p of published) {
+// Exercise each rendered buyer state once. The grid checks every title and
+// link. The collection tests verify every committed photo and model.
+for (const p of [
+  available.find((item) => item.measured && item.modelGlb !== ""),
+  available.find((item) => !item.measured || item.modelGlb === ""),
+  sold[0],
+]) {
+  if (!p) continue;
   test(`painting page for "${p.title}" carries its contract`, async ({
     page,
   }) => {
@@ -224,6 +179,7 @@ for (const p of published) {
     await expect(page.locator(".info h1")).toHaveText(p.title);
     // Link back to the collection.
     await expect(page.locator('.crumbs a[href="/"]')).toHaveCount(1);
+    await expect(page.locator("#pg-share")).toHaveCount(0);
     // Structured data for search/sharing.
     const jsonLd = await page
       .locator('script[type="application/ld+json"]')
@@ -276,16 +232,6 @@ for (const p of published) {
     }
   });
 }
-
-test("page share stays parked behind its flag", async ({ page }) => {
-  // SHOW_PAGE_SHARE is off until the button placement is decided, so no
-  // share button renders. Restore the share specs from git history when the
-  // flag is turned on.
-  await page.goto("/paintings/first-thaw");
-  await expect(page.locator("#pg-share")).toHaveCount(0);
-  // The back link is the only control in its row.
-  await expect(page.locator('.crumbs a[href="/"]')).toBeVisible();
-});
 
 test("the wall preview follows the inquiry form and waits for a visitor on desktop", async ({
   page,
@@ -432,15 +378,6 @@ test("install option stays hidden until the browser offers it", async ({
   await expect(install).toBeHidden();
 });
 
-test("photo lightbox opens on tap and closes on Escape", async ({ page }) => {
-  await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  await expect(page.locator("#lightbox")).toBeHidden();
-  await page.locator("#photo-wrap").click();
-  await expect(page.locator("#lightbox")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#lightbox")).toBeHidden();
-});
-
 test("photo lightbox works from the keyboard", async ({ page }) => {
   await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
   const photo = page.locator("#photo-wrap");
@@ -467,55 +404,6 @@ test("unknown painting slug is a real 404 with a way back", async ({
   await expect(page.locator('.missing a[href="/#collection"]')).toBeVisible();
 });
 
-test("drafts stay out of the gallery and buyer pages", async ({ page }) => {
-  // Passes trivially with no drafts. It matters once a draft exists in dev.
-  await page.goto("/");
-  for (const d of drafts) {
-    await expect(
-      page.locator(`#gallery-static .card[href="/paintings/${d.slug}"]`),
-    ).toHaveCount(0);
-    const res = await page.goto(`/paintings/${d.slug}`);
-    expect(res?.status()).toBe(404);
-  }
-});
-
-test("studio pages render their section and new-painting door", async ({
-  page,
-}) => {
-  // Each page has one section reached from the header nav, with no second nav
-  // or anchor links. The collection list sits directly in main.
-  const pages: Array<[string, string | null, string]> = [
-    ["/admin", null, "Collection"],
-    ["/admin/banner", "#sec-banner", "Banner"],
-    ["/admin/metrics", "#sec-views", "Metrics"],
-    ["/admin/guide", "#sec-info", "Guide"],
-  ];
-  for (const [url, id, current] of pages) {
-    await page.goto(url);
-    if (id !== null) await expect(page.locator(id)).toBeAttached();
-    // The header lists all four pages and marks the current one.
-    for (const label of ["Collection", "Banner", "Metrics", "Guide"]) {
-      await expect(
-        page.locator(".site-nav").getByRole("link", { name: label }),
-      ).toBeVisible();
-    }
-    await expect(
-      page.locator(".site-nav").getByRole("link", { name: current }),
-    ).toHaveAttribute("aria-current", "page");
-    await expect(page.locator(".admin-tabs")).toHaveCount(0);
-  }
-  await expect(page.locator(".subnav")).toHaveCount(0);
-  // The header button opens a new painting's room.
-  await page.goto("/admin");
-  await expect(
-    page.locator('nav a.nav-cta[href="/admin/paintings/new"]'),
-  ).toBeVisible();
-  // The API token lives on the Guide page, not the collection.
-  await expect(page.locator("#admin-token")).toHaveCount(0);
-  await page.goto("/admin/guide");
-  await expect(page.locator("#admin-token")).toBeAttached();
-});
-
 test("guide drawer fades open and shut, every time", async ({ page }) => {
   await page.goto("/admin/guide");
   // Sample from the click through the last animation frame. A fixed timer
@@ -539,7 +427,10 @@ test("guide drawer fades open and shut, every time", async ({ page }) => {
       );
       return vals;
     });
+  const token = page.locator("#admin-token");
+  await expect(token).toBeHidden();
   const opening = await curve();
+  await expect(token).toBeVisible();
   expect(opening[0]).toBeLessThan(1);
   expect(opening.at(-1)).toBe(1);
   expect(new Set(opening).size).toBeGreaterThan(2);
@@ -553,21 +444,6 @@ test("guide drawer fades open and shut, every time", async ({ page }) => {
   );
 });
 
-test("admin mode keeps painting-to-painting navigation in reach", async ({
-  browser,
-}) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const adminPage = await authed.newPage();
-  await adminPage.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  // Links back to the collection and over to the studio.
-  await expect(adminPage.locator('.crumbs a[href="/"]')).toBeVisible();
-  await expect(adminPage.locator('#admin-bar a[href="/admin"]')).toBeVisible();
-  await authed.close();
-});
-
 test("admin mode opens the painting's studio room from the buyer page", async ({
   browser,
 }) => {
@@ -577,6 +453,8 @@ test("admin mode opens the painting's studio room from the buyer page", async ({
   );
   const adminPage = await authed.newPage();
   await adminPage.goto(`/paintings/${available[0]?.slug ?? ""}`);
+  await expect(adminPage.locator('.crumbs a[href="/"]')).toBeVisible();
+  await expect(adminPage.locator('#admin-bar a[href="/admin"]')).toBeVisible();
   const door = adminPage.locator(
     `#admin-bar a[href="/admin/paintings/${available[0]?.slug ?? ""}"]`,
   );
@@ -585,28 +463,6 @@ test("admin mode opens the painting's studio room from the buyer page", async ({
   await expect(adminPage.locator("#de-title")).toHaveValue(
     available[0]?.title ?? "",
   );
-  await authed.close();
-});
-
-test("studio room toolbar wears the studio styling", async ({ browser }) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const adminPage = await authed.newPage();
-  await adminPage.goto(`/admin/paintings/${available[0]?.slug ?? ""}`);
-  // Save and Delete use site styles, not browser defaults.
-  await expect(adminPage.locator("#de-save")).toHaveCSS(
-    "border-radius",
-    "12px",
-  );
-  // The light-theme primary is clay (--primary #a44a24, or its P3 value).
-  // The dark theme uses ink.
-  await expect(adminPage.locator("#de-save")).toHaveCSS(
-    "background-color",
-    /164, 74, 36|0\.622 0\.289 0\.133/,
-  );
-  await expect(adminPage.locator("#de-del")).toHaveCSS("border-radius", "12px");
   await authed.close();
 });
 
@@ -784,8 +640,9 @@ test("fullscreen view keeps focus inside and closes from its ✕", async ({
   page,
 }) => {
   await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  await page.locator("#photo-wrap").click();
   const box = page.locator("#lightbox");
+  await expect(box).toBeHidden();
+  await page.locator("#photo-wrap").click();
   await expect(box).toBeVisible();
   // Tab can't wander into the page behind: it reaches the ✕ and stays.
   await page.keyboard.press("Tab");

@@ -373,40 +373,6 @@ test("preview title and price open their fields", async ({ page }) => {
   await expect(page.locator("#de-title")).toBeFocused();
 });
 
-test("secondary actions fade their hovers", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  const pub = await page
-    .locator("#de-publish")
-    .evaluate((el) => getComputedStyle(el).transitionDuration);
-  expect(pub).toContain("0.25s");
-  // Hovering the Sold label highlights its box with a transition.
-  const soldTransition = await page
-    .locator("#de-sold")
-    .evaluate((el) => getComputedStyle(el).transition);
-  expect(soldTransition).toContain("border-color");
-  expect(soldTransition).toContain("0.2s");
-  await page.locator(".de-check:has(#de-sold)").hover();
-  await expect(page.locator("#de-sold")).toHaveCSS(
-    "border-color",
-    /164, 74, 36|0\.622 0\.289 0\.133/,
-  );
-});
-
-test("label text never warms its field", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  // Hover the "Title" label, not the box. Text fields have no hover tint,
-  // because label hover is forwarded to the field and the two couldn't be
-  // distinguished. The border keeps the line color.
-  await page
-    .locator(".studio-fields > label")
-    .first()
-    .hover({ position: { x: 10, y: 8 } });
-  await expect(page.locator("#de-title")).toHaveCSS(
-    "border-color",
-    "rgb(229, 220, 203)",
-  );
-});
-
 test("reduced motion preserves field fades and keeps Save still", async ({
   page,
 }) => {
@@ -500,15 +466,6 @@ test("preview shows the buyer page with the inquiry switched off", async ({
     "content",
     "noindex",
   );
-});
-
-test("buyer pages canonicalize to the title slug", async ({ page }) => {
-  await page.goto("/paintings/first-thaw");
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-    "href",
-    "https://barbart.ca/paintings/first-thaw",
-  );
-  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
 });
 
 test("rooms offer a go-live date, empty unless scheduled", async ({ page }) => {

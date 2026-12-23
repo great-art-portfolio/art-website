@@ -2,18 +2,6 @@
  * instead of throwing. Types come from `z.infer` so they match the checks. */
 import { z } from "zod";
 
-/** Parses and validates JSON text. Null when unparseable or invalid. */
-export function parseJsonWith<T>(text: string, schema: z.ZodType<T>): T | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-  const result = schema.safeParse(raw);
-  return result.success ? result.data : null;
-}
-
 /**
  * One `#local-collection` row as admin.astro bakes it. Dimensions are numbers
  * or null, not the display strings the dashboard edits.

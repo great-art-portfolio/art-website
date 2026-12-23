@@ -46,6 +46,11 @@ test("painting metadata and structured data share its photo and name the artist"
   page,
 }) => {
   await page.goto("/paintings/first-thaw");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://barbart.ca/paintings/first-thaw",
+  );
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
   await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
     "content",
     "https://barbart.ca/paintings/first-thaw",

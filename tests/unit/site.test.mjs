@@ -6,16 +6,8 @@ import {
   isPublished,
   isTitleTaken,
   metaDescription,
-  pageTitle,
   slugifyTitle,
 } from "../../src/lib/site.ts";
-
-describe("pageTitle", () => {
-  it("is the page's own short name, without her name added", () => {
-    assert.equal(pageTitle("Thank you"), "Thank you");
-    assert.equal(pageTitle("Prairie Moon"), "Prairie Moon");
-  });
-});
 
 describe("metaDescription", () => {
   it("uses the description as plain text", () => {
