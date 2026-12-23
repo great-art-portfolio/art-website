@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -233,6 +233,16 @@ for (const p of [
   });
 }
 
+function watchModelRequests(page: Page) {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("model-viewer.js") || path.endsWith(".glb"))
+      requests.push(path);
+  });
+  return requests;
+}
+
 test("the wall preview follows the inquiry form and waits for a visitor on desktop", async ({
   page,
 }) => {
@@ -241,12 +251,7 @@ test("the wall preview follows the inquiry form and waits for a visitor on deskt
   // Keep the whole stage above the fold. Only pointer input should be
   // needed here. The separate small-screen test covers the scroll gate.
   await page.setViewportSize({ width: 1280, height: 1600 });
-  const requests: string[] = [];
-  page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (path.endsWith("model-viewer.js") || path.endsWith(".glb"))
-      requests.push(path);
-  });
+  const requests = watchModelRequests(page);
   const response = await page.goto(`/paintings/${target.slug}`);
   expect(await response?.text()).toContain("ar-skeleton");
   // The inquiry form comes before AR, so it opens with the painting visible.
@@ -310,56 +315,32 @@ test("viewing one painting after another shows each painting's own 3D model", as
   );
 });
 
-test("3D model waits for the visitor to scroll to it", async ({ browser }) => {
+test("3D model waits for the visitor to scroll to it", async ({ page }) => {
   // On a small phone viewport the AR section starts below the fold.
-  const context = await browser.newContext({
-    viewport: { width: 360, height: 640 },
-  });
-  const page = await context.newPage();
-  const withModels = available.filter((p) => p.modelGlb !== "");
-  expect(withModels.length).toBeGreaterThan(0);
-  let glbRequests = 0;
-  let viewerLibRequests = 0;
-  await page.route("**/*.glb", async (route) => {
-    glbRequests += 1;
-    await route.continue();
-  });
-  // The file loads as /js/model-viewer.js?v=<hash>.
-  await page.route("**/*model-viewer*.js*", async (route) => {
-    viewerLibRequests += 1;
-    await route.continue();
-  });
-  await page.goto(`/paintings/${withModels[0]?.slug ?? ""}`);
-  await expect(page.locator("#ar-mount")).toBeVisible();
-  // Confirm the section starts out of view. Otherwise the zero-request
-  // assertions below would pass trivially.
-  const mountTop = await page
-    .locator("#ar-mount")
-    .evaluate((el) => el.getBoundingClientRect().top);
-  expect(mountTop).toBeGreaterThan(640);
-  await page.waitForTimeout(2000);
-  expect(glbRequests).toBe(0);
-  expect(viewerLibRequests).toBe(0);
-  await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-  await expect.poll(() => glbRequests, { timeout: 15_000 }).toBeGreaterThan(0);
-  await expect
-    .poll(() => viewerLibRequests, { timeout: 15_000 })
-    .toBeGreaterThan(0);
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            (
-              document.querySelector("#ar-stage model-viewer") as {
-                loaded?: boolean;
-              } | null
-            )?.loaded === true,
-        ),
-      { timeout: 15_000 },
-    )
-    .toBe(true);
-  await context.close();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.clock.install();
+  const target = available.find((p) => p.measured && p.modelGlb !== "");
+  if (!target) throw new Error("Missing measured painting with a model");
+  const requests = watchModelRequests(page);
+  await page.goto(`/paintings/${target.slug}`);
+  const mount = page.locator("#ar-mount");
+  await expect(mount).toHaveAttribute("data-wired-src", target.modelGlb);
+  await expect(mount).toBeVisible();
+  await expect(mount).not.toBeInViewport();
+  // Input alone must not fetch 3D while the viewer is below the fold.
+  await page.mouse.move(100, 100);
+  await page.clock.fastForward(2000);
+  await page.waitForLoadState("networkidle");
+  expect(requests).toEqual([]);
+
+  await mount.scrollIntoViewIfNeeded();
+  await expect(page.locator("#ar-stage model-viewer")).toHaveJSProperty(
+    "loaded",
+    true,
+    { timeout: 15_000 },
+  );
+  expect(requests).toContain(target.modelGlb);
+  expect(requests).toContain("/js/model-viewer.js");
 });
 
 test("install option stays hidden until the browser offers it", async ({

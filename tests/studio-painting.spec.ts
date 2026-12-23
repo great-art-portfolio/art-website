@@ -7,6 +7,10 @@ import { readFileSync } from "node:fs";
  * editing, so the studio matches what buyers see.
  */
 
+// Each room uses a fresh browser context. Share these tests across the
+// existing workers so one worker isn't left running every upload and save.
+test.describe.configure({ mode: "parallel" });
+
 test("draft room looks like the buyer page, empty and editable", async ({
   page,
 }) => {
@@ -192,11 +196,16 @@ test("dismissing the publish ask keeps the draft", async ({ browser }) => {
   await page
     .locator("#de-photo")
     .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
-  page.on("dialog", async (dialog) => {
-    await dialog.dismiss();
-  });
-  await page.locator("#de-publish").click();
-  await page.waitForTimeout(1000);
+  const publish = page.locator("#de-publish");
+  const [message] = await Promise.all([
+    page.waitForEvent("dialog").then(async (dialog) => {
+      await dialog.dismiss();
+      return dialog.message();
+    }),
+    publish.click(),
+  ]);
+  expect(message).toContain("Second Thoughts");
+  await expect(publish).toHaveText("Publish painting");
   expect(commits).toBe(0);
   await expect(page).toHaveURL(/\/admin\/paintings\/new/);
   await authed.close();
@@ -388,6 +397,7 @@ test("reduced motion preserves field fades and keeps Save still", async ({
 });
 
 test("delete asks in a modal, never on one tap", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#main")).toHaveAttribute(
     "data-studio-wired",
@@ -417,7 +427,10 @@ test("delete asks in a modal, never on one tap", async ({ page }) => {
   await expect(modal).toBeHidden();
   // The button enables after 3.5 seconds.
   await del.click();
-  await expect(yes).toBeEnabled({ timeout: 8000 });
+  await page.clock.fastForward(2000);
+  await expect(yes).toBeDisabled();
+  await page.clock.fastForward(1500);
+  await expect(yes).toBeEnabled();
   await expect(yes).toHaveText("Move to trash");
 });
 
@@ -481,11 +494,12 @@ test("rooms offer a go-live date, empty unless scheduled", async ({ page }) => {
 });
 
 test("unsaved typing survives a refresh, silently", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/admin/paintings/new");
   await page.locator("#de-title").fill("Half-typed thaw");
   // Autosave debounces under a second and saves the backup without a toast.
   await expect(page.locator("#de-status")).toBeEmpty();
-  await page.waitForTimeout(1200);
+  await page.clock.fastForward(1000);
   await page.reload();
   await expect(page.locator("#de-title")).toHaveValue("Half-typed thaw");
   await expect(page.locator("#pv-title")).toHaveText("Half-typed thaw");

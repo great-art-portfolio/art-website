@@ -76,6 +76,7 @@ test("pages without links explain themselves", async ({ page }) => {
 });
 
 test("dev confirm link visits instead of copying", async ({ page }) => {
+  await page.clock.install();
   // The mock handles the join, so the confirmation step is shown as a
   // link rather than text to copy.
   await page.route("**/api/collectors", async (route) =>
@@ -101,7 +102,8 @@ test("dev confirm link visits instead of copying", async ({ page }) => {
     "open the confirm page",
   );
   // Status lines fade after five seconds, but the link has to stay.
-  await page.waitForTimeout(5500);
+  await page.clock.fastForward(5500);
+  await expect(page.locator("#notify-status-wrap")).toHaveClass(/\bopen\b/);
   await expect(link).toBeVisible();
   await link.click();
   await expect(page).toHaveURL(/\/email\/confirmed/);

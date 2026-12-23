@@ -159,6 +159,7 @@ test("email comes first: field and Join span the card, quiet links below", async
 test("invalid signup stays local and its accent message expands then clears", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto("/");
   await page.locator("#notify-nav").click();
   await expect(page.locator("#notify-dialog")).toBeVisible();
@@ -188,7 +189,8 @@ test("invalid signup stays local and its accent message expands then clears", as
   const mid = await dialog.evaluate((el) => el.getBoundingClientRect().height);
   // After the fade, the text is cleared and the wrapper collapses to zero
   // height.
-  await expect(hint).toBeEmpty({ timeout: 10_000 });
+  await page.clock.fastForward(5000);
+  await expect(hint).toBeEmpty();
   await expect(wrap).toHaveCSS("grid-template-rows", "0px");
   const end = await dialog.evaluate((el) => el.getBoundingClientRect().height);
   expect(end).toBeLessThan(mid);

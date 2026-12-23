@@ -593,6 +593,17 @@ test("dragging Sold rows commits the new sold order", async ({ browser }) => {
   await authed.close();
 });
 
+// Exercise the real 3.5-second safety delay without sleeping through it.
+async function confirmDeletion(page: Page) {
+  const yes = page.locator("#row-confirm-yes");
+  await expect(yes).toBeDisabled();
+  await page.clock.fastForward(2000);
+  await expect(yes).toBeDisabled();
+  await page.clock.fastForward(1500);
+  await expect(yes).toBeEnabled();
+  await yes.click();
+}
+
 test("delete moves to trash, restore brings it back, purge destroys", async ({
   browser,
 }) => {
@@ -606,6 +617,7 @@ test("delete moves to trash, restore brings it back, purge destroys", async ({
     "trash-a.md": stubMd("Trash A"),
     "trash-b.md": stubMd("Trash B"),
   });
+  await page.clock.install();
   await page.goto("/admin");
   const available = page.locator('[data-group="available"] .row-card');
   await expect(available).toHaveCount(2);
@@ -613,8 +625,7 @@ test("delete moves to trash, restore brings it back, purge destroys", async ({
   await available.first().locator(".row-del").click();
   await expect(page.locator("#row-confirm")).toBeVisible();
   await expect(page.locator("#row-confirm-title")).toHaveText("Move to trash?");
-  await expect(page.locator("#row-confirm-yes")).toBeEnabled({ timeout: 8000 });
-  await page.locator("#row-confirm-yes").click();
+  await confirmDeletion(page);
   await expect
     .poll(() => commits().at(-1)?.message ?? null, { timeout: 15_000 })
     .toBe("Move to trash: Trash A");
@@ -642,8 +653,7 @@ test("delete moves to trash, restore brings it back, purge destroys", async ({
   );
   // Delete forever asks again, then deletes the files.
   await available.first().locator(".row-del").click();
-  await expect(page.locator("#row-confirm-yes")).toBeEnabled({ timeout: 8000 });
-  await page.locator("#row-confirm-yes").click();
+  await confirmDeletion(page);
   await expect
     .poll(() => commits().at(-1)?.message ?? null, { timeout: 15_000 })
     .toBe("Move to trash: Trash A");
@@ -652,8 +662,7 @@ test("delete moves to trash, restore brings it back, purge destroys", async ({
   await expect(page.locator("#row-confirm-title")).toHaveText(
     "Delete forever?",
   );
-  await expect(page.locator("#row-confirm-yes")).toBeEnabled({ timeout: 8000 });
-  await page.locator("#row-confirm-yes").click();
+  await confirmDeletion(page);
   await expect
     .poll(() => destroys().at(-1)?.message ?? null, { timeout: 15_000 })
     .toBe("Delete painting: Trash A");
@@ -675,6 +684,7 @@ test("empty trash destroys everything trashed at once", async ({ browser }) => {
     "gone-b.md": stubMd("Gone B", `trash: true\ntrashedAt: ${today}\n`),
     "keeper.md": stubMd("Keeper"),
   });
+  await page.clock.install();
   await page.goto("/admin");
   await expect(page.locator('[data-group="available"] .row-card')).toHaveCount(
     1,
@@ -686,8 +696,7 @@ test("empty trash destroys everything trashed at once", async ({ browser }) => {
   await fold.locator("summary").click();
   await fold.locator(".row-empty").click();
   await expect(page.locator("#row-confirm-title")).toHaveText("Empty trash?");
-  await expect(page.locator("#row-confirm-yes")).toBeEnabled({ timeout: 8000 });
-  await page.locator("#row-confirm-yes").click();
+  await confirmDeletion(page);
   await expect
     .poll(() => destroys().at(-1)?.message ?? null, { timeout: 15_000 })
     .toBe("Empty trash (2 paintings)");
@@ -726,6 +735,7 @@ test("trash older than 30 days clears itself", async ({ browser }) => {
 });
 
 test("dragging in practice keeps the order in this tab", async ({ page }) => {
+  await page.clock.install();
   // Without a token on a local preview, saves go to the practice overlay.
   await mockCommitApi(page);
   await page.goto("/admin");
@@ -750,9 +760,10 @@ test("dragging in practice keeps the order in this tab", async ({ page }) => {
   // Hovering an Available photo shows the reorder hint after a few
   // seconds.
   await page.locator('[data-group="available"] .row-photo').first().hover();
-  await page.waitForTimeout(1000);
+  await page.clock.fastForward(1000);
   await expect(page.locator("#reorder-tip")).toBeHidden();
-  await expect(page.locator("#reorder-tip")).toBeVisible({ timeout: 15000 });
+  await page.clock.fastForward(2000);
+  await expect(page.locator("#reorder-tip")).toBeVisible();
   await expect(page.locator("#reorder-tip")).toContainText(
     "Drag cards to reorder",
   );
@@ -776,6 +787,7 @@ test("dragging in practice keeps the order in this tab", async ({ page }) => {
 });
 
 test("dropping a card where it already sits stays silent", async ({ page }) => {
+  await page.clock.install();
   // Drop the second-to-last card on the last card's center. It's already
   // there, so nothing should change or show a toast. Without a token this
   // uses the practice overlay.
@@ -791,9 +803,19 @@ test("dropping a card where it already sits stays silent", async ({ page }) => {
   // Read immediately instead of toBeEmpty. The retrying assertion would
   // outlast the 6s toast and pass even if a toast appeared.
   expect(await page.locator("#admin-status").textContent()).toBe("");
+  // Even in practice, saving probes the local backend before writing.
+  // Catch that request even if the write has yet to finish.
+  const saves: string[] = [];
+  page.on("request", (req) => {
+    if (
+      req.url().endsWith("/api/studio-dev") ||
+      (req.method() === "POST" && req.url().includes("/api/commit"))
+    )
+      saves.push(req.url());
+  });
   await cards.nth(n - 2).dragTo(cards.nth(n - 1));
-  // Give a commit or toast time to appear. Neither should.
-  await page.waitForTimeout(2000);
+  await page.clock.fastForward(2000);
+  expect(saves).toEqual([]);
   expect(await page.locator("#admin-status").textContent()).toBe("");
   expect(await cards.locator(".row-title").allTextContents()).toEqual(before);
   expect(
@@ -1507,6 +1529,7 @@ test("dashboard delete asks first, then removes the row", async ({ page }) => {
       }),
     );
   });
+  await page.clock.install();
   await page.goto("/admin");
   // On desktop, drafts get their own fold below Available.
   await expect(async () => {
@@ -1540,8 +1563,7 @@ test("dashboard delete asks first, then removes the row", async ({ page }) => {
   await expect(row).toBeVisible();
   // After 3.5 seconds the confirm button enables and works.
   await del.click();
-  await expect(yes).toBeEnabled({ timeout: 8000 });
-  await yes.click();
+  await confirmDeletion(page);
   await expect(row).toHaveCount(0);
   await expect(page.locator("#admin-status")).toContainText(
     'Deleted "Doomed Piece"',
