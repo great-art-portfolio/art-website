@@ -688,6 +688,9 @@ test("writing helper stays hidden until the server has its key", async ({
 test("writing helper offers titles and a description she picks from", async ({
   page,
 }) => {
+  // Use the stacked layout. On desktop, moving between these fields can
+  // start the adjacent 3D renderer while we check the helper's busy state.
+  await page.setViewportSize({ width: 820, height: 650 });
   let sent: Record<string, unknown> = {};
   let release: () => void = () => {};
   const held = new Promise<void>((r) => (release = r));
