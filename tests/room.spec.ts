@@ -1,4 +1,53 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function holdImages(page: Page, pattern: string) {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(pattern, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return () => release?.();
+}
+
+test("the hidden room preloads at low priority while the main painting is downloading", async ({
+  page,
+}) => {
+  // Hold the main AVIF so a preload that waits for window.load can't pass.
+  const release = await holdImages(page, "**/_astro/*.avif");
+  try {
+    await page.goto("/paintings/night-reeds", {
+      waitUntil: "domcontentloaded",
+    });
+    const painting = page.locator("#photo-wrap picture img");
+    await expect(painting).toHaveAttribute("fetchpriority", "high");
+    const room = page.locator("#room-view");
+    const images = room.locator("img");
+    await expect(images).toHaveCount(3);
+    for (const image of await images.all()) {
+      await expect(image).toHaveAttribute("fetchpriority", "low");
+    }
+    await expect
+      .poll(() =>
+        images.evaluateAll((imgs) =>
+          imgs.every(
+            (img) =>
+              img instanceof HTMLImageElement &&
+              img.complete &&
+              img.naturalWidth > 0,
+          ),
+        ),
+      )
+      .toBe(true);
+    await expect(room).toBeHidden();
+    await expect(painting).toHaveJSProperty("complete", false);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});
 
 /** The painting hangs at true size in the rendered living room. */
 test("a painting hangs at true size in the room view", async ({ page }) => {
@@ -20,9 +69,9 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   const after = await photo.boundingBox();
   expect(after?.width).toBeCloseTo(before?.width ?? 0, 1);
   expect(after?.height).toBeCloseTo(before?.height ?? 0, 1);
-  const art = room.locator(".room-art img");
+  const art = room.locator(".room-painting");
   await expect(art).toHaveAttribute("alt", /Night Reeds above a sofa/);
-  // Both pictures load.
+  // The room, painting and light map all load.
   await expect
     .poll(() =>
       room
@@ -55,14 +104,7 @@ test("landscape phone holds painting frame size before load and keeps room view 
     viewport: { width: 844, height: 390 },
   });
   const page = await context.newPage();
-  let release: (() => void) | undefined;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/_astro/*.{avif,webp}", async (route) => {
-    await gate;
-    await route.continue();
-  });
+  const release = await holdImages(page, "**/_astro/*.{avif,webp}");
   try {
     await page.goto("/paintings/night-reeds", {
       waitUntil: "domcontentloaded",
@@ -72,7 +114,7 @@ test("landscape phone holds painting frame size before load and keeps room view 
     const before = await photo.boundingBox();
     expect(before?.width ?? 0).toBeGreaterThan(200);
     expect(before?.height ?? 0).toBeGreaterThan(200);
-    release?.();
+    release();
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await expect
       .poll(() =>
@@ -100,7 +142,7 @@ test("landscape phone holds painting frame size before load and keeps room view 
       .evaluate((el) => getComputedStyle(el).maxHeight);
     expect(bgMaxHeight).toBe("none");
   } finally {
-    release?.();
+    release();
     await context.close();
   }
 });
