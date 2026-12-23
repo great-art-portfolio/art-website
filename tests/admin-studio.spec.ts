@@ -8,6 +8,10 @@ import { slugifyTitle } from "../src/lib/site";
  * to the confirm step. Dev-list deletes run fully against an in-memory
  * copy. */
 
+// Each case has its own browser context and mocks. Let the existing
+// worker pool distribute the long confirmation and animation checks.
+test.describe.configure({ mode: "parallel" });
+
 function loadPaintings(): Array<{ slug: string; title: string }> {
   const dir = join(
     dirname(fileURLToPath(import.meta.url)),
@@ -2003,16 +2007,14 @@ test("error toasts clear themselves after a few seconds", async ({ page }) => {
   await expect(toast).toBeEmpty({ timeout: 10_000 });
 });
 
-test("navbar Add painting opens the new-painting room", async ({ page }) => {
+test("studio navigation links to the dashboard and opens Add painting", async ({
+  page,
+}) => {
   await page.goto("/admin");
+  await expect(page.locator("#signature")).toHaveAttribute("href", "/admin");
   await page.locator("nav a.nav-cta").click();
   await expect(page).toHaveURL(/\/admin\/paintings\/new\/?$/);
   await expect(page.locator("#de-title")).toBeVisible();
-});
-
-test("admin wordmark stays in the studio", async ({ page }) => {
-  await page.goto("/admin");
-  await expect(page.locator("#signature")).toHaveAttribute("href", "/admin");
 });
 
 test("studio inputs show one focus ring, never two", async ({ page }) => {

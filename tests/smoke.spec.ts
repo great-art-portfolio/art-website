@@ -13,14 +13,6 @@ import { isExpired, localToday, parseAnnouncement } from "../src/lib/banner";
  * stick to validation and read-only paths.
  */
 
-test("painting page shows the Interested button, not the form", async ({
-  page,
-}) => {
-  await page.goto("/paintings/night-reeds");
-  await expect(page.getByRole("button", { name: "Interested?" })).toBeVisible();
-  await expect(page.locator("#inquiry-form")).toBeHidden();
-});
-
 test("reduced motion keeps the nav button planted", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   // The nav shows "Notify me" on the site and "Add painting" in the studio.
@@ -36,6 +28,8 @@ test("clicking Interested reveals the form and focuses Name", async ({
   page,
 }) => {
   await page.goto("/paintings/night-reeds");
+  await expect(page.getByRole("button", { name: "Interested?" })).toBeVisible();
+  await expect(page.locator("#inquiry-form")).toBeHidden();
   await page.getByRole("button", { name: "Interested?" }).click();
   await expect(page.locator("#inquiry-form")).toBeVisible();
   await expect(page.getByRole("button", { name: "Interested?" })).toBeHidden();
@@ -147,31 +141,6 @@ test("notify buttons open the signup modal", async ({ page }) => {
   await expect(page.locator("#notify-email-form")).toBeVisible();
 });
 
-test("email capture form answers in accent", async ({ page }) => {
-  await page.goto("/");
-  await page.locator("#notify-nav").click();
-  await expect(page.locator("#notify-dialog")).toBeVisible();
-  // The email option shows in every browser, with or without push support.
-  await expect(page.locator("#notify-email-form")).toBeVisible();
-  // A bad address fails client-side, so this works with the real list, the
-  // dev mock, or no backend. Wait for the form to be wired first so it can't
-  // race the validation message.
-  await expect(page.locator("#notify-dialog")).toHaveAttribute(
-    "data-ready",
-    "",
-  );
-  await page.locator("#notify-email").fill("missing@tld");
-  await page.locator("#notify-email-form button[type=submit]").click();
-  await expect(page.locator("#notify-status")).toContainText(
-    "doesn't look right",
-  );
-  // The status text uses the theme accent color, not the muted body color.
-  await expect(page.locator("#notify-status")).toHaveCSS(
-    "color",
-    /164, 74, 36|0\.622 0\.289 0\.133/,
-  );
-});
-
 test("email comes first: field and Join span the card, quiet links below", async ({
   page,
 }) => {
@@ -208,32 +177,33 @@ test("email comes first: field and Join span the card, quiet links below", async
   );
 });
 
-test("modal status fades away on its own", async ({ page }) => {
+test("invalid signup stays local and its accent message expands then clears", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.locator("#notify-nav").click();
-  // Wait for the form to be wired first (see above), then validate.
-  await expect(page.locator("#notify-dialog")).toHaveAttribute(
-    "data-ready",
-    "",
-  );
-  await page.locator("#notify-email").fill("missing@tld");
-  await page.locator("#notify-email-form button[type=submit]").click();
-  const hint = page.locator("#notify-status");
-  await expect(hint).toContainText("doesn't look right");
-  await expect(hint).toBeEmpty({ timeout: 10_000 });
-});
-
-test("modal status unfolds the card, then folds away", async ({ page }) => {
-  await page.goto("/");
-  await page.locator("#notify-nav").click();
+  await expect(page.locator("#notify-dialog")).toBeVisible();
+  // The email option shows in every browser, with or without push support.
+  await expect(page.locator("#notify-email-form")).toBeVisible();
   const dialog = page.locator("#notify-dialog");
   await expect(dialog).toHaveAttribute("data-ready", "");
   const wrap = page.locator("#notify-status-wrap");
+  // This address passes the browser's email check but fails ours.
+  const submissions: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/collectors"
+    )
+      submissions.push(request.url());
+  });
   await page.locator("#notify-email").fill("missing@tld");
   await page.locator("#notify-email-form button[type=submit]").click();
   const hint = page.locator("#notify-status");
   // The error text expands the card with or without a backend.
   await expect(hint).toContainText("doesn't look right");
+  // The status text uses the theme accent color, not the muted body color.
+  await expect(hint).toHaveCSS("color", /164, 74, 36|0\.622 0\.289 0\.133/);
   // When expanded, the row has height and the card grows to fit.
   await expect(wrap).toHaveCSS("grid-template-rows", /[1-9]/);
   const mid = await dialog.evaluate((el) => el.getBoundingClientRect().height);
@@ -243,6 +213,7 @@ test("modal status unfolds the card, then folds away", async ({ page }) => {
   await expect(wrap).toHaveCSS("grid-template-rows", "0px");
   const end = await dialog.evaluate((el) => el.getBoundingClientRect().height);
   expect(end).toBeLessThan(mid);
+  expect(submissions).toHaveLength(0);
 });
 
 test("selecting status text never closes the modal", async ({ page }) => {

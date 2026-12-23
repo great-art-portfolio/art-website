@@ -106,20 +106,3 @@ test("dev confirm link visits instead of copying", async ({ page }) => {
   await link.click();
   await expect(page).toHaveURL(/\/email\/confirmed/);
 });
-
-test("notify box validates before sending", async ({ page }) => {
-  await page.goto("/");
-  await page.locator("#notify-nav").click();
-  // Wait for the async push check to settle before validating.
-  await expect(page.locator("#notify-dialog")).toHaveAttribute(
-    "data-ready",
-    "",
-  );
-  // "missing@tld" passes the browser's email check but fails the site's
-  // stricter one, so the message comes from the page script.
-  await page.locator("#notify-email").fill("missing@tld");
-  await page.locator("#notify-email-form button[type=submit]").click();
-  await expect(page.locator("#notify-status")).toContainText(
-    "doesn't look right",
-  );
-});

@@ -61,11 +61,17 @@ pnpm dev:prod       # prod simulator: builds, then serves dist on :4331
                     # dev uploads: copy .dev.vars.example to .dev.vars with
                     # real secrets to test publishing end to end locally
 pnpm check          # astro check
+pnpm test:unit      # Node runs tests/unit/*.test.mjs
 pnpm build
 pnpm check:inline   # no raw TS/imports in inline page scripts (see below)
 pnpm build:e2e      # instrumented build required before test:e2e
-pnpm test:e2e       # Playwright smoke suite (needs build:e2e first)
+pnpm test:e2e       # Playwright runs tests/*.spec.ts after build:e2e
 ```
+
+CI caches only the generated images shared by the production and fixture
+builds. If you change Astro's `cacheDir`, update the cache path in
+`.github/workflows/ci.yml` too. The cache key separates different image
+services, Astro configurations and dependency versions.
 
 Page scripts (`.astro` `<script>` blocks) ship to the browser as classic
 scripts — a static `import` or any TypeScript syntax kills the whole

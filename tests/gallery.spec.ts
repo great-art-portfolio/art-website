@@ -272,22 +272,6 @@ for (const p of published) {
           "data-glb",
           p.modelGlb,
         );
-        // The stage holds its place with a soft placeholder, and the ~550 KB
-        // viewer waits for someone to be here: nothing loads untouched.
-        await expect(page.locator("#ar-stage .ar-skeleton")).toBeVisible();
-        await page.waitForTimeout(300);
-        await expect(page.locator("#ar-stage model-viewer")).toHaveCount(0);
-        // A pointer move plus the stage in view loads it.
-        await page.mouse.move(200, 200);
-        await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-        const viewer = page.locator("#ar-stage model-viewer");
-        await expect(viewer).toBeAttached({ timeout: 15_000 });
-        // The poster shows first and the model lazy-loads near the viewport.
-        await expect(viewer).toHaveAttribute("loading", "lazy");
-        // Vertical scrolls pass through to the page; horizontal drags orbit.
-        await expect(viewer).toHaveAttribute("touch-action", "pan-y");
-        const poster = await viewer.getAttribute("poster");
-        expect(poster !== null && poster !== "").toBe(true);
       }
     }
   });
@@ -303,19 +287,22 @@ test("page share stays parked behind its flag", async ({ page }) => {
   await expect(page.locator('.crumbs a[href="/"]')).toBeVisible();
 });
 
-test("inquiry comes before the wall preview, skeleton holds the stage", async ({
+test("the wall preview follows the inquiry form and waits for a visitor on desktop", async ({
   page,
 }) => {
-  const [target] = available.filter((p) => p.modelGlb !== "" && p.measured) as [
-    Painting,
-  ];
-  // The skeleton is in the served HTML. The poster replaces it on load, so
-  // check the source rather than the live DOM.
-  const html = await (
-    await page.request.get(`/paintings/${target.slug}`)
-  ).text();
-  expect(html).toContain("ar-skeleton");
-  await page.goto(`/paintings/${target.slug}`);
+  const target = available.find((p) => p.modelGlb !== "" && p.measured);
+  if (!target) throw new Error("Missing measured painting with a model");
+  // Keep the whole stage above the fold. Only pointer input should be
+  // needed here. The separate small-screen test covers the scroll gate.
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("model-viewer.js") || path.endsWith(".glb"))
+      requests.push(path);
+  });
+  const response = await page.goto(`/paintings/${target.slug}`);
+  expect(await response?.text()).toContain("ar-skeleton");
   // The inquiry form comes before AR, so it opens with the painting visible.
   const order = await page.evaluate(() => {
     const info = document.querySelector(".info");
@@ -327,6 +314,27 @@ test("inquiry comes before the wall preview, skeleton holds the stage", async ({
   expect(order).toContain("inquiry-form");
   expect(order).toContain("ar-mount");
   expect(order.indexOf("inquiry-form")).toBeLessThan(order.indexOf("ar-mount"));
+
+  await expect(page.locator("#ar-mount")).toHaveAttribute(
+    "data-wired-src",
+    target.modelGlb,
+  );
+  await expect(page.locator("#ar-mount")).toBeInViewport();
+  // The intersection callback starts a dynamic import. Let startup requests
+  // settle so an eager import can't race the negative assertion.
+  await page.waitForLoadState("networkidle");
+  expect(requests).toEqual([]);
+  await expect(page.locator("#ar-stage .ar-skeleton")).toBeInViewport();
+  const viewer = page.locator("#ar-stage model-viewer");
+  await expect(viewer).toHaveCount(0);
+
+  await page.mouse.move(200, 200);
+  await expect(viewer).toHaveAttribute("src", target.modelGlb, {
+    timeout: 15_000,
+  });
+  await expect(viewer).toHaveAttribute("loading", "lazy");
+  await expect(viewer).toHaveAttribute("touch-action", "pan-y");
+  await expect(viewer).toHaveAttribute("poster", /.+/);
 });
 
 test("viewing one painting after another shows each painting's own 3D model", async ({

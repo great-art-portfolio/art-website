@@ -5,6 +5,9 @@ import { defineConfig } from "@playwright/test";
 // without secrets.
 export default defineConfig({
   testDir: "./tests",
+  // Node runs tests/unit/*.test.mjs separately. Loading those modules
+  // during Playwright discovery would start a second unit run.
+  testMatch: "**/*.spec.ts",
   timeout: 30_000,
   // wrangler pages dev sometimes drops the first navigation while the
   // worker is still starting.

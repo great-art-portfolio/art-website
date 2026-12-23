@@ -1,4 +1,4 @@
-import { afterEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
@@ -368,9 +368,22 @@ function webhookRequest(event, secret = "whsec_test") {
 }
 
 describe("POST /api/stripe-webhook", () => {
-  it("commits sold: true and emails the artist", async () => {
+  // Each paid sale schedules a second sweep past the checkout cache's
+  // lifetime. Keep it inside the test while the Stripe stub is installed.
+  beforeEach((t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+  });
+
+  it("marks the sale, emails the artist and closes competing checkouts twice", async (t) => {
     const calls = stubServices(md);
-    const res = await webhook({ request: webhookRequest(paidEvent()), env });
+    const background = [];
+    const res = await webhook({
+      request: webhookRequest(paidEvent()),
+      env,
+      waitUntil(task) {
+        background.push(task);
+      },
+    });
     assert.equal(res.status, 200);
     assert.equal(calls.commitMessage, "Sold online: Night Reeds");
     // Text goes inline in the tree, as literal text: no blob upload.
@@ -383,6 +396,13 @@ describe("POST /api/stripe-webhook", () => {
     assert.equal(calls.emails[0].reply_to, "ada@resend.dev");
     // Nobody else still on Stripe's page can pay for it now.
     assert.deepEqual(calls.expired, ["cs_other"]);
+    assert.equal(background.length, 1);
+    t.mock.timers.tick(19_999);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.expired, ["cs_other"]);
+    t.mock.timers.tick(1);
+    await Promise.all(background);
+    assert.deepEqual(calls.expired, ["cs_other", "cs_other"]);
   });
   it("answers 500 when the sale email fails, so Stripe tries again", async () => {
     const calls = stubServices(md, { emailDown: true });

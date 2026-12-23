@@ -37,6 +37,18 @@ jobs:
       - run: pnpm astro check
       - run: pnpm typecheck
       - run: pnpm test:unit
+      # Both builds share this directory. Astro hashes each photo and its
+      # requested transforms, but encoder changes can leave those URLs intact.
+      - name: Restore generated images
+        uses: actions/cache@v5
+        with:
+          path: node_modules/.astro/avif-v2/assets
+          key: >-
+            images-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'astro.config.mjs', 'src/lib/image-service.ts') }}-${{
+              hashFiles('src/content/paintings/**', 'tests/fixtures/site/content/paintings/**',
+              'src/lib/responsive-images.ts', 'src/lib/share-image.ts', 'src/components/Gallery.astro', 'src/components/PaintingDetail.astro') }}
+          restore-keys: |
+            images-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'astro.config.mjs', 'src/lib/image-service.ts') }}-
       - run: pnpm build
       # check:inline scans dist/, so the build comes first.
       - run: pnpm check:inline

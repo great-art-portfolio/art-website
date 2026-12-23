@@ -42,7 +42,9 @@ test("studio pages ask crawlers not to index them and home shares featured alt",
   expect((homeAlt ?? "").trim().length).toBeGreaterThan(0);
 });
 
-test("buyer pages share the painting, not the site icon", async ({ page }) => {
+test("painting metadata and structured data share its photo and name the artist", async ({
+  page,
+}) => {
   await page.goto("/paintings/first-thaw");
   await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
     "content",
@@ -54,12 +56,6 @@ test("buyer pages share the painting, not the site icon", async ({ page }) => {
   expect(image?.startsWith("https://barbart.ca/")).toBe(true);
   expect(image).not.toContain("apple-touch-icon");
   expect(image).not.toContain("localhost");
-});
-
-test("painting structured data points at the photo and names the artist", async ({
-  page,
-}) => {
-  await page.goto("/paintings/first-thaw");
   // Just the painting's name; her name rides along as the site name.
   await expect(page).toHaveTitle("First Thaw");
   await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(

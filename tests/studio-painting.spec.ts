@@ -11,6 +11,11 @@ test("draft room looks like the buyer page, empty and editable", async ({
   page,
 }) => {
   await page.goto("/admin/paintings/new");
+  await expect(page.locator("#de-notify-email")).toBeVisible();
+  await expect(page.locator("#de-notify-email")).not.toBeChecked();
+  // Browser alerts are gone: email is the one channel.
+  await expect(page.locator("#de-notify-push")).toHaveCount(0);
+  await expect(page.locator("#de-share")).toHaveCount(0);
   await expect(page.locator("#pv-title")).toHaveText("Untitled");
   await expect(page.locator("#pv-price")).toHaveText("Price?");
   await expect(page.locator(".eyebrow")).toHaveText(
@@ -85,9 +90,20 @@ test("a stale autosave never overrides the file", async ({ page }) => {
   expect(leftover).toEqual([]);
 });
 
-test("typing in the draft updates the buyer preview live", async ({ page }) => {
+test("draft edits update the buyer preview without flashing", async ({
+  page,
+}) => {
   await page.goto("/admin/paintings/new");
   await page.locator("#de-title").fill("Test Thaw");
+  // Preview fields don't animate on update, since a fade per keystroke
+  // flickers while typing.
+  const pulses = await page.evaluate(() =>
+    ["#pv-title", "#pv-price", "#pv-meta", "#pv-desc"].map(
+      (sel) => document.querySelector(sel)?.getAnimations().length ?? -1,
+    ),
+  );
+  expect(pulses).toEqual([0, 0, 0, 0]);
+  await expect(page.locator("#pv-title")).toHaveText("Test Thaw");
   await page.locator("#de-price").fill("200");
   await page.locator("#de-w").fill("24");
   await page.locator("#de-h").fill("36");
@@ -95,28 +111,12 @@ test("typing in the draft updates the buyer preview live", async ({ page }) => {
   await page.locator("#de-medium").fill("Oil on canvas");
   await page.locator("#de-alt").fill("Blue waves");
   await page.locator("#de-desc").fill("First paragraph.\n\nSecond paragraph.");
-  await expect(page.locator("#pv-title")).toHaveText("Test Thaw");
   await expect(page.locator("#pv-price")).toHaveText("$200 CAD");
   await expect(page.locator("#pv-meta")).toHaveText(
     "Oil on canvas · 24 × 36 × 1 in",
   );
   await expect(page.locator("#pv-desc")).toContainText("First paragraph.");
   await expect(page.locator("#pv-desc")).toContainText("Second paragraph.");
-});
-
-test("draft rooms offer publish alerts, unchecked by default", async ({
-  page,
-}) => {
-  await page.goto("/admin/paintings/new");
-  await expect(page.locator("#de-notify-email")).toBeVisible();
-  await expect(page.locator("#de-notify-email")).not.toBeChecked();
-  // Browser alerts are gone: email is the one channel.
-  await expect(page.locator("#de-notify-push")).toHaveCount(0);
-});
-
-test("published rooms offer no alerts", async ({ page }) => {
-  await page.goto("/admin/paintings/first-thaw");
-  await expect(page.locator("#de-notify-email")).toHaveCount(0);
 });
 
 test("publishing a draft emails the list when ticked", async ({ browser }) => {
@@ -314,6 +314,7 @@ test("edit room arrives prefilled with save, visibility, and delete", async ({
   page,
 }) => {
   await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#de-notify-email")).toHaveCount(0);
   await expect(page.locator("#de-title")).toHaveValue("First Thaw");
   await expect(page.locator("#pv-title")).toHaveText("First Thaw");
   await expect(page.locator("#pv-price")).toHaveText("$125 CAD");
@@ -406,7 +407,9 @@ test("label text never warms its field", async ({ page }) => {
   );
 });
 
-test("reduced motion still fades field colors", async ({ page }) => {
+test("reduced motion preserves field fades and keeps Save still", async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/admin/paintings/new");
   // Movement becomes instant while color fades still run.
@@ -414,11 +417,6 @@ test("reduced motion still fades field colors", async ({ page }) => {
     .locator("#de-title")
     .evaluate((el) => getComputedStyle(el).transitionDuration);
   expect(dur).toContain("0.2s");
-});
-
-test("reduced motion keeps the save button planted", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/admin/paintings/new");
   await page.locator("#de-save-draft").hover();
   await expect(page.locator("#de-save-draft")).toHaveCSS("transform", "none");
 });
@@ -523,20 +521,6 @@ test("rooms offer a go-live date, empty unless scheduled", async ({ page }) => {
   );
   await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#de-publish-on")).toHaveValue("");
-});
-
-test("typing swaps the preview instantly, never flashing", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Half-typed thaw");
-  await expect(page.locator("#pv-title")).toHaveText("Half-typed thaw");
-  // Preview fields don't animate on update, since a fade per keystroke
-  // flickers while typing.
-  const pulses = await page.evaluate(() =>
-    ["#pv-title", "#pv-price", "#pv-meta", "#pv-desc"].map(
-      (sel) => document.querySelector(sel)?.getAnimations().length ?? -1,
-    ),
-  );
-  expect(pulses).toEqual([0, 0, 0, 0]);
 });
 
 test("unsaved typing survives a refresh, silently", async ({ page }) => {
@@ -689,13 +673,6 @@ test("no share sheet means no share button, just the manual way", async ({
   await expect(page.locator("#de-share-photo")).toBeVisible();
   await expect(page.locator("#de-share-copy")).toBeVisible();
   await unshared.close();
-});
-
-test("drafts have no social section — no live address yet", async ({
-  page,
-}) => {
-  await page.goto("/admin/paintings/new");
-  await expect(page.locator("#de-share")).toHaveCount(0);
 });
 
 test("saving the photo toasts from the top, never murmurs inline", async ({
