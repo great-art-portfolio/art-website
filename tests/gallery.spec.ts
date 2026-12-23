@@ -164,6 +164,59 @@ test("clicking a card opens its painting page", async ({ page }) => {
   await expect(page.locator(".info h1")).toHaveText(available[0]?.title ?? "");
 });
 
+test("a saved painting stays saved through a swipe and returns to the same gallery spot", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  await page.goto("/");
+  const tile = page.locator("#gallery-static .tile").last();
+  await tile.locator(".heart").click();
+  await page.reload();
+  await expect(page.locator("#favourite-count")).toHaveText("1");
+  await tile.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  const top = await page.evaluate(() => scrollY);
+  expect(top).toBeGreaterThan(500);
+  await tile.locator("a.card").click();
+  await expect(page.locator(".browse-tools .heart")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const next = await page
+    .locator('[data-neighbour="next"]')
+    .getAttribute("href");
+  const cdp = await page.context().newCDPSession(page);
+  const photo = page.locator("#photo-wrap[data-swipe]");
+  // CDP sends raw touch events, even if the page transition is still on top.
+  await photo.tap({ trial: true });
+  const frame = await photo.boundingBox();
+  if (!frame) throw new Error("No painting");
+  const y = frame.y + frame.height / 2;
+  for (const x of [300, 240, 180, 120, 60, 0]) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: x === 300 ? "touchStart" : x ? "touchMove" : "touchEnd",
+      touchPoints: x ? [{ x, y, id: 1 }] : [],
+    });
+  }
+  await expect(page).toHaveURL(next ?? "");
+  await page.locator('.crumbs a[href="/"]').click();
+  await expect(tile).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(top, 0);
+  await page.locator("#favourites-toggle").click();
+  await page.locator("#favourites a").click();
+  await page.locator(".browse-tools .heart").click();
+  await page.goBack();
+  await expect(page.locator("#favourites")).toBeVisible();
+  await expect(page.locator("#favourite-count")).toHaveText("0");
+  await page.close();
+});
+
 // Exercise each rendered buyer state once. The grid checks every title and
 // link. The collection tests verify every committed photo and model.
 for (const p of [

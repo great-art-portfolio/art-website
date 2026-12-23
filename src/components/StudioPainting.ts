@@ -10,6 +10,7 @@ import {
 } from "../lib/api";
 import { loadImageFile, prepareImage, smallJpegDataUrl } from "../lib/image";
 import { isNoop, rotateQuad, type PhotoFix } from "../lib/photo-fix";
+import { editDetails } from "./DetailPhotos";
 import { openPhotoFix } from "./PhotoFix";
 
 import { dollarsToCents, formatPriceCAD } from "../lib/money";
@@ -123,6 +124,7 @@ let arBuildGen = 0;
 let viewerGen = 0;
 let previewModels: { sig: string; glb: Blob; usdz: Blob } | null = null;
 let photoReplaced = false;
+let details: ReturnType<typeof editDetails>;
 /** A chosen photo still being read and prepared. */
 let photoLoading = false;
 /** Settles when the photo being prepared is ready (or failed). */
@@ -699,6 +701,12 @@ async function whileBusy(
 ): Promise<void> {
   const btn = maybeButton(id);
   if (btn === null || btn.dataset.busy !== undefined) return;
+  if (details.preparing()) {
+    setStatus("Wait for the extra photos to finish, then try again.", true);
+    return;
+  }
+  const editor = document.getElementById("de-details");
+  if (editor instanceof HTMLFieldSetElement) editor.disabled = true;
   const idle = btn.textContent ?? "";
   btn.dataset.busy = "";
   btn.dataset.idleLabel = idle;
@@ -708,6 +716,7 @@ async function whileBusy(
     await run();
   } finally {
     if (!leaving || !btn.isConnected) {
+      if (editor instanceof HTMLFieldSetElement) editor.disabled = false;
       delete btn.dataset.busy;
       delete btn.dataset.idleLabel;
       btn.removeAttribute("aria-busy");
@@ -1151,6 +1160,7 @@ async function saveNew(draft: boolean): Promise<void> {
       : "Publishing… (photo, page, and preview in one commit)",
   );
   try {
+    const extra = details.changes();
     const slug = await uniqueSlug(fields.title);
     const translating = startTranslation(
       `src/content/paintings/${slug}.md`,
@@ -1162,6 +1172,7 @@ async function saveNew(draft: boolean): Promise<void> {
       {
         path: `src/content/paintings/${slug}.md`,
         blob: buildMarkdown({
+          ...extra.edits,
           title: fields.title,
           price: fields.price,
           sold: fields.sold,
@@ -1183,6 +1194,7 @@ async function saveNew(draft: boolean): Promise<void> {
         }),
       },
       { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
+      ...extra.files,
     ];
     if (models !== null) {
       files.push(
@@ -1378,7 +1390,9 @@ async function saveEdit(
     const imageFile =
       base.parsed.image === "" ? `${slug}.jpg` : base.parsed.image;
     const files: Array<{ path: string; blob: Blob | string }> = [];
+    const extra = details.changes(base.parsed.detailPhotos);
     const edits: PaintingEdits = {
+      ...extra.edits,
       ...merged,
       draft,
       // A scheduled draft keeps her alert ticks for its day.
@@ -1435,7 +1449,11 @@ async function saveEdit(
     }
     const translation = await finishTranslation(translating);
     if (translation !== null) files.push(translation);
-    await api.commitFiles(`Edit painting: ${merged.title}`, files);
+    await api.commitFiles(
+      `Edit painting: ${merged.title}`,
+      [...files, ...extra.files],
+      extra.deletes,
+    );
     buzz();
     const saved =
       draft && merged.publishOn !== ""
@@ -1666,6 +1684,7 @@ function initStudio(): void {
   main.dataset.studioWired = key;
   // Reset room state, since View Transitions can revisit or switch rooms.
   const runRoom = ++roomGen;
+  details = editDetails((msg) => setStatus(msg, true));
   uploadGen += 1;
   arBuildGen += 1;
   viewerGen += 1;
@@ -1858,9 +1877,9 @@ function initStudio(): void {
             // Publishing asks first, as in the new room. Unpublishing doesn't.
             if (draft && !confirmPublish(fields.title)) return;
             await photoSettled();
-            if (photoReplaced) {
+            if (photoReplaced || details.modified()) {
               setStatus(
-                "Save the new photo first, then publish or unpublish.",
+                "Save the photo changes first, then publish or unpublish.",
                 true,
               );
               return;

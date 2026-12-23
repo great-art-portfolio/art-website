@@ -1,0 +1,131 @@
+import { MAX_BINARIES } from "../lib/commit-batches";
+import { errorMessage } from "../lib/errors";
+import { loadImageFile, prepareImage } from "../lib/image";
+
+// Leave space in the same commit for the main photo and both AR models.
+const limit = MAX_BINARIES - 3;
+type Photo = { name: string; src: string; blob?: Blob };
+const path = (name: string) => "src/content/paintings/" + name;
+
+export function editDetails(report: (msg: string) => void) {
+  const picker = document.getElementById("de-detail-files");
+  const add = document.getElementById("de-add-detail");
+  const list = document.getElementById("de-detail-list");
+  const count = document.getElementById("de-detail-count");
+  if (
+    !(picker instanceof HTMLInputElement) ||
+    !(add instanceof HTMLButtonElement) ||
+    !list ||
+    !count
+  )
+    throw new Error("Missing photo controls.");
+  const photos: Photo[] = Array.from(list.querySelectorAll("img"), (img) => ({
+    name: img.dataset.name ?? "",
+    src: img.src,
+  }));
+  const names = () => photos.map((p) => p.name);
+  const original = names();
+  const modified = () => names().join() !== original.join();
+  let preparing = false;
+  const release = (photo: Photo) => {
+    if (photo.blob) URL.revokeObjectURL(photo.src);
+  };
+  document.addEventListener(
+    "astro:before-swap",
+    () => photos.forEach(release),
+    { once: true },
+  );
+
+  const render = () => {
+    count.textContent = preparing
+      ? "Getting photos ready…"
+      : photos.length + " of " + limit;
+    add.disabled = preparing || photos.length >= limit;
+    list.replaceChildren();
+    photos.forEach((photo, i) => {
+      const row = document.createElement("div");
+      row.className = "tile-row";
+      const thumbnail = new Image(68, 68);
+      thumbnail.src = photo.src;
+      thumbnail.alt = "Photo " + (i + 1);
+      row.appendChild(thumbnail);
+      const control = (label: string, action: () => void) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.setAttribute("aria-label", label + " photo " + (i + 1));
+        button.disabled = preparing;
+        button.addEventListener("click", () => {
+          action();
+          render();
+          add.focus();
+        });
+        row.appendChild(button);
+      };
+      if (i > 0)
+        control("Move up", () => {
+          photos.splice(i, 1);
+          photos.splice(i - 1, 0, photo);
+        });
+      control("Remove", () => {
+        photos.splice(i, 1);
+        release(photo);
+      });
+      list.appendChild(row);
+    });
+  };
+  render();
+  add.addEventListener("click", () => picker.click());
+  picker.addEventListener("change", async () => {
+    const files = Array.from(picker.files ?? []);
+    picker.value = "";
+    if (!files.length) return;
+    if (files.length + photos.length > limit) {
+      report("Choose up to " + (limit - photos.length) + " more photos.");
+      return;
+    }
+    preparing = true;
+    render();
+    try {
+      // Decode one camera photo at a time on a phone.
+      for (const file of files) {
+        const { blob, previewUrl } = await prepareImage(
+          await loadImageFile(file),
+        );
+        if (!list.isConnected) {
+          URL.revokeObjectURL(previewUrl);
+          return;
+        }
+        photos.push({
+          name: "detail-" + crypto.randomUUID() + ".jpg",
+          src: previewUrl,
+          blob,
+        });
+      }
+    } catch (err) {
+      if (list.isConnected)
+        report(errorMessage(err) + ". Check the photo list before saving.");
+    } finally {
+      preparing = false;
+      if (list.isConnected) render();
+    }
+  });
+  return {
+    modified,
+    preparing: () => preparing,
+    changes(latest: string[] = []) {
+      if (modified() && original.join() !== latest.join())
+        throw new Error(
+          "The extra photos changed since you opened this painting. Reload it before changing them.",
+        );
+      const kept = names();
+      return {
+        edits: modified() ? { detailPhotos: kept } : {},
+        files: photos.flatMap((p) =>
+          p.blob ? [{ path: path(p.name), blob: p.blob }] : [],
+        ),
+        deletes: original.filter((name) => !kept.includes(name)).map(path),
+      };
+    },
+  };
+}

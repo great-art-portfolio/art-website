@@ -223,8 +223,9 @@ export const api = {
   async commitFiles(
     message: string,
     files: Array<{ path: string; blob: Blob | string }>,
+    deletes: string[] = [],
   ): Promise<void> {
-    const batches = commitBatches(files);
+    const batches = commitBatches(files, deletes);
     for (const [i, batch] of batches.entries()) {
       const encoded = await Promise.all(
         batch.files.map(async (f) => ({
@@ -241,6 +242,7 @@ export const api = {
         body: JSON.stringify({
           message: partMessage(message, i, batches.length),
           files: encoded,
+          ...(batch.deletes.length ? { delete: batch.deletes } : {}),
         }),
       });
     }

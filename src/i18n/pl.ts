@@ -72,6 +72,17 @@ export const pl: Strings = {
       "Wszystko tutaj sprzedawane jest bezpośrednio z pracowni: podana cena to cena pełna, a wysyłkę ustalamy wspólnie po zakupie. Aby zapytać o pracę, otwórz ją i dotknij <strong>Interesuje Cię?</strong> — Twoja wiadomość trafi prosto do artystki.",
     ],
   },
+  browse: {
+    saved: "Ulubione",
+    hint: "Dotknij serca obok obrazu, aby zapisać go tutaj na tym urządzeniu.",
+    heart: "Ulubiony",
+    previous: "Poprzedni obraz",
+    next: "Następny obraz",
+    compare: "Porównaj w tym pokoju",
+    view: "Zobacz obraz",
+    detail: "Zdjęcie detalu",
+    error: "Nie udało się wczytać zdjęcia. Spróbuj ponownie.",
+  },
   gallery: {
     newest: "Najnowszy obraz",
     ask: "Zapytaj o tę pracę →",

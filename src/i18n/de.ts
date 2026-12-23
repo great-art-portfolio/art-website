@@ -65,6 +65,17 @@ export const de: Strings = {
       "Alles hier wird direkt aus dem Atelier verkauft: Der angegebene Preis ist der volle Preis, und der Versand wird nach dem Kauf gemeinsam abgestimmt. Um nach einem Werk zu fragen, öffnen Sie es und tippen Sie auf <strong>Interesse?</strong> — Ihre Nachricht geht direkt an die Künstlerin.",
     ],
   },
+  browse: {
+    saved: "Favoriten",
+    hint: "Tippe auf das Herz neben einem Bild, um es hier auf diesem Gerät zu speichern.",
+    heart: "Favorit",
+    previous: "Vorheriges Bild",
+    next: "Nächstes Bild",
+    compare: "In diesem Raum vergleichen",
+    view: "Bild ansehen",
+    detail: "Detailfoto",
+    error: "Das Foto konnte nicht geladen werden. Bitte erneut versuchen.",
+  },
   gallery: {
     newest: "Neuestes Gemälde",
     ask: "Nach diesem Werk fragen →",

@@ -202,6 +202,33 @@ describe("buildMarkdown", () => {
     modelUsdz: "",
   };
 
+  it("keeps extra photos with a draft, including edits, trash and permanent removal", () => {
+    const detailPhotos = [
+      "detail-" + crypto.randomUUID() + ".jpg",
+      "detail-" + crypto.randomUUID() + ".jpg",
+    ];
+    const md = buildMarkdown({ ...input, detailPhotos });
+    const before = parsePainting(md);
+    assert.deepEqual(before.detailPhotos, detailPhotos);
+    const renamed = patchPainting(md, {
+      ...before,
+      title: "Snow",
+      detailPhotos: undefined,
+    });
+    const trashed = parsePainting(setTrash(renamed, true, "2026-12-22"));
+    assert.deepEqual(trashed.detailPhotos, detailPhotos);
+    assert.deepEqual(paintingFilePaths("x.md", trashed), [
+      "x.md",
+      "src/content/paintings/first-thaw.jpg",
+      ...detailPhotos.map((f) => "src/content/paintings/" + f),
+    ]);
+    const removed = patchPainting(md, { ...before, detailPhotos: [] });
+    assert.doesNotMatch(removed, /detailPhotos/);
+    assert.throws(() =>
+      parsePainting(md.replace(detailPhotos[0], "other.jpg")),
+    );
+  });
+
   it("writes a complete draft file", () => {
     const md = buildMarkdown(input);
     assert.match(md, /^title: "First Thaw"$/m);

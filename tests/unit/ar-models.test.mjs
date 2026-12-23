@@ -41,7 +41,8 @@ describe("committed paintings", () => {
     it(`${file} has matching files and a true-size GLB when measured`, () => {
       const fm = parsePainting(readFileSync(join(dir, file), "utf8"));
       assert.ok(fm, "Missing frontmatter");
-      assert.ok(files.includes(fm.image), `Missing photo ${fm.image}`);
+      for (const name of [fm.image, ...(fm.detailPhotos ?? [])])
+        assert.ok(files.includes(name), `Missing photo ${name}`);
       assert.ok(
         fm.modelGlb.endsWith(".glb") && modelPaths.has(fm.modelGlb),
         `Missing GLB ${fm.modelGlb}`,

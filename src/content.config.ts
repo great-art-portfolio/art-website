@@ -1,6 +1,7 @@
 import { defineCollection } from "astro:content";
 import { glob } from "astro/loaders";
 import { z } from "astro/zod";
+import { parseDetailPhotos } from "./lib/painting-edit";
 
 const paintings = defineCollection({
   loader: glob({ pattern: "**/*.md", base: "./src/content/paintings" }),
@@ -9,6 +10,16 @@ const paintings = defineCollection({
       title: z.string(),
       dateAdded: z.date(),
       image: image(), // Validates and imports the image as an asset
+      // Studio edits need the original filename alongside each built asset.
+      detailPhotos: z
+        .preprocess(
+          (value) =>
+            typeof value === "string"
+              ? parseDetailPhotos(value).map((name) => ({ name, photo: name }))
+              : value,
+          z.array(z.object({ name: z.string(), photo: image() })),
+        )
+        .optional(),
       alt: z.string(),
       sold: z.boolean(),
       // Stripe checkout session that sold it online, so a repeated webhook

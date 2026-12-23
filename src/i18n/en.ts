@@ -69,6 +69,17 @@ export const en = {
       "Everything here sells directly from the studio: the listed price is the full price, and shipping is arranged together after purchase. To ask about a piece, open it and tap <strong>Interested?</strong> — your note goes straight to the artist.",
     ],
   },
+  browse: {
+    saved: "Favourites",
+    hint: "Tap the heart beside a painting to keep it here on this device.",
+    heart: "Favourite",
+    previous: "Previous painting",
+    next: "Next painting",
+    compare: "Compare in this room",
+    view: "View painting",
+    detail: "Detail photo",
+    error: "Could not load this photo. Please try again.",
+  },
   gallery: {
     newest: "Newest painting",
     ask: "Ask about this piece →",

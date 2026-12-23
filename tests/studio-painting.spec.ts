@@ -133,8 +133,10 @@ test("publishing a draft emails the list when ticked", async ({ browser }) => {
   const page = await authed.newPage();
   let postedNotify: { email?: boolean } | null = null;
   let postedMessage: string | null = null;
+  let postedFiles: { path: string; contentBase64: string }[] = [];
   await page.route("**/api/commit*", async (route) => {
     if (route.request().method() === "POST") {
+      postedFiles = route.request().postDataJSON().files;
       postedMessage =
         (route.request().postDataJSON() as { message?: string } | null)
           ?.message ?? null;
@@ -158,6 +160,10 @@ test("publishing a draft emails the list when ticked", async ({ browser }) => {
   await page
     .locator("#de-photo")
     .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+  await page
+    .locator("#de-detail-files")
+    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
   await page.locator("#de-notify-email").check();
   page.on("dialog", async (dialog) => {
     expect(dialog.message()).toContain('Publish "Channel Check" now?');
@@ -169,6 +175,14 @@ test("publishing a draft emails the list when ticked", async ({ browser }) => {
     .toEqual({ email: true, file: "src/content/paintings/channel-check.md" });
   expect(postedMessage).toBe("Add painting: Channel Check");
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
+  const extra = postedFiles.find((f) => f.path.includes("/detail-"));
+  expect(extra?.path).toMatch(
+    /^src\/content\/paintings\/detail-[a-f0-9-]+\.jpg$/,
+  );
+  const md = postedFiles.find((f) => f.path.endsWith(".md"));
+  expect(Buffer.from(md?.contentBase64 ?? "", "base64").toString()).toContain(
+    "detailPhotos: " + JSON.stringify(extra?.path.split("/").pop()),
+  );
   await authed.close();
 });
 

@@ -26,16 +26,19 @@ export interface ParsedPainting {
   /** Photo filename and AR model refs, used when rebuilding models after a
    * dimension change. */
   image: string;
+  detailPhotos?: string[];
   modelGlb: string;
   modelUsdz: string;
   /** Gallery position from `order:`. Null until first reordered. */
   order: number | null;
 }
 
-/** Repo paths a permanent delete removes: the .md, photo, and AR models. */
+/** Repo paths a permanent delete removes: the .md, photos, and AR models. */
 export function paintingFilePaths(mdPath: string, p: ParsedPainting): string[] {
   const paths = [mdPath];
   if (p.image !== "") paths.push(`src/content/paintings/${p.image}`);
+  for (const file of p.detailPhotos ?? [])
+    paths.push("src/content/paintings/" + file);
   for (const m of [p.modelGlb, p.modelUsdz]) {
     if (m.startsWith("/models/")) paths.push(`public${m}`);
   }
@@ -43,6 +46,7 @@ export function paintingFilePaths(mdPath: string, p: ParsedPainting): string[] {
 }
 
 export interface PaintingEdits {
+  detailPhotos?: string[];
   title: string;
   price: string;
   alt: string;
@@ -118,6 +122,16 @@ function unquote(s: string): string {
 /** What a painting saved without a description says on its page. */
 export const DEFAULT_DESCRIPTION = "Fresh from the studio.";
 
+// As with slugHistory, use a quoted list so formatting the Markdown keeps
+// it on one line. Only a studio-created detail file can be removed here.
+export function parseDetailPhotos(value: string): string[] {
+  const parsed = value.split(",").map((part) => part.trim());
+  if (!parsed.every((v) => /^detail-[a-f0-9-]{36}\.jpg$/.test(v))) {
+    throw new Error("Couldn't read the extra photos for this painting.");
+  }
+  return parsed;
+}
+
 export function parsePainting(md: string): ParsedPainting | null {
   const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   if (m === null) return null;
@@ -145,6 +159,9 @@ export function parsePainting(md: string): ParsedPainting | null {
     trash: (data["trash"] ?? "false").trim() === "true",
     trashedAt: (data["trashedAt"] ?? "").trim(),
     image: data["image"] ?? "",
+    ...(data["detailPhotos"] !== undefined
+      ? { detailPhotos: parseDetailPhotos(data["detailPhotos"]) }
+      : {}),
     modelGlb: data["modelGlb"] ?? "",
     modelUsdz: data["modelUsdz"] ?? "",
     order: parseOrder(data["order"]),
@@ -317,6 +334,10 @@ function patchKey(md: string, key: string, value: string): string {
  * untouched. */
 export function patchPainting(md: string, edits: PaintingEdits): string {
   let next = md;
+  if (edits.detailPhotos !== undefined)
+    next = edits.detailPhotos.length
+      ? patchKey(next, "detailPhotos", yamlQuote(edits.detailPhotos.join(", ")))
+      : dropKey(next, "detailPhotos");
   next = patchKey(next, "title", yamlQuote(edits.title));
   next = patchKey(next, "price", edits.price);
   next = patchKey(next, "alt", yamlQuote(edits.alt));
@@ -424,6 +445,7 @@ export function buildMarkdown(input: {
   alt: string;
   description: string;
   imageFile: string;
+  detailPhotos?: string[];
   widthIn: number | null;
   heightIn: number | null;
   depthIn: number | null;
@@ -443,6 +465,9 @@ export function buildMarkdown(input: {
     `title: ${yamlQuote(input.title)}`,
     `dateAdded: ${today}`,
     `image: ${yamlQuote(input.imageFile)}`,
+    ...(input.detailPhotos?.length
+      ? [`detailPhotos: ${yamlQuote(input.detailPhotos.join(", "))}`]
+      : []),
     `alt: ${yamlQuote(input.alt)}`,
     `sold: ${input.sold === true ? "true" : "false"}`,
     `draft: ${input.draft ? "true" : "false"}`,

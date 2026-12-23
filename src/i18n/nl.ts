@@ -63,6 +63,17 @@ export const nl: Strings = {
       "Alles hier wordt rechtstreeks vanuit het atelier verkocht: de vermelde prijs is de volledige prijs, en de verzending regelen we samen na aankoop. Wilt u iets vragen over een werk? Open het en tik op <strong>Interesse?</strong> — uw bericht gaat rechtstreeks naar de kunstenaar.",
     ],
   },
+  browse: {
+    saved: "Favorieten",
+    hint: "Tik op het hartje naast een schilderij om het hier op dit apparaat te bewaren.",
+    heart: "Favoriet",
+    previous: "Vorig schilderij",
+    next: "Volgend schilderij",
+    compare: "Vergelijk in deze kamer",
+    view: "Bekijk schilderij",
+    detail: "Detailfoto",
+    error: "De foto kon niet worden geladen. Probeer het opnieuw.",
+  },
   gallery: {
     newest: "Nieuwste schilderij",
     ask: "Vraag naar dit werk →",

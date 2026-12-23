@@ -1,5 +1,6 @@
 ---
 import { Picture } from "astro:assets";
+import Favourite from "./Favourite.astro";
 import { publicPaintings, type Painting } from "../lib/collection";
 import { sizeFor } from "../lib/dims";
 import { desktopSlots, galleryTiles } from "../lib/gallery-layout";
@@ -122,6 +123,11 @@ const slotClass = (i: number): string[] => {
         </span>
       </span>
     </a>
+    <Favourite
+      file={featured.filePath ?? featured.id}
+      label={s.browse.heart}
+      title={words(featured).title}
+    />
     <slot />
   </figure>
 )}
@@ -137,62 +143,81 @@ const slotClass = (i: number): string[] => {
         <p class="eyebrow">{s.gallery.eyebrow}</p>
         <h2>{s.gallery.title}</h2>
       </div>
-      <p class="count">{s.gallery.count(available.length)}</p>
+      <div class="gallery-tools">
+        <p class="count">{s.gallery.count(available.length)}</p>
+        <button
+          type="button"
+          id="favourites-toggle"
+          aria-expanded="false"
+          aria-controls="favourites"
+        >
+          {s.browse.saved} (<span id="favourite-count">0</span>)
+        </button>
+      </div>
+    </div>
+    <div id="favourites" hidden>
+      <p class="count">{s.browse.hint}</p>
+      <ul></ul>
     </div>
 
     <div class="gallery" id="gallery-static">
       {hung.map((painting, i) => (
-        <a
+        <div
           class:list={[
-            "card",
+            "tile",
             tiles[i] !== "normal" && `tile-${tiles[i]}`,
             ...slotClass(i),
           ]}
-          href={pageOf(painting)}
-          data-astro-prefetch="hover"
         >
-          <span
-            class="mat"
-            transition:name={`painting-${slugifyTitle(painting.data.title)}`}
-          >
-            <Picture
-              src={painting.data.image}
-              alt={words(painting).alt}
-              width={1000}
-              widths={GALLERY_WIDTHS}
-              sizes={gallerySizes(tiles[i] ?? "normal", slots[i]?.span ?? 4)}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              decoding="async"
-              loading={featured === undefined && i === 0 ? "eager" : "lazy"}
-              fetchpriority={
-                featured === undefined && i === 0 ? "high" : undefined
-              }
-              style={`--ar: ${(painting.data.image.width / painting.data.image.height).toFixed(4)}`}
-            />
-            {isNewStatic(painting.data.dateAdded) && (
-              <span
-                class="badge new"
-                data-new-until={painting.data.dateAdded.getTime() + NEW_MS}
-              >
-                {s.gallery.new}
-              </span>
-            )}
-          </span>
-          <span class="caption">
-            <span class="caption-title">{words(painting).title}</span>
-            <span class="caption-sub">
-              {SHOW_PRICES ? (
-                <span class="price">{priceLabel(painting.data.price)}</span>
-              ) : (
-                <span class="ask">{s.gallery.ask}</span>
-              )}
-              {dimsOf(painting) !== "" && (
-                <span class="dims">{dimsOf(painting)}</span>
+          <a class="card" href={pageOf(painting)} data-astro-prefetch="hover">
+            <span
+              class="mat"
+              transition:name={`painting-${slugifyTitle(painting.data.title)}`}
+            >
+              <Picture
+                src={painting.data.image}
+                alt={words(painting).alt}
+                width={1000}
+                widths={GALLERY_WIDTHS}
+                sizes={gallerySizes(tiles[i] ?? "normal", slots[i]?.span ?? 4)}
+                formats={["avif"]}
+                fallbackFormat="webp"
+                decoding="async"
+                loading={featured === undefined && i === 0 ? "eager" : "lazy"}
+                fetchpriority={
+                  featured === undefined && i === 0 ? "high" : undefined
+                }
+                style={`--ar: ${(painting.data.image.width / painting.data.image.height).toFixed(4)}`}
+              />
+              {isNewStatic(painting.data.dateAdded) && (
+                <span
+                  class="badge new"
+                  data-new-until={painting.data.dateAdded.getTime() + NEW_MS}
+                >
+                  {s.gallery.new}
+                </span>
               )}
             </span>
-          </span>
-        </a>
+            <span class="caption">
+              <span class="caption-title">{words(painting).title}</span>
+              <span class="caption-sub">
+                {SHOW_PRICES ? (
+                  <span class="price">{priceLabel(painting.data.price)}</span>
+                ) : (
+                  <span class="ask">{s.gallery.ask}</span>
+                )}
+                {dimsOf(painting) !== "" && (
+                  <span class="dims">{dimsOf(painting)}</span>
+                )}
+              </span>
+            </span>
+          </a>
+          <Favourite
+            file={painting.filePath ?? painting.id}
+            label={s.browse.heart}
+            title={words(painting).title}
+          />
+        </div>
       ))}
     </div>
   </section>
@@ -213,29 +238,36 @@ const slotClass = (i: number): string[] => {
     </div>
     <div class="gallery sold-grid">
       {sold.map((painting) => (
-        <a class="card" href={pageOf(painting)} data-astro-prefetch="hover">
-          <span
-            class="mat"
-            transition:name={`painting-${slugifyTitle(painting.data.title)}`}
-          >
-            <Picture
-              src={painting.data.image}
-              alt={words(painting).alt}
-              width={700}
-              widths={SOLD_WIDTHS}
-              loading="lazy"
-              sizes={soldSizes()}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              decoding="async"
-              style={`--ar: ${(painting.data.image.width / painting.data.image.height).toFixed(4)}`}
-            />
-            <span class="badge sold">{s.gallery.sold}</span>
-          </span>
-          <span class="caption">
-            <span class="caption-title">{words(painting).title}</span>
-          </span>
-        </a>
+        <div class="tile">
+          <a class="card" href={pageOf(painting)} data-astro-prefetch="hover">
+            <span
+              class="mat"
+              transition:name={`painting-${slugifyTitle(painting.data.title)}`}
+            >
+              <Picture
+                src={painting.data.image}
+                alt={words(painting).alt}
+                width={700}
+                widths={SOLD_WIDTHS}
+                loading="lazy"
+                sizes={soldSizes()}
+                formats={["avif"]}
+                fallbackFormat="webp"
+                decoding="async"
+                style={`--ar: ${(painting.data.image.width / painting.data.image.height).toFixed(4)}`}
+              />
+              <span class="badge sold">{s.gallery.sold}</span>
+            </span>
+            <span class="caption">
+              <span class="caption-title">{words(painting).title}</span>
+            </span>
+          </a>
+          <Favourite
+            file={painting.filePath ?? painting.id}
+            label={s.browse.heart}
+            title={words(painting).title}
+          />
+        </div>
       ))}
     </div>
   </section>
@@ -294,7 +326,59 @@ const slotClass = (i: number): string[] => {
     margin: 0;
     font-size: 0.9rem;
     color: var(--muted);
-    white-space: nowrap;
+  }
+  .gallery-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1.2rem;
+  }
+  #favourites-toggle {
+    min-height: 2.75rem;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    text-underline-offset: 0.2em;
+  }
+  #favourites-toggle:is(:hover, [aria-expanded="true"]) {
+    text-decoration: underline;
+  }
+  #favourites {
+    margin: -1.25rem 0 2rem;
+  }
+  #favourites ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.75rem;
+    list-style: none;
+    padding: 0;
+    margin: 0.6rem 0 0;
+  }
+  #favourites :global(a) {
+    display: inline-flex;
+    gap: 0.7rem;
+    align-items: center;
+    min-height: 2.75rem;
+    color: var(--ink);
+    text-underline-offset: 0.2em;
+  }
+  #favourites :global(img) {
+    width: 2.5rem;
+    height: 2.5rem;
+    object-fit: contain;
+  }
+  .tile {
+    position: relative;
+    min-width: 0;
+  }
+  .tile > :global(.heart),
+  .feature > :global(.heart) {
+    position: absolute;
+    right: 0;
+    bottom: 0;
   }
 
   .gallery {
@@ -356,7 +440,7 @@ const slotClass = (i: number): string[] => {
     #gallery-static {
       grid-auto-flow: dense;
     }
-    #gallery-static > .card:is(.tile-big, .tile-wide, .tile-big-wide) {
+    #gallery-static > .tile:is(.tile-big, .tile-wide, .tile-big-wide) {
       grid-column: 1 / -1;
     }
   }
@@ -379,13 +463,13 @@ const slotClass = (i: number): string[] => {
     outline: 2px solid var(--accent);
     outline-offset: 4px;
   }
-  .card:nth-child(2) {
+  .tile:nth-child(2) .card {
     animation-delay: 0.06s;
   }
-  .card:nth-child(3) {
+  .tile:nth-child(3) .card {
     animation-delay: 0.12s;
   }
-  .card:nth-child(n + 4) {
+  .tile:nth-child(n + 4) .card {
     animation-delay: 0.18s;
   }
   /* The newest painting, in the homepage's top section. */
@@ -459,7 +543,8 @@ const slotClass = (i: number): string[] => {
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
-    padding: 0.9rem 0.25rem 0;
+    padding: 0.9rem 2.8rem 0 0.25rem;
+    min-height: 3.25rem;
   }
   .caption-title {
     font-family: var(--serif);

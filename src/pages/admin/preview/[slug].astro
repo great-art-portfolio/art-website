@@ -54,6 +54,7 @@ const data: PaintingDetailData = {
   depthIn:
     painting.data.depthIn === undefined ? "" : String(painting.data.depthIn),
   image: painting.data.image,
+  detailPhotos: painting.data.detailPhotos,
   modelGlb,
   modelUsdz: modelGlb === "" ? "" : (painting.data.modelUsdz ?? ""),
   mdPath: `src/content/paintings/${painting.id.endsWith(".md") ? painting.id : `${painting.id}.md`}`,

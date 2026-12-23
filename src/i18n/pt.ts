@@ -62,6 +62,17 @@ export const pt: Strings = {
       "Tudo aqui é vendido direto do ateliê: o preço anunciado é o preço total, e o envio é combinado junto após a compra. Para perguntar sobre uma obra, abra-a e toque em <strong>Tem interesse?</strong> — sua mensagem vai direto para a artista.",
     ],
   },
+  browse: {
+    saved: "Favoritos",
+    hint: "Toque no coração ao lado de uma obra para guardá-la aqui neste aparelho.",
+    heart: "Favorito",
+    previous: "Obra anterior",
+    next: "Próxima obra",
+    compare: "Comparar nesta sala",
+    view: "Ver obra",
+    detail: "Foto de detalhe",
+    error: "Não foi possível carregar a foto. Tente de novo.",
+  },
   gallery: {
     newest: "Pintura mais recente",
     ask: "Perguntar sobre esta obra →",

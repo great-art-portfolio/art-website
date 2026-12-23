@@ -3,14 +3,18 @@
  * the editor matches the buyer page. The inline script skips any part whose
  * elements are absent. */
 import { getImage, Picture } from "astro:assets";
+import Favourite from "./Favourite.astro";
+import { publicPaintings } from "../lib/collection";
+import { sizeFor } from "../lib/dims";
+import { paintingWordsIn } from "../i18n/content";
 import type { ImageMetadata } from "astro";
 import { formatPriceCAD } from "../lib/money";
 import { paintedQrSvg, paintingPageUrl } from "../lib/qr";
 import { roomLayout, type Box } from "../lib/room";
 import { PHOTO_WIDTHS, photoSizes } from "../lib/responsive-images";
-import { SHOW_PAGE_SHARE, SHOW_PRICES } from "../lib/site";
+import { SHOW_PAGE_SHARE, SHOW_PRICES, slugifyTitle } from "../lib/site";
 import { t } from "../i18n";
-import type { Locale } from "../i18n/locales";
+import { localePath, type Locale } from "../i18n/locales";
 
 export interface PaintingDetailData {
   title: string;
@@ -29,6 +33,7 @@ export interface PaintingDetailData {
   depthIn: string;
   /** Absent in draft mode, where the upload tile replaces the photo. */
   image?: ImageMetadata;
+  detailPhotos?: { name: string; photo: ImageMetadata }[] | undefined;
   modelGlb: string;
   modelUsdz: string;
   mdPath: string;
@@ -67,6 +72,16 @@ const {
 } = Astro.props;
 const s = t(locale);
 const studio = mode !== "buy";
+const details = await Promise.all(
+  (data.detailPhotos ?? []).map(async ({ name, photo: src }) => ({
+    name,
+    thumbnail: (await getImage({ src, width: 160, format: "webp" })).src,
+    view: studio
+      ? undefined
+      : (await getImage({ src, width: 1280, format: "webp" })).src,
+    original: src,
+  })),
+);
 const priceLabel = formatPriceCAD(Math.round(data.price * 100));
 const eyebrow =
   mode === "edit"
@@ -97,6 +112,58 @@ const roomArtHeight =
     : 800;
 const at = (b: Box) =>
   `left:${b.left}%;top:${b.top}%;width:${b.width}%;height:${b.height}%`;
+const collection = !studio && !preview ? await publicPaintings() : null;
+const ordered = collection
+  ? [
+      ...(collection.featured ? [collection.featured] : []),
+      ...collection.available.filter((p) => p !== collection.featured),
+      ...collection.sold,
+    ]
+  : [];
+const index = ordered.findIndex(
+  (p) => slugifyTitle(p.data.title) === data.slug,
+);
+function neighbour(step: number) {
+  const item = ordered[(index + step + ordered.length) % ordered.length];
+  return item && index >= 0 && ordered.length > 1
+    ? localePath(locale, `/paintings/${slugifyTitle(item.data.title)}`)
+    : null;
+}
+// Only the selected artwork is requested. The stage stays fixed for comparison.
+const comparisons = room
+  ? await Promise.all(
+      ordered.flatMap((p) => {
+        const { widthIn, heightIn, image, sold, title } = p.data;
+        if (sold || !widthIn || !heightIn) return [];
+        const placement = roomLayout(widthIn, heightIn);
+        if (!placement) return [];
+        const slug = slugifyTitle(title);
+        const translatedTitle = paintingWordsIn(locale, p.filePath ?? "", {
+          title,
+          description: p.body ?? "",
+          alt: p.data.alt,
+          medium: p.data.medium ?? "",
+        }).title;
+        return [
+          getImage({ src: image, width: 800, format: "webp" }).then(
+            ({ src }) => ({
+              src,
+              slug,
+              title: translatedTitle,
+              size: sizeFor(locale, widthIn, heightIn, null),
+              price: SHOW_PRICES
+                ? formatPriceCAD(Math.round(p.data.price * 100))
+                : undefined,
+              file: (p.filePath ?? p.id).split("/").pop(),
+              href: localePath(locale, `/paintings/${slug}`),
+              art: at(placement.art),
+              light: at(placement.light),
+            }),
+          ),
+        ];
+      }),
+    )
+  : [];
 ---
 
 <main
@@ -116,6 +183,57 @@ const at = (b: Box) =>
 >
   <p class="crumbs">
     <a href={backHref}>{backLabel}</a>
+    {collection && (
+      <span class="browse-tools">
+        <Favourite
+          file={data.mdPath}
+          label={s.browse.heart}
+          title={data.title}
+        />
+        {neighbour(-1) && (
+          <a
+            data-neighbour="previous"
+            data-astro-history="replace"
+            data-astro-prefetch="false"
+            href={neighbour(-1)}
+            aria-label={s.browse.previous}
+            title={s.browse.previous}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m15 5-7 7 7 7"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </a>
+        )}
+        {neighbour(1) && (
+          <a
+            data-neighbour="next"
+            data-astro-history="replace"
+            data-astro-prefetch="false"
+            href={neighbour(1)}
+            aria-label={s.browse.next}
+            title={s.browse.next}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m9 5 7 7-7 7"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </a>
+        )}
+      </span>
+    )}
     {mode === "buy" && !preview && SHOW_PAGE_SHARE && (
       <button
         type="button"
@@ -261,6 +379,29 @@ const at = (b: Box) =>
               </div>
             )}
           </div>
+          {!studio && details.length > 0 && (
+            <div id="detail-strip">
+              {details.map(({ thumbnail, view, original }, i) => (
+                <button
+                  type="button"
+                  id={"detail-photo-" + i}
+                  data-view={view}
+                  data-original={original.src}
+                  data-pixels={original.width}
+                >
+                  <img
+                    src={thumbnail}
+                    width="76"
+                    height="76"
+                    alt={[data.title, s.browse.detail, i + 1].join(" ")}
+                    loading="lazy"
+                    fetchpriority="low"
+                    decoding="async"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
           {studio && (
             <div class="tile-row">
               <button type="button" id="de-replace">
@@ -279,6 +420,40 @@ const at = (b: Box) =>
             </div>
           )}
         </div>
+      )}
+      {studio && (
+        <fieldset id="de-details">
+          <legend>More photos</legend>
+          <p class="hint">
+            Add close-ups, texture or a side view. The first photo above stays
+            on the gallery and the wall.
+          </p>
+          <div id="de-detail-list">
+            {details.map(({ name, thumbnail }) => (
+              <img
+                src={thumbnail}
+                alt=""
+                data-name={name}
+                width="68"
+                height="68"
+              />
+            ))}
+          </div>
+          <div class="tile-row">
+            <button type="button" id="de-add-detail">
+              Add photos
+            </button>
+            <input
+              id="de-detail-files"
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp,image/heic"
+              aria-label="Add photos"
+              hidden
+            />
+            <span class="hint" id="de-detail-count" role="status"></span>
+          </div>
+        </fieldset>
       )}
       {studio && (
         <dialog id="photo-fix" aria-labelledby="pf-title">
@@ -450,6 +625,41 @@ const at = (b: Box) =>
       />
     </dialog>
     <div class="info">
+      {comparisons.length > 1 && (
+        <div id="room-options" hidden>
+          <label for="room-select">{s.browse.compare}</label>
+          <select id="room-select" autocomplete="off">
+            {comparisons.map((item) => (
+              <option
+                value={item.href}
+                selected={item.slug === data.slug}
+                data-src={item.src}
+                data-art={item.art}
+                data-light={item.light}
+                data-alt={s.painting.roomAlt(item.title)}
+                data-title={item.title}
+                data-price={item.price}
+                data-file={item.file}
+              >
+                {item.title} · {item.size}
+              </option>
+            ))}
+          </select>
+          <div id="comparison" hidden>
+            <h2 id="compare-title"></h2>
+            {SHOW_PRICES && <p id="compare-price"></p>}
+            <a id="compare-link" href="#" data-astro-prefetch="false">
+              {s.browse.view} →
+            </a>
+            <button type="button" id="compare-back">
+              ← {data.title}
+            </button>
+          </div>
+          <p role="status" hidden>
+            {s.browse.error}
+          </p>
+        </div>
+      )}
       <p class="eyebrow">{eyebrow}</p>
       {studio ? (
         <>
@@ -1082,12 +1292,14 @@ const at = (b: Box) =>
   // Runs when the fullscreen dialog closes, however it closed (Escape, the
   // ✕, a tap, or leaving browser fullscreen).
   function afterLightboxClose() {
+    const photo = document.getElementById(
+      document.getElementById("lightbox")?.dataset.trigger || "photo-wrap",
+    );
     // The page can stay unfocusable for a while after fullscreen ends (a
     // slow machine takes many frames), so keep trying for about a second,
     // and clear any pending focus restore once focused or leaving the page.
     const focusPhoto = () => {
-      const photo = document.getElementById("photo-wrap");
-      if (photo === null) return true;
+      if (!photo?.isConnected) return true;
       photo.focus();
       return document.activeElement === photo;
     };
@@ -1182,6 +1394,8 @@ const at = (b: Box) =>
       }
       room.setAttribute("aria-hidden", String(!inRoom));
       toggle.setAttribute("aria-pressed", String(inRoom));
+      const options = document.getElementById("room-options");
+      if (options !== null) options.hidden = !inRoom;
       toggle.textContent =
         (inRoom ? toggle.dataset.hide : toggle.dataset.show) ?? "";
       // On a phone the photo can be scrolled off; bring the swap into view.
@@ -1420,10 +1634,15 @@ const at = (b: Box) =>
       wrap.dataset.wired !== "1"
     ) {
       wrap.dataset.wired = "1";
-      const open = () => {
+      const original = full.dataset.original ?? "";
+      const pixels = full.dataset.pixels ?? "";
+      const open = (trigger = wrap) => {
         if (wrap.classList.contains("in-room")) return;
-        full.src = photo.currentSrc === "" ? photo.src : photo.currentSrc;
-        full.alt = photo.alt;
+        box.dataset.trigger = trigger.id;
+        full.dataset.original = trigger.dataset.original ?? original;
+        full.dataset.pixels = trigger.dataset.pixels ?? pixels;
+        full.src = trigger.dataset.view ?? (photo.currentSrc || photo.src);
+        full.alt = trigger.querySelector("img")?.alt ?? photo.alt;
         // A modal dialog keeps keyboard focus inside it; Tab reaches the ✕.
         if (box instanceof HTMLDialogElement && !box.open) box.showModal();
         box.focus();
@@ -1441,7 +1660,11 @@ const at = (b: Box) =>
           fullscreenRequest = box.requestFullscreen().catch(() => undefined);
         }
       };
-      wrap.addEventListener("click", open);
+      wrap.addEventListener("click", () => open());
+      for (const button of document.querySelectorAll("#detail-strip button")) {
+        if (button instanceof HTMLButtonElement)
+          button.addEventListener("click", () => open(button));
+      }
       // Enter or Space opens it from the keyboard, like a button.
       wrap.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
@@ -1485,6 +1708,102 @@ const at = (b: Box) =>
   .crumbs a:hover {
     color: var(--accent);
     text-decoration-color: currentColor;
+  }
+  .browse-tools {
+    display: inline-flex;
+    align-items: center;
+  }
+  .browse-tools a {
+    width: 2.75rem;
+    justify-content: center;
+  }
+  .frame[data-swipe]:not(.in-room) {
+    touch-action: pan-y pinch-zoom;
+  }
+  #detail-strip {
+    display: flex;
+    gap: 0.6rem;
+    overflow-x: auto;
+    padding: 0.4rem;
+    margin: 0.5rem -0.4rem 0;
+  }
+  #detail-strip button {
+    border: 0;
+    padding: 0.25rem;
+    background: var(--card);
+    border-radius: 0.4rem;
+    cursor: zoom-in;
+  }
+  #detail-strip img,
+  #de-detail-list :global(img) {
+    display: block;
+    object-fit: cover;
+    border-radius: 0.25rem;
+  }
+  #detail-strip button:is(:hover, :focus-visible) {
+    outline: 2px solid var(--accent);
+  }
+  .in-room + #detail-strip {
+    display: none;
+  }
+  .info {
+    min-width: 0;
+  }
+  #room-options {
+    margin-bottom: 1.5rem;
+  }
+  /* The original painting's inquiry, checkout and wall model always belong
+     together. Keep any form draft intact while comparing another work. */
+  #room-options[data-comparing] ~ * {
+    display: none !important;
+  }
+  #main:has(#room-options[data-comparing])
+    :is([data-neighbour], #pg-share, #admin-bar) {
+    visibility: hidden;
+  }
+  #compare-title {
+    font: 500 clamp(1.7rem, 3.5vw, 2.8rem)/1.15 var(--serif);
+    margin: 1.25rem 0 0.55rem;
+  }
+  #compare-back {
+    display: block;
+    min-height: 2.75rem;
+    padding: 0;
+    font: inherit;
+    color: var(--muted);
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  #compare-back:hover {
+    text-decoration: underline;
+  }
+  #room-options label {
+    display: block;
+    font-size: 0.92rem;
+    color: var(--muted);
+  }
+  #room-select {
+    display: block;
+    max-width: 100%;
+    width: 100%;
+    font: inherit;
+    margin-top: 0.35rem;
+    padding: 0.7rem;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 0.55rem;
+  }
+  #compare-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: var(--accent);
+    text-underline-offset: 4px;
+  }
+  #comparison[hidden] {
+    display: none;
   }
   .crumbs a:focus-visible {
     outline: 2px solid var(--accent);
@@ -1811,7 +2130,8 @@ const at = (b: Box) =>
     margin: 0 0 0.75rem;
     text-wrap: balance;
   }
-  .price {
+  .price,
+  #compare-price {
     font-size: 1.6rem;
     font-weight: 700;
     color: var(--accent);
@@ -2777,13 +3097,15 @@ const at = (b: Box) =>
   #de-photo-empty[hidden] {
     display: none;
   }
-  .tile-row {
+  .tile-row,
+  #de-detail-list :global(.tile-row) {
     display: flex;
     gap: 0.6rem;
     flex-wrap: wrap;
     margin-top: 0.75rem;
   }
-  .tile-row button {
+  .tile-row button,
+  #de-detail-list :global(button) {
     font: inherit;
     font-size: 0.9rem;
     font-weight: 600;
@@ -2796,15 +3118,34 @@ const at = (b: Box) =>
     color: var(--ink);
     transition: border-color 0.2s ease;
   }
-  .tile-row button:hover {
+  .tile-row button:hover,
+  #de-detail-list :global(button:hover) {
     border-color: var(--ink);
   }
-  .tile-row button:focus-visible {
+  .tile-row button:focus-visible,
+  #de-detail-list :global(button:focus-visible) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   #de-photo-tools[hidden] {
     display: none;
+  }
+  #de-details {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  #de-details legend {
+    font-size: 1.15rem;
+    padding: 0;
+  }
+  #de-detail-list :global(.tile-row) {
+    margin: 0.5rem 0;
+    align-items: center;
+  }
+  #de-detail-list :global(button) {
+    padding-inline: 0.7rem;
   }
   #de-photo-meta:empty {
     display: none;

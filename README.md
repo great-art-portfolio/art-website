@@ -22,11 +22,25 @@ translations through DeepSeek).
 - The public site is built in English plus every language ticked on the
   studio's Guide page (`/fr`, `/ja`, …); see AGENTS.md "Languages".
 
+## Browsing and photos
+
+Visitors can swipe across a painting or use the arrows, then return to
+their place in the collection. Hearts save favourites in this browser's
+local storage, keyed by the painting file so a title change keeps the
+heart. The room selector compares available, measured paintings at the
+same distance. Open the selected work to inquire about it.
+
+In a studio painting room, **More photos** adds up to nine optional views
+alongside the main photo and both wall models in one save. Use actual
+close-ups for texture. The gallery and wall still use the main photo.
+Extra views start as small thumbnails. Opening one loads a larger preview,
+and zoom requests the original when the preview runs out of detail.
+
 ## Deleting a painting
 
 Delete — dashboard row or studio room, always behind a confirmation —
 commits one `Delete painting: <title>` commit removing the `.md`, its
-photo, and its AR models together. The page vanishes on the next Pages
+photos, and its AR models together. The page vanishes on the next Pages
 rebuild, minutes later.
 
 Nothing is purged: photos are plain git blobs (no LFS), so every version

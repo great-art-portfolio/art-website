@@ -1,9 +1,8 @@
 /** Fullscreen only. The standalone image's naturalWidth is the actual
  * decoded width, unlike a responsive image's density-adjusted width. */
 export function wireZoom(box: HTMLDialogElement, photo: HTMLImageElement) {
-  const original = photo.dataset.original ?? "";
-  const pixels = Number(photo.dataset.pixels);
-  if (!original || !pixels || photo.dataset.zoom) return;
+  if (!photo.dataset.original || !photo.dataset.pixels || photo.dataset.zoom)
+    return;
   photo.dataset.zoom = "fit";
   let zoom = 1;
   let x = 0;
@@ -11,6 +10,9 @@ export function wireZoom(box: HTMLDialogElement, photo: HTMLImageElement) {
   let requested = false;
 
   async function sharpen() {
+    // This dialog is reused for the main photo and each close-up.
+    const original = photo.dataset.original ?? "";
+    const pixels = Number(photo.dataset.pixels);
     if (
       requested ||
       zoom <= 1 ||
@@ -24,7 +26,12 @@ export function wireZoom(box: HTMLDialogElement, photo: HTMLImageElement) {
     detail.src = original;
     try {
       await detail.decode();
-      if (box.open && zoom > 1 && photo.isConnected) {
+      if (
+        box.open &&
+        zoom > 1 &&
+        photo.isConnected &&
+        photo.dataset.original === original
+      ) {
         // A small preview can be narrower than the screen. Keep its
         // fitted size so swapping in the original doesn't move the crop.
         photo.style.maxWidth = `min(100vw, ${photo.naturalWidth}px)`;
@@ -42,7 +49,7 @@ export function wireZoom(box: HTMLDialogElement, photo: HTMLImageElement) {
     const w = photo.clientWidth;
     const h = photo.clientHeight;
     if (!w || !h) return;
-    const next = Math.max(1, Math.min(scale, pixels / w));
+    const next = Math.max(1, Math.min(scale, Number(photo.dataset.pixels) / w));
     const factor = next / zoom;
     const clamp = (v: number, overflow: number) => {
       const edge = Math.max(0, overflow / 2);

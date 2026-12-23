@@ -65,6 +65,17 @@ export const fr: Strings = {
       "Tout se vend ici directement par l’atelier : le prix affiché est le prix complet, et l’expédition s’organise ensemble après l’achat. Pour vous renseigner sur une pièce, ouvrez-la et touchez <strong>Ça vous intéresse ?</strong> — votre mot arrive directement à l’artiste.",
     ],
   },
+  browse: {
+    saved: "Favoris",
+    hint: "Touchez le cœur près d’une œuvre pour la garder ici sur cet appareil.",
+    heart: "Favori",
+    previous: "Œuvre précédente",
+    next: "Œuvre suivante",
+    compare: "Comparer dans cette pièce",
+    view: "Voir l’œuvre",
+    detail: "Photo de détail",
+    error: "Impossible de charger la photo. Réessayez.",
+  },
   gallery: {
     newest: "Dernier tableau",
     ask: "Se renseigner sur cette œuvre →",

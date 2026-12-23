@@ -62,6 +62,17 @@ export const it: Strings = {
       "Qui tutto si vende direttamente dallo studio: il prezzo indicato è il prezzo pieno, e la spedizione si organizza insieme dopo l’acquisto. Per chiedere di un’opera, aprila e tocca <strong>Ti interessa?</strong> — il tuo messaggio arriva direttamente all’artista.",
     ],
   },
+  browse: {
+    saved: "Preferiti",
+    hint: "Tocca il cuore accanto a un’opera per salvarla qui su questo dispositivo.",
+    heart: "Preferito",
+    previous: "Opera precedente",
+    next: "Opera successiva",
+    compare: "Confronta in questa stanza",
+    view: "Vedi opera",
+    detail: "Foto di dettaglio",
+    error: "Impossibile caricare la foto. Riprova.",
+  },
   gallery: {
     newest: "Il dipinto più recente",
     ask: "Chiedi di quest’opera →",

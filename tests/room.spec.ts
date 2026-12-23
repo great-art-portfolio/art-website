@@ -101,6 +101,26 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   });
   expect(share).toBeCloseTo((12 * 0.0254 * 406.504) / 2000, 3);
   await expect(room).toContainText("True size");
+  // At the same viewing distance a 36-inch canvas is three times as wide.
+  const stage = room.locator(".room-stage");
+  const camera = await stage.getAttribute("style");
+  const original = await art.boundingBox();
+  await page.locator("#room-select").selectOption("/paintings/prairie-moon");
+  await expect(art).toHaveAttribute("alt", /Prairie Moon/);
+  await expect(stage).toHaveAttribute("style", camera ?? "");
+  expect((await art.boundingBox())?.width).toBeCloseTo(
+    3 * (original?.width ?? 0),
+    0,
+  );
+  await expect(page.locator("#compare-link")).toHaveAttribute(
+    "href",
+    "/paintings/prairie-moon",
+  );
+  await expect(page.locator("#compare-title")).toHaveText("Prairie Moon");
+  await expect(page.locator("#inquiry-reveal")).toBeHidden();
+  await page.locator("#compare-back").click();
+  await expect(art).toHaveAttribute("alt", /Night Reeds/);
+  await expect(page.locator("#inquiry-reveal")).toBeVisible();
   // And back to the painting.
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");

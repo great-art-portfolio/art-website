@@ -1,0 +1,279 @@
+const key = "barbart.favourites";
+let saved = new Set<string>();
+
+function readSaved() {
+  try {
+    const values: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(values))
+      saved = new Set(values.filter((v): v is string => typeof v === "string"));
+  } catch {
+    // Private storage may be unavailable. Keep this visit's choices.
+  }
+}
+
+function paintSaved() {
+  const panel = document.getElementById("favourites");
+  const list = panel?.querySelector("ul");
+  const count = document.getElementById("favourite-count");
+  const cards: HTMLAnchorElement[] = [];
+  for (const heart of document.querySelectorAll<HTMLButtonElement>(
+    "[data-favourite]",
+  )) {
+    const active = saved.has(heart.dataset.favourite ?? "");
+    heart.setAttribute("aria-pressed", String(active));
+    const link =
+      heart.parentElement?.querySelector<HTMLAnchorElement>("a.card");
+    if (active && link) cards.push(link);
+  }
+  if (count) count.textContent = String(cards.length);
+  if (!list || !panel || panel.hidden) return;
+  list.replaceChildren();
+  for (const card of cards) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = card.href;
+    link.dataset.astroPrefetch = "false";
+    const image = card.querySelector("img");
+    if (image) {
+      const thumbnail = new Image();
+      thumbnail.alt = "";
+      thumbnail.loading = "lazy";
+      thumbnail.fetchPriority = "low";
+      thumbnail.src =
+        image.currentSrc || image.srcset.split(" ")[0] || image.src;
+      link.appendChild(thumbnail);
+    }
+    link.appendChild(
+      document.createTextNode(
+        card.querySelector(".caption-title")?.textContent ?? "",
+      ),
+    );
+    item.appendChild(link);
+    list.appendChild(item);
+  }
+}
+
+function showSaved(open: boolean) {
+  const panel = document.getElementById("favourites");
+  if (!panel) return;
+  panel.hidden = !open;
+  document
+    .getElementById("favourites-toggle")
+    ?.setAttribute("aria-expanded", String(open));
+  paintSaved();
+}
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest("button");
+  if (button?.id === "favourites-toggle") {
+    showSaved(button.getAttribute("aria-expanded") !== "true");
+    return;
+  }
+  const id = button?.dataset.favourite;
+  if (!id) return;
+  if (saved.has(id)) saved.delete(id);
+  else saved.add(id);
+  try {
+    localStorage.setItem(key, JSON.stringify([...saved]));
+  } catch {
+    // The in-memory set still works for this visit.
+  }
+  paintSaved();
+});
+
+// Store the return point on this history entry. A direct link to another
+// painting must never inherit an unrelated gallery visit.
+type Visit = { home: string; top: number; open: boolean };
+let visit: Visit | undefined = history.state?.galleryVisit;
+let returning = false;
+document.addEventListener("astro:before-preparation", (event) => {
+  const link = event.sourceElement;
+  returning =
+    visit?.home === event.to.pathname &&
+    (event.navigationType === "traverse" || !!link?.closest(".crumbs"));
+  if (
+    link?.matches("a.card, #favourites a") &&
+    document.getElementById("gallery-static")
+  ) {
+    visit = {
+      home: event.from.pathname,
+      top: window.scrollY,
+      open: document.getElementById("favourites")?.hidden === false,
+    };
+  } else if (!returning && !link?.matches("[data-neighbour], #compare-link")) {
+    visit = undefined;
+  }
+});
+document.addEventListener("astro:after-swap", () => {
+  if (returning && visit) {
+    showSaved(visit.open);
+    window.scrollTo({ top: visit.top, behavior: "instant" });
+    visit = undefined;
+  } else if (visit) {
+    history.replaceState({ ...history.state, galleryVisit: visit }, "");
+  } else {
+    visit = history.state?.galleryVisit;
+  }
+  returning = false;
+});
+
+// Only horizontal single-finger gestures on the framed painting navigate.
+// Keep vertical scrolling, edge gestures, pinching and fullscreen panning.
+function wireSwipe() {
+  const wrap = document.querySelector<HTMLElement>(
+    "#main[data-mode=buy] #photo-wrap",
+  );
+  if (
+    !wrap ||
+    wrap.dataset.swipe ||
+    !document.querySelector("[data-neighbour]")
+  )
+    return;
+  wrap.dataset.swipe = "1";
+  let start: Touch | undefined;
+  wrap.addEventListener(
+    "touchstart",
+    (event) => {
+      const first = event.touches[0];
+      start =
+        event.touches.length === 1 &&
+        first &&
+        first.clientX > 24 &&
+        first.clientX < innerWidth - 24
+          ? first
+          : undefined;
+    },
+    { passive: true },
+  );
+  wrap.addEventListener("touchcancel", () => {
+    start = undefined;
+  });
+  wrap.addEventListener(
+    "touchend",
+    (event) => {
+      const from = start;
+      start = undefined;
+      const to = event.changedTouches[0];
+      if (
+        !from ||
+        !to ||
+        event.touches.length ||
+        wrap.classList.contains("in-room")
+      )
+        return;
+      const dx = to.clientX - from.clientX;
+      if (
+        Math.abs(dx) < 55 ||
+        Math.abs(dx) < Math.abs(to.clientY - from.clientY) * 1.6
+      )
+        return;
+      if (event.cancelable) event.preventDefault();
+      document
+        .querySelector<HTMLAnchorElement>(
+          dx < 0 ? '[data-neighbour="next"]' : '[data-neighbour="previous"]',
+        )
+        ?.click();
+    },
+    { passive: false },
+  );
+}
+
+function wireComparison() {
+  const choices = document.getElementById("room-select");
+  const link = document.querySelector<HTMLAnchorElement>("#compare-link");
+  const image = document.querySelector<HTMLImageElement>(
+    "#room-view .room-painting",
+  );
+  const art = image?.parentElement;
+  const light = art?.querySelector<HTMLElement>(".room-light");
+  const options = document.getElementById("room-options");
+  const summary = document.getElementById("comparison");
+  const title = document.getElementById("compare-title");
+  const price = document.getElementById("compare-price");
+  const heart = document.querySelector<HTMLElement>(
+    ".browse-tools [data-favourite]",
+  );
+  const error = options?.querySelector<HTMLElement>("[role=status]");
+  if (
+    !(choices instanceof HTMLSelectElement) ||
+    !options ||
+    !summary ||
+    !title ||
+    !link ||
+    !image ||
+    !art ||
+    !light ||
+    !error ||
+    choices.dataset.wired
+  )
+    return;
+  choices.dataset.wired = "1";
+  const home = choices.value;
+  let shown = home;
+  let generation = 0;
+  const compare = async () => {
+    const option = choices.selectedOptions[0];
+    const src = option?.dataset.src;
+    if (!option || !src) return;
+    const current = ++generation;
+    error.hidden = true;
+    // Leave the previous painting and its details together until ready.
+    if (option.value !== home) {
+      const next = new Image();
+      next.src = src;
+      try {
+        await next.decode();
+      } catch {
+        if (generation === current) {
+          choices.value = shown;
+          error.hidden = false;
+        }
+        return;
+      }
+    }
+    if (generation !== current) return;
+    art.style.cssText = option.dataset.art ?? "";
+    light.style.cssText = option.dataset.light ?? "";
+    image.src = src;
+    image.alt = option.dataset.alt ?? "";
+    shown = option.value;
+    title.textContent = option.dataset.title ?? "";
+    if (price) price.textContent = option.dataset.price ?? "";
+    if (heart) {
+      heart.dataset.favourite = option.dataset.file ?? "";
+      heart.setAttribute("aria-label", heart.title + " · " + title.textContent);
+      paintSaved();
+    }
+    link.href = shown;
+    summary.hidden = shown === home;
+    options.toggleAttribute("data-comparing", shown !== home);
+  };
+  const reset = () => {
+    if (choices.value !== home || shown !== home) {
+      choices.value = home;
+      void compare();
+    }
+  };
+  choices.addEventListener("change", () => void compare());
+  document.getElementById("room-toggle")?.addEventListener("click", reset);
+  document.getElementById("compare-back")?.addEventListener("click", () => {
+    reset();
+    choices.focus({ preventScroll: true });
+  });
+}
+
+function initVisit() {
+  paintSaved();
+  wireSwipe();
+  wireComparison();
+}
+readSaved();
+initVisit();
+document.addEventListener("astro:page-load", initVisit);
+window.addEventListener("storage", (event) => {
+  if (event.key === key || event.key === null) {
+    readSaved();
+    paintSaved();
+  }
+});

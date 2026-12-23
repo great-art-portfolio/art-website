@@ -60,6 +60,17 @@ export const zh: Strings = {
       "这里的所有作品都由工作室直接出售：标价就是全部价格，运送事宜在购买后一起商定。想咨询某件作品，打开它并点按<strong>感兴趣？</strong>——你的留言会直接送到画家手中。",
     ],
   },
+  browse: {
+    saved: "收藏",
+    hint: "点按画作旁的心形图标，即可在此设备上收藏。",
+    heart: "收藏",
+    previous: "上一幅画",
+    next: "下一幅画",
+    compare: "在此房间中比较",
+    view: "查看画作",
+    detail: "细节照片",
+    error: "无法加载照片，请重试。",
+  },
   gallery: {
     newest: "最新画作",
     ask: "咨询这件作品 →",

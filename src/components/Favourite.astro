@@ -1,0 +1,56 @@
+---
+interface Props {
+  file: string;
+  label: string;
+  title: string;
+}
+const { file, label, title } = Astro.props;
+---
+
+<button
+  type="button"
+  class="heart"
+  data-favourite={file.split("/").pop()}
+  aria-label={`${label} · ${title}`}
+  aria-pressed="false"
+  title={label}
+>
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d="M12 20.5 3.9 13C-2 7.4 5.6-.7 11.2 5.1l.8.9.8-.9c5.6-5.8 13.2 2.3 7.3 7.9Z"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linejoin="round"
+    />
+  </svg>
+</button>
+<script src="../lib/gallery-visit.ts"></script>
+<style>
+  .heart {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 0.18s ease;
+  }
+  .heart path {
+    fill: transparent;
+    transition: fill 0.18s ease;
+  }
+  .heart[aria-pressed="true"],
+  .heart:hover {
+    color: var(--accent);
+  }
+  .heart[aria-pressed="true"] path {
+    fill: currentColor;
+  }
+  .heart:focus-visible {
+    outline: 2px solid var(--accent);
+    border-radius: 50%;
+  }
+</style>
