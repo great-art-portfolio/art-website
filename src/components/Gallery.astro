@@ -94,7 +94,7 @@ const slotClass = (i: number): string[] => {
           width={1000}
           widths={GALLERY_WIDTHS}
           sizes={featuredSizes()}
-          formats={["avif", "webp"]}
+          formats={["avif"]}
           fallbackFormat="webp"
           decoding="async"
           loading="eager"
@@ -161,7 +161,7 @@ const slotClass = (i: number): string[] => {
               width={1000}
               widths={GALLERY_WIDTHS}
               sizes={gallerySizes(tiles[i] ?? "normal", slots[i]?.span ?? 4)}
-              formats={["avif", "webp"]}
+              formats={["avif"]}
               fallbackFormat="webp"
               decoding="async"
               loading={featured === undefined && i === 0 ? "eager" : "lazy"}
@@ -225,7 +225,7 @@ const slotClass = (i: number): string[] => {
               widths={SOLD_WIDTHS}
               loading="lazy"
               sizes={soldSizes()}
-              formats={["avif", "webp"]}
+              formats={["avif"]}
               fallbackFormat="webp"
               decoding="async"
               style={`--ar: ${(painting.data.image.width / painting.data.image.height).toFixed(4)}`}

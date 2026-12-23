@@ -24,10 +24,21 @@ function widths(srcset: string | null): number[] {
   );
 }
 
-test("gallery cards serve responsive webp widths", async ({ page }) => {
+test("gallery cards offer AVIF with one responsive WebP fallback", async ({
+  page,
+}) => {
   await page.goto("/");
   const cards = page.locator("#gallery-static .card img");
   expect(await cards.count()).toBeGreaterThan(0);
+  const pictures = page.locator("main .card picture");
+  for (const picture of await pictures.all()) {
+    const source = picture.locator("source");
+    await expect(source).toHaveCount(1);
+    await expect(source).toHaveAttribute("type", "image/avif");
+    expect(widths(await source.getAttribute("srcset"))).toEqual(
+      widths(await picture.locator("img").getAttribute("srcset")),
+    );
+  }
   for (let i = 0; i < (await cards.count()); i += 1) {
     const img = cards.nth(i);
     const srcset = await img.getAttribute("srcset");
@@ -53,8 +64,14 @@ test("gallery cards serve responsive webp widths", async ({ page }) => {
   await expect(hero).toHaveAttribute("fetchpriority", "high");
 });
 
-test("painting photo serves responsive webp widths", async ({ page }) => {
+test("painting photo offers AVIF with one responsive WebP fallback", async ({
+  page,
+}) => {
   await page.goto("/paintings/night-reeds");
+  const source = page.locator("#photo-wrap picture source");
+  await expect(source).toHaveCount(1);
+  await expect(source).toHaveAttribute("type", "image/avif");
+  expect(widths(await source.getAttribute("srcset"))).toEqual(PHOTO_WIDTHS);
   const photo = page.locator("#photo-wrap picture img");
   expect(widths(await photo.getAttribute("srcset"))).toEqual(PHOTO_WIDTHS);
   expect(await photo.getAttribute("sizes")).toBe(photoSizes());

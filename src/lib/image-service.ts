@@ -101,9 +101,6 @@ const service: LocalImageService = {
       return { data: inputBuffer, format: outputFormat };
     } else if (outputFormat === "webp") pipeline.webp(encoderOptions);
     else if (outputFormat === "png") pipeline.png(encoderOptions);
-    // Effort 2 encodes about six times faster than the default 4 for files
-    // about a fifth larger, still far under WebP: the build stays quick as
-    // the collection grows.
     else if (outputFormat === "avif")
       pipeline.avif({ ...encoderOptions, effort: 2 });
     else if (outputFormat === "jpeg" || outputFormat === "jpg")
@@ -124,6 +121,22 @@ const service: LocalImageService = {
         `Astro could not optimize image "${String(transform.src)}" — using it unoptimized.`,
       );
       return { data: inputBuffer, format: bufferFormat };
+    }
+    if (outputFormat === "avif") {
+      // Spend build time to save download time. Encode the same source at
+      // the same quality both ways. More effort can make textured paintings
+      // larger, so choose separately for every responsive width.
+      try {
+        const compact = await pipeline
+          .clone()
+          .avif({ ...encoderOptions, effort: 6 })
+          .toBuffer();
+        if (compact.byteLength < data.byteLength) data = compact;
+      } catch {
+        logger.warn(
+          `Extra AVIF compression failed for "${String(transform.src)}" — keeping the first encode.`,
+        );
+      }
     }
     return { data: new Uint8Array(data), format: outputFormat };
   },
