@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 async function holdImages(page: Page, pattern: string) {
   let release: (() => void) | undefined;
@@ -49,6 +49,14 @@ test("the hidden room preloads at low priority while the main painting is downlo
   }
 });
 
+// Visibility stays on until the fade out ends. Wait for the layer's own
+// transitions in either direction. Reduced motion has none to wait for.
+async function waitForRoomFade(room: Locator) {
+  await room.evaluate(async (layer) => {
+    await Promise.all(layer.getAnimations().map((a) => a.finished));
+  });
+}
+
 /** The painting hangs at true size in the rendered living room. */
 test("a painting hangs at true size in the room view", async ({ page }) => {
   await page.goto("/paintings/night-reeds");
@@ -60,9 +68,11 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   await expect(toggle).toHaveText("See it in a room");
   const before = await photo.boundingBox();
   await toggle.click();
-  await expect(room).toBeVisible();
-  await expect(photo).toHaveClass(/in-room/);
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await waitForRoomFade(room);
+  await expect(room).toBeVisible();
+  await expect(room).toHaveCSS("opacity", "1");
+  await expect(photo).toHaveClass(/in-room/);
   await expect(toggle).toHaveText("Show the painting");
   // The room fills the photo's own frame: its size doesn't change, so
   // nothing below it moves. (The tap may scroll the page.)
@@ -93,6 +103,8 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   await expect(room).toContainText("True size");
   // And back to the painting.
   await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await waitForRoomFade(room);
   await expect(room).toBeHidden();
   await expect(photo).not.toHaveClass(/in-room/);
 });
