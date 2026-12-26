@@ -1017,6 +1017,11 @@ const comparisons = room
                 {s.painting.retry3D}
               </button>
             </div>
+            {!preview && (
+              <a class="ar-button ar-chrome" data-astro-reload>
+                {s.painting.openChrome}
+              </a>
+            )}
           </div>
           <div class="ar-controls">
             <button id="ar-front" type="button">
@@ -1039,7 +1044,11 @@ const comparisons = room
               {s.painting.resetView}
             </button>
           </div>
-          <p class="hint ar-intro-touch" set:html={s.painting.wallTouch} />
+          <p class="hint ar-intro-touch">
+            <span set:html={s.painting.wallTouch} />{" "}
+            <span class="ar-quick-look">{s.painting.wallQuickLook}</span>
+          </p>
+          <p class="hint ar-chrome" set:html={s.painting.wallChrome} />
           <p class="ar-status" id="ar-status" role="status" />
           {/* A draft's preview has no public page for a code to open. The
               code opens this page in the language it's shown in. */}
@@ -1130,9 +1139,12 @@ const comparisons = room
         });
     };
     retry?.addEventListener("click", build);
-    // Wait for both a visitor and the canvas itself. A heading in view
-    // or a canvas that has already scrolled away must not start a download.
-    let active = false;
+    // Wait until the middle of the painting comes into view. On short
+    // screens the top edge peeks out below "Interested?" and moving to
+    // open the form would start the 3D renderer during the inquiry.
+    const threshold = 0.5;
+    // Following the wall link from another browser is itself a visit.
+    let active = location.hash === "#ar-mount";
     let visible = !("IntersectionObserver" in window);
     let started = false;
     const wake = new AbortController();
@@ -1140,10 +1152,10 @@ const comparisons = room
       ? null
       : new IntersectionObserver(
           (entries) => {
-            visible = (entries.at(-1)?.intersectionRatio ?? 0) >= 0.01;
+            visible = (entries.at(-1)?.intersectionRatio ?? 0) >= threshold;
             maybeBuild();
           },
-          { threshold: 0.01 },
+          { threshold },
         );
     function stop() {
       observer?.disconnect();
@@ -1153,7 +1165,9 @@ const comparisons = room
       if (started || !active || !visible || !stage?.isConnected) return;
       // A scroll event can precede the observer's exit notification.
       const bounds = stage.getBoundingClientRect();
-      if (bounds.bottom <= 0 || bounds.top >= innerHeight) return;
+      const inView =
+        Math.min(bounds.bottom, innerHeight) - Math.max(bounds.top, 0);
+      if (inView < bounds.height * threshold) return;
       started = true;
       stop();
       build();
@@ -2270,6 +2284,7 @@ const comparisons = room
     mix-blend-mode: multiply;
   }
   #ar-mount {
+    scroll-margin-top: var(--header-h, 4.5rem);
     margin-top: 1.25rem;
     padding-top: 1.25rem;
     border-top: 1px solid var(--line);
@@ -2407,6 +2422,7 @@ const comparisons = room
     font: inherit;
     font-size: 0.92rem;
     font-weight: 600;
+    text-decoration: none;
     white-space: nowrap;
     cursor: pointer;
   }
@@ -2426,26 +2442,37 @@ const comparisons = room
   /* Only suggest the wall button on a device that can actually show
      it. A desktop can send the visitor to a phone via the QR code. */
   .ar-scan,
+  .ar-chrome,
+  .ar-quick-look,
   .ar-intro-touch,
   .ar-wall {
     display: none;
+  }
+  #ar-mount[data-wall="chrome"] .ar-chrome {
+    display: block;
+  }
+  a.ar-chrome {
+    z-index: 1;
+  }
+  #ar-mount[data-wall="quick-look"] .ar-quick-look {
+    display: inline;
   }
   #ar-mount[data-wall] .ar-preview {
     display: none;
   }
   #ar-mount[data-wall] .ar-wall,
-  #ar-mount[data-wall] .ar-intro-touch {
+  #ar-mount:is([data-wall="quick-look"], [data-wall="android"])
+    .ar-intro-touch {
     display: block;
   }
   @media (hover: hover) and (pointer: fine) {
-    .ar-preview,
-    #ar-mount[data-wall] .ar-intro-touch {
+    .ar-preview {
       display: none;
     }
     .ar-wall {
       display: block;
     }
-    .ar-scan {
+    #ar-mount:not([data-wall]) .ar-scan {
       display: flex;
       align-items: center;
       gap: 1rem;

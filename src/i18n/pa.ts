@@ -114,6 +114,11 @@ export const pa: Strings = {
     roomAlt: (title: string) => `ਬੈਠਕ ਵਿੱਚ ਸੋਫ਼ੇ ਉੱਤੇ ${title}`,
     roomTrue: "ਅਸਲ ਆਕਾਰ",
     wallTitle: "ਆਪਣੀ ਕੰਧ 'ਤੇ ਅਜ਼ਮਾਓ",
+    openChrome: "Chrome ਵਿੱਚ ਖੋਲ੍ਹੋ",
+    wallChrome:
+      "ਪੇਂਟਿੰਗ ਨੂੰ ਅਸਲੀ ਆਕਾਰ ਵਿੱਚ ਵੇਖਣ ਲਈ Chrome ਵਿੱਚ <strong>ਆਪਣੀ ਕੰਧ 'ਤੇ ਦੇਖੋ</strong> 'ਤੇ ਟੈਪ ਕਰੋ।",
+    wallQuickLook:
+      "ਜੇ ਪੇਂਟਿੰਗ ਫ਼ਰਸ਼ 'ਤੇ ਦਿਖਾਈ ਦੇਵੇ, ਤਾਂ ਇਸ ਨੂੰ ਖਿੱਚ ਕੇ ਕੰਧ 'ਤੇ ਲੈ ਜਾਓ।",
     wallTouch:
       "ਲਗਭਗ ਅਸਲ ਆਕਾਰ ਵਿੱਚ ਦਿਖਾਈ ਗਈ ਹੈ। <strong>ਆਪਣੀ ਕੰਧ 'ਤੇ ਦੇਖੋ</strong> 'ਤੇ ਟੈਪ ਕਰੋ, ਫਿਰ ਫ਼ੋਨ ਉੱਥੇ ਕਰੋ ਜਿੱਥੇ ਇਹ ਟੰਗੀ ਜਾਵੇਗੀ।",
     previewTitle: "3D ਝਲਕ",

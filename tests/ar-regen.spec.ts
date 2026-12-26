@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { unzipSync, strFromU8 } from "fflate";
 
 /**
  * Editing W/H/D in a painting's studio room rebuilds the AR models from the
@@ -109,6 +110,14 @@ test("studio room dimension fix rebuilds AR in the same commit", async ({
   ]) {
     const blob = posted?.files.find((f) => f.path === modelPath);
     expect((blob?.contentBase64.length ?? 0) > 10_000).toBe(true);
+    if (modelPath.endsWith(".usdz")) {
+      const bytes = Buffer.from(blob?.contentBase64 ?? "", "base64");
+      const scene = unzipSync(bytes)["model.usda"];
+      if (!scene) throw new Error("Missing Quick Look scene");
+      expect(strFromU8(scene)).not.toMatch(
+        /preliminary:(?:anchoring|planeAnchoring):/,
+      );
+    }
   }
   await page.context().close();
 });

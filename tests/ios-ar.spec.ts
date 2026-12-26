@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { unzipSync, strFromU8 } from "fflate";
 
 /**
  * On an iPhone user agent the buyer page hands Quick Look a USDZ file.
- * Headless Chromium can't run Quick Look, so this checks the surrounding
- * setup: the data-usdz attribute, model-viewer's ios-src, quick-look and
- * wall-placement attributes, and a 200 for the USDZ file.
+ * Advertise Quick Look support in Chromium so we can inspect the actual
+ * link model-viewer launches, then validate its served scene.
  */
 
 test.use({
@@ -21,24 +21,51 @@ test("iPhone buyer gets a valid Quick Look USDZ handoff", async ({
   page,
   request,
 }) => {
+  await page.addInitScript(() => {
+    const supports = DOMTokenList.prototype.supports;
+    DOMTokenList.prototype.supports = function (token) {
+      return token === "ar" || supports.call(this, token);
+    };
+  });
   await page.goto("/paintings/night-reeds");
 
   const main = page.locator("#main");
   const usdz = (await main.getAttribute("data-usdz")) ?? "";
   expect(usdz, "data-usdz handoff").toMatch(/^\/models\/.+\.usdz$/);
 
-  const res = await request.get(usdz);
-  expect(res.status(), `${usdz} serves`).toBe(200);
-  expect((await res.body()).length, `${usdz} non-empty`).toBeGreaterThan(0);
-
   await page.locator("#ar-mount").scrollIntoViewIfNeeded();
   const viewer = page.locator("#ar-stage model-viewer");
-  await expect(viewer, "model-viewer builds on scroll").toBeAttached({
-    timeout: 20000,
-  });
+  // The slot exists while the stage is still transparent and inert.
+  await expect(page.locator("#ar-stage")).toHaveAttribute(
+    "data-state",
+    "ready",
+    {
+      timeout: 30_000,
+    },
+  );
   await expect(viewer).toHaveAttribute("ios-src", usdz);
   await expect(viewer).toHaveAttribute("ar-placement", "wall");
   await expect(viewer).toHaveAttribute("ar-scale", "fixed");
   const modes = (await viewer.getAttribute("ar-modes")) ?? "";
   expect(modes, "quick-look in ar-modes").toContain("quick-look");
+  await expect(page.locator(".ar-quick-look")).toBeVisible();
+  await viewer.evaluate((el) => {
+    el.shadowRoot?.addEventListener("click", (event) => {
+      const link = event.target;
+      if (link instanceof HTMLAnchorElement && link.rel === "ar") {
+        event.preventDefault();
+        el.setAttribute("data-launched", link.href);
+      }
+    });
+  });
+  await page.getByRole("button", { name: "View on your wall" }).click();
+  const href = new URL(usdz + "#allowsContentScaling=0", page.url()).href;
+  await expect(viewer).toHaveAttribute("data-launched", href);
+  const res = await request.get(href);
+  expect(res.status(), `${usdz} serves`).toBe(200);
+  const scene = unzipSync(await res.body())["model.usda"];
+  if (!scene) throw new Error("Missing Quick Look scene");
+  expect(strFromU8(scene)).not.toMatch(
+    /preliminary:(?:anchoring|planeAnchoring):/,
+  );
 });

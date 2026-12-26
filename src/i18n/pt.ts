@@ -115,6 +115,10 @@ export const pt: Strings = {
     roomAlt: (title: string) => `${title} sobre um sofá em uma sala de estar`,
     roomTrue: "Tamanho real",
     wallTitle: "Experimente na sua parede",
+    openChrome: "Abrir no Chrome",
+    wallChrome:
+      "No Chrome, toque em <strong>Ver na sua parede</strong> para ver a pintura em tamanho real.",
+    wallQuickLook: "Se a pintura aparecer no chão, arraste-a até a parede.",
     wallTouch:
       "Mostrada em tamanho quase real. Toque em <strong>Ver na sua parede</strong> e aponte o celular para onde ela ficaria pendurada.",
     previewTitle: "Vista 3D",

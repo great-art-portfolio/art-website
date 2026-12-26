@@ -112,6 +112,10 @@ export const ko: Strings = {
     roomAlt: (title: string) => `거실 소파 위에 걸린 「${title}」`,
     roomTrue: "실제 크기",
     wallTitle: "내 벽에 걸어 보기",
+    openChrome: "Chrome에서 열기",
+    wallChrome:
+      "Chrome에서 <strong>내 벽에서 보기</strong>를 탭하면 실제 크기로 그림을 볼 수 있어요.",
+    wallQuickLook: "그림이 바닥에 나타나면 벽으로 드래그하세요.",
     wallTouch:
       "거의 실제 크기로 보여 드려요. <strong>내 벽에서 보기</strong>를 누른 뒤, 그림을 걸 곳에 휴대폰을 비춰 보세요.",
     previewTitle: "3D 미리보기",

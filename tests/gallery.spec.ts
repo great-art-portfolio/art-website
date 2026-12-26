@@ -391,7 +391,8 @@ test("3D model waits for the visitor to scroll to it", async ({ page }) => {
   await expect(mount).toHaveAttribute("data-wired-src", target.modelGlb);
   await expect(mount).toBeVisible();
   await expect(mount).not.toBeInViewport();
-  // Seeing just the heading while scrolling must not fetch 3D.
+  // Seeing just the heading or the top edge below the inquiry form
+  // must not start the renderer while the visitor is doing something else.
   await page.mouse.move(100, 100);
   const stage = page.locator("#ar-stage");
   await stage.evaluate((el) =>
@@ -402,6 +403,13 @@ test("3D model waits for the visitor to scroll to it", async ({ page }) => {
   );
   await expect(mount).toBeInViewport();
   await expect(stage).not.toBeInViewport();
+  await stage.evaluate((el) =>
+    window.scrollBy({
+      top: el.getBoundingClientRect().top - innerHeight + 80,
+      behavior: "instant",
+    }),
+  );
+  await expect(stage).toBeInViewport();
   await page.waitForLoadState("networkidle");
   expect(requests).toEqual([]);
 

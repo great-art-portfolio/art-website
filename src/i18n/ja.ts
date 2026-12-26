@@ -116,6 +116,10 @@ export const ja: Strings = {
     roomAlt: (title: string) => `リビングのソファの上に掛けた「${title}」`,
     roomTrue: "実寸",
     wallTitle: "お部屋の壁で試してみる",
+    openChrome: "Chrome で開く",
+    wallChrome:
+      "Chrome で<strong>壁に飾ってみる</strong>をタップすると、作品を実物大で確認できます。",
+    wallQuickLook: "作品が床に表示されたら、壁までドラッグしてください。",
     wallTouch:
       "ほぼ実物大で表示しています。「<strong>壁に飾ってみる</strong>」をタップし、飾りたい場所にスマートフォンを向けてください。",
     previewTitle: "3Dプレビュー",

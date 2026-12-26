@@ -114,6 +114,10 @@ export const hi: Strings = {
     roomAlt: (title: string) => `बैठक में सोफ़े के ऊपर ${title}`,
     roomTrue: "असली आकार",
     wallTitle: "अपनी दीवार पर आज़माएँ",
+    openChrome: "Chrome में खोलें",
+    wallChrome:
+      "पेंटिंग को असली आकार में देखने के लिए Chrome में <strong>अपनी दीवार पर देखें</strong> पर टैप करें।",
+    wallQuickLook: "अगर पेंटिंग फ़र्श पर दिखे, तो उसे खींचकर दीवार पर ले जाएँ।",
     wallTouch:
       "लगभग असली आकार में दिखाई गई है। <strong>अपनी दीवार पर देखें</strong> पर टैप करें, फिर फ़ोन को वहाँ करें जहाँ यह टँगेगी।",
     previewTitle: "3D पूर्वावलोकन",

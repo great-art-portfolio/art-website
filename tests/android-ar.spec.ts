@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 /**
- * On Android the wall preview tries in-browser WebXR before Scene Viewer,
- * which the Google app closes on open since its fall 2026 updates.
+ * Android tries Scene Viewer first, with WebXR if the Google app closes.
+ * Firefox on Android has neither and needs a way to reach Chrome.
  */
 
 test.use({
@@ -17,17 +17,25 @@ test.use({
 test("Android buyer gets Google's viewer first, WebXR behind it", async ({
   page,
 }) => {
-  await page.goto("/paintings/night-reeds");
-  await page.locator("#ar-mount").scrollIntoViewIfNeeded();
+  await page.goto("/paintings/night-reeds#ar-mount");
   const viewer = page.locator("#ar-stage model-viewer");
-  await expect(viewer, "model-viewer builds on scroll").toBeAttached({
-    timeout: 20000,
-  });
+  await expect(page.locator("#ar-stage")).toHaveAttribute(
+    "data-state",
+    "ready",
+    {
+      timeout: 30_000,
+    },
+  );
   await expect(viewer).toHaveAttribute(
     "ar-modes",
     "scene-viewer webxr quick-look",
   );
   await expect(viewer).toHaveAttribute("ar-placement", "wall");
+  await expect(
+    page.getByRole("button", { name: "View on your wall" }),
+  ).toBeInViewport();
+  await expect(page.locator("a.ar-chrome")).toBeHidden();
+  await expect(page.locator(".ar-quick-look")).toBeHidden();
   // three.js would pick WebXR Layers, which Kiwi lists but can't run.
   const layers = await page.evaluate(() =>
     typeof XRWebGLBinding === "undefined"
@@ -35,6 +43,31 @@ test("Android buyer gets Google's viewer first, WebXR behind it", async ({
       : "createProjectionLayer" in XRWebGLBinding.prototype,
   );
   expect(layers, "projection layers hidden").not.toBe(true);
+});
+
+test.describe("Android Firefox", () => {
+  test.use({
+    userAgent:
+      "Mozilla/5.0 (Android 16; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0",
+  });
+
+  test("shows a Chrome link straight to the same painting and language", async ({
+    page,
+  }) => {
+    await page.goto("/fr/paintings/night-reeds?utm_source=test");
+    await page.locator("#ar-mount").scrollIntoViewIfNeeded();
+    const link = page.getByRole("link", { name: "Ouvrir dans Chrome" });
+    await expect(link).toBeInViewport({ timeout: 30_000 });
+    const { host } = new URL(page.url());
+    await expect(link).toHaveAttribute(
+      "href",
+      `intent://${host}/fr/paintings/night-reeds#ar-mount#Intent;scheme=http;package=com.android.chrome;action=android.intent.action.VIEW;end;`,
+    );
+    await expect(page.locator("p.ar-chrome")).toBeVisible();
+    await expect(page.locator(".ar-intro-touch")).toBeHidden();
+    await expect(page.locator("button.ar-button")).toBeHidden();
+    await expect(page.locator("#ar-front")).toBeVisible();
+  });
 });
 
 test("Android buyer is told when the wall view fails", async ({ page }) => {

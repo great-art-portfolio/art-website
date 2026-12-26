@@ -120,6 +120,11 @@ export const en = {
     roomAlt: (title: string) => `${title} above a sofa in a living room`,
     roomTrue: "True size",
     wallTitle: "Try it on your wall",
+    openChrome: "Open in Chrome",
+    wallChrome:
+      "In Chrome, tap <strong>View on your wall</strong> to try the painting at its actual size.",
+    wallQuickLook:
+      "If the painting appears on the floor, drag it onto the wall.",
     wallTouch:
       "Shown about true size. Tap <strong>View on your wall</strong>, then point your phone where it would hang.",
     previewTitle: "3D preview",

@@ -123,26 +123,13 @@ export async function buildArModels(
   }
   const glbBuf = glbResult;
 
-  const usdz = new USDZExporter();
-  const anchor = {
+  // Like model-viewer's wall export (google/model-viewer#3989), leave
+  // placement to Quick Look. An explicit vertical plane turns the model's
+  // feet toward the wall, rotating our already upright, +Z-facing canvas.
+  const usdzBuf = await new USDZExporter().parseAsync(scene, {
+    includeAnchoringProperties: false,
     quickLookCompatible: true,
-    ar: {
-      anchoring: { type: "plane" as const },
-      planeAnchoring: { alignment: "vertical" as const },
-    },
-  };
-  let usdzBuf: Uint8Array;
-  try {
-    usdzBuf = await usdz.parseAsync(scene, anchor);
-  } catch {
-    // Omit anchoring. The exporter defaults to a horizontal anchor, which
-    // lays the painting flat. Without an anchor, Quick Look opens it
-    // upright in object mode.
-    usdzBuf = await usdz.parseAsync(scene, {
-      includeAnchoringProperties: false,
-      quickLookCompatible: true,
-    });
-  }
+  });
 
   scene.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -159,7 +146,7 @@ export async function buildArModels(
     glb: new Blob([glbBuf], { type: "model/gltf-binary" }),
     // Copy to an exact-length buffer, since the exporter's view may sit in
     // a larger one.
-    usdz: new Blob([usdzBuf.slice()], { type: "model/vnd.usdz" }),
+    usdz: new Blob([usdzBuf.slice()], { type: "model/vnd.usdz+zip" }),
   };
 }
 

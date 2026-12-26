@@ -124,6 +124,11 @@ export const pl: Strings = {
     roomAlt: (title: string) => `${title} nad sofą w salonie`,
     roomTrue: "Rzeczywisty rozmiar",
     wallTitle: "Sprawdź, jak wygląda na ścianie",
+    openChrome: "Otwórz w Chrome",
+    wallChrome:
+      "W Chrome stuknij <strong>Zobacz na swojej ścianie</strong>, by zobaczyć obraz w rzeczywistym rozmiarze.",
+    wallQuickLook:
+      "Jeśli obraz pojawi się na podłodze, przeciągnij go na ścianę.",
     wallTouch:
       "Pokazany mniej więcej w rzeczywistym rozmiarze. Dotknij <strong>Zobacz na swojej ścianie</strong>, a potem skieruj telefon tam, gdzie miałby zawisnąć.",
     previewTitle: "Podgląd 3D",

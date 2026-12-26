@@ -115,6 +115,11 @@ export const nl: Strings = {
     roomAlt: (title: string) => `${title} boven een bank in een woonkamer`,
     roomTrue: "Ware grootte",
     wallTitle: "Probeer het aan uw muur",
+    openChrome: "Openen in Chrome",
+    wallChrome:
+      "Tik in Chrome op <strong>Bekijk aan uw muur</strong> om het schilderij op ware grootte te zien.",
+    wallQuickLook:
+      "Verschijnt het schilderij op de vloer? Sleep het dan naar de muur.",
     wallTouch:
       "Ongeveer op ware grootte getoond. Tik op <strong>Bekijk aan uw muur</strong> en richt uw telefoon op de plek waar het zou hangen.",
     previewTitle: "3D-weergave",

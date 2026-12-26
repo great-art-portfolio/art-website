@@ -114,6 +114,11 @@ export const it: Strings = {
     roomAlt: (title: string) => `${title} sopra un divano in soggiorno`,
     roomTrue: "Dimensioni reali",
     wallTitle: "Provalo sulla tua parete",
+    openChrome: "Apri in Chrome",
+    wallChrome:
+      "In Chrome, tocca <strong>Guardalo sulla tua parete</strong> per vedere il quadro a grandezza naturale.",
+    wallQuickLook:
+      "Se il quadro appare sul pavimento, trascinalo sulla parete.",
     wallTouch:
       "Mostrato in dimensioni quasi reali. Tocca <strong>Guardalo sulla tua parete</strong>, poi punta il telefono dove lo appenderesti.",
     previewTitle: "Anteprima 3D",

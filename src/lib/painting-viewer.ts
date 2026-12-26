@@ -139,8 +139,28 @@ export async function mountViewer(
   noBar.slot = "progress-bar";
   el.appendChild(noBar);
 
-  const refreshWallHint = () =>
-    mount.toggleAttribute("data-wall", el.canActivateAR);
+  const refreshWallHint = () => {
+    const android = /android/i.test(navigator.userAgent);
+    if (el.canActivateAR) {
+      mount.dataset.wall = android ? "android" : "quick-look";
+      return;
+    }
+    // model-viewer excludes Firefox from Scene Viewer. Without WebXR
+    // its entire button slot is hidden. Offer the same public painting in
+    // Chrome, where both Google's viewer and our fallback can run.
+    const chrome = stage.querySelector("a.ar-chrome");
+    if (
+      android &&
+      /firefox/i.test(navigator.userAgent) &&
+      chrome instanceof HTMLAnchorElement
+    ) {
+      const { host, pathname, protocol } = location;
+      chrome.href = `intent://${host}${pathname}#ar-mount#Intent;scheme=${protocol.slice(0, -1)};package=com.android.chrome;action=android.intent.action.VIEW;end;`;
+      mount.dataset.wall = "chrome";
+    } else {
+      delete mount.dataset.wall;
+    }
+  };
   const setView = (orbit: string) => {
     // Reset zoom and pan along with the angle, even on a repeated tap.
     el.cameraOrbit = orbit;
