@@ -1,13 +1,24 @@
 ---
 import Layout from "../layouts/Layout.astro";
 import { t } from "../i18n";
-import type { Locale } from "../i18n/locales";
+import { localePath, type Locale } from "../i18n/locales";
+import { publicPaintings } from "../lib/collection";
+import { slugifyTitle } from "../lib/site";
 
 interface Props {
   locale?: Locale | undefined;
 }
 const { locale = "en" } = Astro.props;
 const s = t(locale).privacy;
+// Only available paintings have an inquiry form. Follow the newest one as
+// works are added or sold, without publishing an inbox address.
+const { featured } = await publicPaintings();
+const inquiry =
+  featured &&
+  localePath(
+    locale,
+    `/paintings/${slugifyTitle(featured.data.title)}#inquiry-form`,
+  );
 ---
 
 <Layout
@@ -19,25 +30,30 @@ const s = t(locale).privacy;
   <main class="privacy" id="main">
     <h1>{s.title}</h1>
     <p>{s.intro}</p>
-    <h2>{s.collectedTitle}</h2>
-    <ul>
-      {s.collected.map(([term, detail]) => (
-        <li>
-          <strong>{term}</strong> {detail}
-        </li>
-      ))}
-    </ul>
-    <h2>{s.notTitle}</h2>
-    <p>{s.not}</p>
-    <h2>{s.choicesTitle}</h2>
-    <p>{s.choices}</p>
+    {s.sections.map(({ heading, paragraphs }) => (
+      <section>
+        <h2>{heading}</h2>
+        {paragraphs.map((paragraph) => (
+          <p>{paragraph}</p>
+        ))}
+      </section>
+    ))}
+    {inquiry ? <a href={inquiry}>{s.contact}</a> : <p>{s.reply}</p>}
   </main>
 </Layout>
 
 <style>
   .privacy {
-    max-width: 44rem;
+    max-width: 40rem;
     margin: 0 auto;
     padding: 1rem 1.25rem 4rem;
+  }
+  h2 {
+    margin-top: 1.75rem;
+    margin-bottom: 0.75rem;
+  }
+  a {
+    color: var(--accent);
+    text-underline-offset: 0.2em;
   }
 </style>

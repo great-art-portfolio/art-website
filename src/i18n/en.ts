@@ -170,35 +170,41 @@ export const en = {
     title: "Privacy",
     description: "How this gallery handles your information.",
     intro:
-      "This gallery is run by a single artist in Calgary, Alberta. It follows Alberta's Personal Information Protection Act (PIPA).",
-    collectedTitle: "What is collected",
-    collected: [
-      [
-        "Aggregate analytics:",
-        "Cloudflare Web Analytics, which sets no cookies and tracks no individuals.",
-      ],
-      [
-        "Inquiries:",
-        "the name, email, and message you type into a painting's form — emailed straight to the artist so she can reply, and kept briefly in the site's database as a delivery backup (deleted after 24 hours once delivered, or up to 30 days if delivery fails so no message is lost).",
-      ],
-      [
-        "Purchases:",
-        "card, Apple Pay, and Google Pay payments happen on Stripe's secure page; card details never reach this site. Stripe passes along your name, email, phone, and shipping address so the painting can be shipped to you.",
-      ],
-      [
-        "Buyer alerts:",
-        "the email list lives with our mail sender (Resend), not in the site's database — and only addresses that tapped the confirmation email are on it, nothing joins silently. One email per new painting or event; every email carries a one-click unsubscribe link, and the Notify me box has a Leave the list button.",
-      ],
-      [
-        "Spam check:",
-        "the buy and email forms use Cloudflare Turnstile, which quietly confirms you're human. No puzzles, no tracking cookies.",
-      ],
+      "Barbara Straka runs this gallery in Calgary, Alberta. You can browse without an account. The gallery doesn’t sell personal information or use advertising trackers.",
+    sections: [
+      {
+        heading: "Browsing the gallery",
+        paragraphs: [
+          "Cloudflare hosts the site. Cloudflare Web Analytics measures page views, referring sites, countries and device types without cookies. Signing in to the private studio uses a cookie.",
+          "Your browser can save favourites, your language choice, pages and images on this device. The wall preview uses your camera with permission and may open Apple’s or Google’s viewer. The gallery doesn’t receive camera images.",
+          "Cloudflare Turnstile checks your IP address and browser details to filter spam on forms. To troubleshoot errors, the site can log the page, browser, request ID and error details. Periodic cleanup removes logs older than 90 days.",
+        ],
+      },
+      {
+        heading: "Messages and purchases",
+        paragraphs: [
+          "The inquiry form collects your name, email address, message, the painting’s title and the language of the page. Resend emails the inquiry to Barbara so she can reply. If sending fails, your browser may save your message and retry. Clearing site data can erase unsent messages.",
+          "The gallery keeps a delivery backup in its database. When a new inquiry arrives, the site tries to remove backups older than 24 hours for sent messages and 30 days for other messages. Copies can remain longer, including in email.",
+          "Please leave card details out of messages. If online checkout is available, Stripe takes payment on its own page and shares contact and shipping details with Barbara to fulfil your order.",
+        ],
+      },
+      {
+        heading: "Email updates",
+        paragraphs: [
+          "When you sign up or Barbara invites you, Resend sends a confirmation link. The site adds your address to the list in Resend after confirmation. To stop updates about paintings and events, use the unsubscribe link in an update or choose “Leave the list” under “Notify me”.",
+        ],
+      },
+      {
+        heading: "Where your information goes",
+        paragraphs: [
+          "Resend stores email data in the United States. Cloudflare and Google, which provides Barbara’s Gmail inbox, may also process data outside Canada, including in the United States.",
+          "You can ask Barbara about privacy, request access to your information, ask for a correction or request the gallery’s policies on services outside Canada.",
+        ],
+      },
     ],
-    notTitle: "What is not collected",
-    not: "No accounts, no advertising trackers, no cross-site tracking, no sale of personal information.",
-    choicesTitle: "Your choices",
-    choices:
-      "To stop buyer alerts, use the unsubscribe link at the bottom of any of the emails, or leave the list from the sign-up box on any page. To ask anything about privacy, email the artist and it will be handled personally.",
+    reply:
+      "If you have an email from the gallery, you can reply to it to reach Barbara.",
+    contact: "Use the inquiry form on an available painting",
   },
   credits: {
     title: "Credits",

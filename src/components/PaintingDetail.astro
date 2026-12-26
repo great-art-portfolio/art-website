@@ -965,7 +965,7 @@ const comparisons = room
           <button type="button" id="inquiry-reveal" class="btn-primary">
             {s.painting.interested}
           </button>
-          <form id="inquiry-form" hidden>
+          <form id="inquiry-form" hidden data-privacy-title={s.layout.privacy}>
             <h2>{s.painting.formTitle}</h2>
             <p class="ship-note">{s.painting.shipNote}</p>
             <label>
@@ -1385,8 +1385,8 @@ const comparisons = room
     void import("../lib/queue").then(({ armOutboxFlush }) =>
       armOutboxFlush(inquiryToken),
     );
-    // Inquiries are emailed and not stored. Spam checks are a honeypot field,
-    // then Turnstile.
+    // The server backs up inquiries before emailing them. Spam checks
+    // are a honeypot field, then Turnstile.
     const formEl = document.getElementById("inquiry-form");
     const form = formEl instanceof HTMLFormElement ? formEl : null;
     if (form !== null && form.dataset.wired !== "1") {
@@ -1457,15 +1457,29 @@ const comparisons = room
       reveal.dataset.wired = "1";
       form.hidden = true;
       reveal.hidden = false;
-      reveal.addEventListener("click", () => {
+      const showInquiry = () => {
         form.hidden = false;
         form.classList.add("revealed");
         // Rendered once the form shows, since it mismeasures while hidden.
         loadTurnstile();
         reveal.hidden = true;
+      };
+      reveal.addEventListener("click", () => {
+        showInquiry();
         const name = form.querySelector('input[name="name"]');
         if (name instanceof HTMLInputElement) name.focus();
       });
+      // The privacy page links straight to this form. Keep the gallery's
+      // normal delivery path, but leave out the purchase prompts.
+      if (location.hash === "#inquiry-form") {
+        const heading = form.querySelector("h2");
+        if (heading && form.dataset.privacyTitle)
+          heading.textContent = form.dataset.privacyTitle;
+        form.querySelector(".ship-note")?.remove();
+        form.querySelector("textarea")?.removeAttribute("placeholder");
+        showInquiry();
+        form.scrollIntoView();
+      }
     }
 
     // Card checkout. The box stays hidden unless the site has Stripe on,
@@ -2587,6 +2601,9 @@ const comparisons = room
     font-size: 0.85rem;
     color: var(--muted);
     margin: 0.5rem 0 0;
+  }
+  #inquiry-form {
+    scroll-margin-top: var(--header-h, 4.5rem);
   }
   /* Fade in when "Interested?" reveals the form. */
   #inquiry-form.revealed {

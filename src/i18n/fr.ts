@@ -168,35 +168,41 @@ export const fr: Strings = {
     title: "Confidentialité",
     description: "Comment cette galerie traite vos renseignements.",
     intro:
-      "Cette galerie est tenue par une seule artiste, à Calgary, en Alberta. Elle respecte la loi albertaine sur la protection des renseignements personnels (Personal Information Protection Act, PIPA).",
-    collectedTitle: "Ce qui est recueilli",
-    collected: [
-      [
-        "Statistiques globales :",
-        "Cloudflare Web Analytics, qui ne dépose aucun cookie et ne suit personne individuellement.",
-      ],
-      [
-        "Demandes :",
-        "le nom, l’adresse courriel et le message que vous saisissez dans le formulaire d’un tableau — envoyés par courriel directement à l’artiste pour qu’elle puisse vous répondre, et conservés brièvement dans la base de données du site comme copie de secours en cas d’échec d’envoi (supprimés au bout de 24 heures après remise, ou jusqu’à 30 jours si l’envoi échoue pour ne perdre aucun message).",
-      ],
-      [
-        "Achats :",
-        "les paiements par carte, Apple Pay et Google Pay se font sur la page sécurisée de Stripe ; les données de carte n’atteignent jamais ce site. Stripe transmet votre nom, votre courriel, votre téléphone et votre adresse de livraison pour que le tableau puisse vous être expédié.",
-      ],
-      [
-        "Alertes aux acheteurs :",
-        "la liste de diffusion est conservée chez notre service d’envoi de courriels (Resend), pas dans la base de données du site — et seules les adresses qui ont touché le courriel de confirmation y figurent ; personne n’y est ajouté à son insu. Un courriel par nouveau tableau ou événement ; chaque courriel contient un lien de désabonnement en un clic, et la fenêtre « Me prévenir » a un bouton « Quitter la liste ».",
-      ],
-      [
-        "Anti-spam :",
-        "les formulaires d’achat et de courriel utilisent Cloudflare Turnstile, qui vérifie discrètement que vous êtes humain. Pas d’énigmes, pas de cookies de suivi.",
-      ],
+      "Barbara Straka tient cette galerie à Calgary, en Alberta. Vous pouvez la visiter sans compte. La galerie ne vend pas vos renseignements personnels et n’utilise pas de traceurs publicitaires.",
+    sections: [
+      {
+        heading: "Visite de la galerie",
+        paragraphs: [
+          "Cloudflare héberge le site. Cloudflare Web Analytics mesure les pages vues et donne des statistiques sur les sites de provenance, les pays et les types d’appareils sans utiliser de témoins. Un témoin sert à la connexion à l’atelier privé.",
+          "Votre navigateur peut garder vos favoris, la langue choisie, des pages et des images sur cet appareil. L’aperçu sur votre mur utilise la caméra avec votre permission et peut ouvrir la visionneuse d’Apple ou de Google. La galerie ne reçoit aucune image de la caméra.",
+          "Cloudflare Turnstile vérifie votre adresse IP et des données sur votre navigateur pour filtrer le pourriel dans les formulaires. Pour corriger les erreurs, le site peut consigner la page, le navigateur, l’identifiant de la requête et les détails de l’erreur. Un nettoyage périodique supprime les entrées de plus de 90 jours.",
+        ],
+      },
+      {
+        heading: "Messages et achats",
+        paragraphs: [
+          "Le formulaire recueille votre nom, votre adresse courriel, votre message, le titre du tableau et la langue de la page. Resend transmet votre demande à Barbara par courriel pour qu’elle puisse vous répondre. En cas d’échec, votre navigateur peut conserver le message et réessayer. Effacer les données du site peut supprimer les messages en attente.",
+          "La galerie garde une copie de secours dans sa base de données. À chaque nouvelle demande, le site tente de supprimer les copies de plus de 24 heures pour les messages envoyés et de plus de 30 jours pour les autres. Des copies peuvent subsister plus longtemps, y compris dans les courriels.",
+          "N’inscrivez pas de numéro de carte dans vos messages. Si le paiement en ligne est proposé, Stripe le traite sur sa propre page et transmet vos coordonnées et votre adresse de livraison à Barbara pour l’envoi de votre commande.",
+        ],
+      },
+      {
+        heading: "Nouvelles par courriel",
+        paragraphs: [
+          "Si vous vous inscrivez ou si Barbara vous invite, Resend vous envoie un lien de confirmation. Le site ajoute votre adresse à la liste dans Resend après confirmation. Pour ne plus recevoir de nouvelles sur les tableaux et les événements, utilisez le lien de désabonnement dans une infolettre ou choisissez « Quitter la liste » sous « Me prévenir ».",
+        ],
+      },
+      {
+        heading: "Où vont vos renseignements",
+        paragraphs: [
+          "Resend conserve les données des courriels aux États-Unis. Cloudflare et Google, qui fournit la boîte Gmail de Barbara, peuvent aussi traiter des données hors du Canada, notamment aux États-Unis.",
+          "Communiquez avec Barbara pour toute question sur la confidentialité, pour demander l’accès à vos renseignements ou leur correction, ou pour obtenir les politiques de la galerie sur les services utilisés à l’extérieur du Canada.",
+        ],
+      },
     ],
-    notTitle: "Ce qui n’est pas recueilli",
-    not: "Aucun compte, aucun traceur publicitaire, aucun suivi entre sites, aucune vente de renseignements personnels.",
-    choicesTitle: "Vos choix",
-    choices:
-      "Pour ne plus recevoir les alertes, utilisez le lien de désabonnement au bas de n’importe quel courriel, ou quittez la liste depuis la boîte d’inscription de n’importe quelle page. Pour toute question sur la confidentialité, écrivez à l’artiste : elle s’en occupera personnellement.",
+    reply:
+      "Si vous avez reçu un courriel de la galerie, vous pouvez y répondre pour joindre Barbara.",
+    contact: "Utiliser le formulaire de l’un des tableaux disponibles",
   },
   credits: {
     title: "Crédits",

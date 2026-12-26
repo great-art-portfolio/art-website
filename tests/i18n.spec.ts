@@ -61,6 +61,32 @@ test("the language menu goes to the same painting in another language", async ({
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
 });
 
+test("privacy questions open the existing inquiry form in the reader's language", async ({
+  page,
+}) => {
+  await page.goto("/fr/privacy");
+  const privacy = page.locator("main");
+  await expect(privacy.getByRole("heading", { level: 1 })).toHaveText(
+    "Confidentialité",
+  );
+  await expect(privacy).toContainText("Resend");
+  await expect(privacy).toContainText("États-Unis");
+  await expect(privacy).not.toContainText("PIPA");
+  await expect(privacy.locator('a[href^="mailto:"]')).toHaveCount(0);
+  const contact = privacy.getByRole("link");
+  await expect(contact).toHaveAttribute(
+    "href",
+    /^\/fr\/paintings\/[^/]+#inquiry-form$/,
+  );
+  await contact.click();
+  const form = page.locator("#inquiry-form");
+  await expect(form.getByRole("heading")).toHaveText("Confidentialité");
+  await expect(form.locator('input[name="name"]')).toBeInViewport();
+  await expect(form.locator(".ship-note")).toHaveCount(0);
+  await expect(form.locator("textarea")).not.toHaveAttribute("placeholder");
+  await expect(form.locator('button[type="submit"]')).toBeVisible();
+});
+
 test.describe("a Spanish-speaking browser", () => {
   test.use({ locale: "es-MX" });
 

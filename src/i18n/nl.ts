@@ -166,35 +166,41 @@ export const nl: Strings = {
     title: "Privacy",
     description: "Hoe deze galerie met uw gegevens omgaat.",
     intro:
-      "Deze galerie wordt gerund door één kunstenaar in Calgary, Alberta. Ze volgt de wet van Alberta op de bescherming van persoonsgegevens (PIPA).",
-    collectedTitle: "Wat er wordt verzameld",
-    collected: [
-      [
-        "Totaalstatistieken:",
-        "Cloudflare Web Analytics, dat geen cookies plaatst en geen individuen volgt.",
-      ],
-      [
-        "Vragen:",
-        "de naam, het e-mailadres en het bericht dat u in het formulier bij een schilderij typt — rechtstreeks naar de kunstenaar gemaild, zodat ze kan antwoorden, en kort bewaard in de database van de site als verzendback-up (na 24 uur na bezorging verwijderd, of na maximaal 30 dagen bij een verzendfout zodat geen bericht verloren gaat).",
-      ],
-      [
-        "Aankopen:",
-        "betalingen met kaart, Apple Pay en Google Pay gebeuren op de beveiligde pagina van Stripe; kaartgegevens bereiken deze site nooit. Stripe geeft uw naam, e-mailadres, telefoonnummer en verzendadres door, zodat het schilderij naar u verzonden kan worden.",
-      ],
-      [
-        "Meldingen voor kopers:",
-        "de e-maillijst staat bij onze mailverzender (Resend), niet in de database van de site — en alleen adressen die op de bevestigingsmail hebben getikt staan erop; niemand komt er ongemerkt bij. Eén e-mail per nieuw schilderij of evenement; elke e-mail bevat een afmeldlink die met één klik werkt, en het vak Houd me op de hoogte heeft een knop Afmelden.",
-      ],
-      [
-        "Spamcontrole:",
-        "het koopformulier en het e-mailformulier gebruiken Cloudflare Turnstile, dat ongemerkt nagaat of u een mens bent. Geen puzzels, geen trackingcookies.",
-      ],
+      "Barbara Straka beheert deze galerie in Calgary, Alberta. U kunt de galerie zonder account bezoeken. De galerie verkoopt geen persoonsgegevens en gebruikt geen advertentietrackers.",
+    sections: [
+      {
+        heading: "Een bezoek aan de galerie",
+        paragraphs: [
+          "Cloudflare host de website. Cloudflare Web Analytics geeft zonder cookies statistieken over paginaweergaven, verwijzende websites, landen en soorten apparaten. Voor het inloggen op het privégedeelte van het atelier wordt een cookie gebruikt.",
+          "Uw browser kan favorieten, taalkeuze, pagina’s en afbeeldingen op dit apparaat opslaan. De weergave aan de muur gebruikt met uw toestemming de camera en kan de viewer van Apple of Google openen. De galerie ontvangt geen camerabeelden.",
+          "Cloudflare Turnstile controleert uw IP-adres en browsergegevens om spam via formulieren te weren. Om problemen op te lossen kan de site de pagina, de browser, het verzoeknummer en foutdetails vastleggen. Bij periodieke opschoning worden logboekvermeldingen ouder dan 90 dagen verwijderd.",
+        ],
+      },
+      {
+        heading: "Berichten en aankopen",
+        paragraphs: [
+          "Het formulier verzamelt uw naam, e-mailadres, bericht, de titel van het schilderij en de taal van de pagina. Resend mailt uw vraag naar Barbara zodat ze u kan antwoorden. Als het verzenden mislukt, kan uw browser het bericht bewaren en het opnieuw proberen. Als u sitegegevens wist, kunnen onverzonden berichten verloren gaan.",
+          "De galerie bewaart een reservekopie in de database. Bij elke nieuwe vraag probeert de site kopieën van verzonden berichten ouder dan 24 uur en overige kopieën ouder dan 30 dagen te wissen. Kopieën kunnen langer bewaard blijven, ook in e-mail.",
+          "Zet geen betaalkaartgegevens in berichten. Als online betalen beschikbaar is, verwerkt Stripe de betaling op een eigen pagina en geeft uw contact- en verzendgegevens aan Barbara door om de bestelling af te handelen.",
+        ],
+      },
+      {
+        heading: "Nieuws per e-mail",
+        paragraphs: [
+          "Als u zich aanmeldt of Barbara u uitnodigt, stuurt Resend u een bevestigingslink. Na bevestiging voegt de site uw adres toe aan de lijst bij Resend. Wilt u geen nieuws over schilderijen en evenementen meer ontvangen? Gebruik de afmeldlink in een nieuwsbrief of kies ‘Afmelden’ onder ‘Houd me op de hoogte’.",
+        ],
+      },
+      {
+        heading: "Waar uw gegevens worden verwerkt",
+        paragraphs: [
+          "Resend slaat e-mailgegevens op in de Verenigde Staten. Ook Cloudflare en Google, de aanbieder van Barbara’s Gmail-postvak, kunnen gegevens buiten Canada verwerken, onder meer in de Verenigde Staten.",
+          "Neem contact op met Barbara als u vragen hebt over privacy, uw gegevens wilt inzien of laten corrigeren, of het beleid van de galerie voor diensten buiten Canada wilt opvragen.",
+        ],
+      },
     ],
-    notTitle: "Wat er niet wordt verzameld",
-    not: "Geen accounts, geen advertentietrackers, geen tracking over sites heen, geen verkoop van persoonsgegevens.",
-    choicesTitle: "Uw keuzes",
-    choices:
-      "Wilt u geen berichten meer? Gebruik de afmeldlink onderaan elke e-mail, of verlaat de lijst via het aanmeldvak op elke pagina. Voor vragen over privacy kunt u de kunstenaar mailen; zij handelt het persoonlijk af.",
+    reply:
+      "Hebt u een e-mail van de galerie ontvangen? U kunt Barbara bereiken door die te beantwoorden.",
+    contact: "Naar het contactformulier bij een beschikbaar schilderij",
   },
   credits: {
     title: "Credits",
