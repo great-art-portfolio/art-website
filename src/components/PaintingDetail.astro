@@ -2299,9 +2299,15 @@ const comparisons = room
   }
   /* Reserve space for the model. Leave the feedback visible during
      both the viewer download and the painting download. */
+  #ar-stage[data-state] {
+    --preview-height: 22.5rem;
+  }
+  .ar-skeleton,
+  :global(#ar-stage model-viewer) {
+    height: var(--preview-height, 20rem);
+  }
   .ar-skeleton {
     width: 100%;
-    height: 20rem;
     border-radius: 1rem;
     background: var(--card);
     border: 1px solid var(--line);

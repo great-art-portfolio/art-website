@@ -348,9 +348,9 @@ test("the wall preview follows the inquiry form and waits for a visitor on deskt
   await expect(viewer).toHaveAttribute("touch-action", "pan-y");
   await expect(viewer).toHaveAttribute("poster", /.+/);
   await page.locator("#ar-front").click();
-  await expect(viewer).toHaveJSProperty("cameraOrbit", "0deg 90deg 110%");
+  await expect(viewer).toHaveJSProperty("cameraOrbit", "0deg 90deg 100%");
   await page.locator("#ar-reset").click();
-  await expect(viewer).toHaveJSProperty("cameraOrbit", "-25deg 85deg 125%");
+  await expect(viewer).toHaveJSProperty("cameraOrbit", "-25deg 85deg 100%");
 });
 
 test("viewing one painting after another shows each painting's own 3D model", async ({

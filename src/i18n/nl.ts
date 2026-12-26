@@ -15,7 +15,7 @@ export const nl: Strings = {
     about: "Over",
     notifyMe: "Houd me op de hoogte",
     privacy: "Privacy",
-    privacyNote: "geen cookies, geen trackers",
+    privacyNote: "Geen advertentietrackers",
     install: "Installeer de galerie-app",
     credits: "Credits",
     language: "Taal",

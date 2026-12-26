@@ -2,7 +2,7 @@
 import { arModes, loadModelViewer, wireWallAr } from "./vendor-loader";
 import { reportError } from "./report";
 
-const initial = "-25deg 85deg 125%";
+const initial = "-25deg 85deg";
 // model-viewer remembers rejected downloads by URL across page transitions.
 // Give each retry a fresh key without changing the HTTP resource.
 const failures = new Map<string, number>();
@@ -72,20 +72,17 @@ export async function mountViewer(
   el.setAttribute("ar-scale", "fixed");
   el.setAttribute("ar-placement", "wall");
   el.setAttribute("camera-controls", "");
-  // A three-quarter turn shows the canvas edge, so it reads as a
-  // painting hung on the wall rather than a flat photo. The wiggle
-  // prompt is off: stills caught mid-wiggle looked skewed. 125% of
-  // the fitted distance leaves room for the button underneath.
-  el.cameraOrbit = initial;
-  // The default cap is the fitted distance, which ignored the 125%.
-  el.setAttribute("max-camera-orbit", "auto auto 125%");
+  // Show the canvas edge at the fitted distance. Leave room to zoom out.
+  let distance = "100%";
+  let target = "auto auto auto";
+  el.cameraOrbit = `${initial} ${distance}`;
+  el.setAttribute("max-camera-orbit", "auto auto 150%");
   el.setAttribute("interaction-prompt", "none");
   // Vertical swipes scroll the page, and horizontal drags rotate
   // the model. Otherwise phones capture the scroll.
   el.setAttribute("touch-action", "pan-y");
   el.setAttribute("alt", alt === "" ? title : alt);
   el.style.width = "100%";
-  el.style.height = "20rem";
   el.style.borderRadius = "1rem";
   // model-viewer shows the slotted button only where AR works.
   const arButton = document.createElement("button");
@@ -161,26 +158,36 @@ export async function mountViewer(
       delete mount.dataset.wall;
     }
   };
-  const setView = (orbit: string) => {
+  const setView = (angle: string, instant = false) => {
     // Reset zoom and pan along with the angle, even on a repeated tap.
-    el.cameraOrbit = orbit;
-    el.cameraTarget = "auto auto auto";
+    el.cameraOrbit = `${angle} ${distance}`;
+    el.cameraTarget = target;
     el.fieldOfView = "auto";
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+    if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches)
       el.jumpCameraToGoal();
   };
   const front = mount.querySelector("#ar-front");
   const reset = mount.querySelector("#ar-reset");
   if (front instanceof HTMLButtonElement)
-    front.onclick = () => setView("0deg 90deg 110%");
+    front.onclick = () => setView("0deg 90deg");
   if (reset instanceof HTMLButtonElement)
     reset.onclick = () => setView(initial);
   el.addEventListener(
     "load",
     () => {
       if (!el.isConnected) return;
-      stage.dataset.state = "ready";
       refreshWallHint();
+      if (mount.hasAttribute("data-wall")) {
+        // Aim a little below centre to leave the wall button clear. The
+        // fitted distance scales with the diagonal, so back up for tall
+        // paintings to give them the same headroom as a square canvas.
+        const { x, y } = el.getDimensions();
+        target = `auto ${-0.115 * y}m auto`;
+        if (y > x)
+          distance = `${Math.ceil((100 * Math.SQRT2 * y) / Math.hypot(x, y))}%`;
+        setView(initial, true);
+      }
+      stage.dataset.state = "ready";
     },
     { once: true },
   );

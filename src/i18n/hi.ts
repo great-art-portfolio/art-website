@@ -15,7 +15,7 @@ export const hi: Strings = {
     about: "परिचय",
     notifyMe: "मुझे सूचना दें",
     privacy: "निजता",
-    privacyNote: "कोई कुकी नहीं, कोई ट्रैकर नहीं",
+    privacyNote: "विज्ञापनों के लिए कोई ट्रैकिंग नहीं",
     install: "गैलरी ऐप इंस्टॉल करें",
     credits: "आभार",
     language: "भाषा",

@@ -15,7 +15,7 @@ export const de: Strings = {
     about: "Über",
     notifyMe: "Benachrichtigen",
     privacy: "Datenschutz",
-    privacyNote: "keine Cookies, keine Tracker",
+    privacyNote: "Kein Werbetracking",
     install: "Galerie-App installieren",
     credits: "Credits",
     language: "Sprache",

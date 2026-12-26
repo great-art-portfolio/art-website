@@ -15,7 +15,7 @@ export const es: Strings = {
     about: "Acerca de",
     notifyMe: "Avisarme",
     privacy: "Privacidad",
-    privacyNote: "sin cookies ni rastreadores",
+    privacyNote: "Sin rastreadores publicitarios",
     install: "Instalar la app de la galería",
     credits: "Créditos",
     language: "Idioma",

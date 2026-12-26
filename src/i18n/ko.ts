@@ -14,7 +14,7 @@ export const ko: Strings = {
     about: "소개",
     notifyMe: "알림 받기",
     privacy: "개인정보",
-    privacyNote: "쿠키 없음, 추적 없음",
+    privacyNote: "광고 추적 없음",
     install: "갤러리 앱 설치",
     credits: "크레딧",
     language: "언어",

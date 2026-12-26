@@ -15,7 +15,7 @@ export const ja: Strings = {
     about: "画家について",
     notifyMe: "新作のお知らせ",
     privacy: "プライバシー",
-    privacyNote: "Cookie・トラッカーは使いません",
+    privacyNote: "広告目的の追跡なし",
     install: "ギャラリーアプリをインストール",
     credits: "クレジット",
     language: "言語",

@@ -14,7 +14,7 @@ export const zh: Strings = {
     about: "关于",
     notifyMe: "新作通知",
     privacy: "隐私",
-    privacyNote: "无 Cookie，无跟踪",
+    privacyNote: "无广告追踪",
     install: "安装画廊应用",
     credits: "致谢",
     language: "语言",

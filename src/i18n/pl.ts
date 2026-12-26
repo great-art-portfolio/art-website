@@ -23,7 +23,7 @@ export const pl: Strings = {
     about: "O artystce",
     notifyMe: "Powiadamiaj mnie",
     privacy: "Prywatność",
-    privacyNote: "bez ciasteczek, bez śledzenia",
+    privacyNote: "Bez śledzenia w celach reklamowych",
     install: "Zainstaluj aplikację galerii",
     credits: "Podziękowania",
     language: "Język",

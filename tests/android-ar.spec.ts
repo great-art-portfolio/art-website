@@ -31,6 +31,17 @@ test("Android buyer gets Google's viewer first, WebXR behind it", async ({
     "scene-viewer webxr quick-look",
   );
   await expect(viewer).toHaveAttribute("ar-placement", "wall");
+  await expect(viewer).toHaveCSS("height", "360px");
+  await expect(viewer).toHaveJSProperty("cameraOrbit", "-25deg 85deg 100%");
+  const target = await page.evaluate(
+    () => document.querySelector("model-viewer")?.cameraTarget,
+  );
+  expect(target).toMatch(/^auto -[\d.]+m auto$/);
+  await page.locator("#ar-front").click();
+  await expect(viewer).toHaveJSProperty("cameraOrbit", "0deg 90deg 100%");
+  await page.locator("#ar-reset").click();
+  await expect(viewer).toHaveJSProperty("cameraOrbit", "-25deg 85deg 100%");
+  await expect(viewer).toHaveJSProperty("cameraTarget", target);
   await expect(
     page.getByRole("button", { name: "View on your wall" }),
   ).toBeInViewport();

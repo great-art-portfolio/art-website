@@ -17,7 +17,7 @@ export const fr: Strings = {
     about: "À propos",
     notifyMe: "Me prévenir",
     privacy: "Confidentialité",
-    privacyNote: "aucun cookie, aucun traceur",
+    privacyNote: "Aucun traceur publicitaire",
     install: "Installer l’application de la galerie",
     credits: "Crédits",
     language: "Langue",

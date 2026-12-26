@@ -20,7 +20,7 @@ export const en = {
     about: "About",
     notifyMe: "Notify me",
     privacy: "Privacy",
-    privacyNote: "no cookies, no trackers",
+    privacyNote: "No advertising trackers",
     install: "Install the gallery app",
     credits: "Credits",
     language: "Language",

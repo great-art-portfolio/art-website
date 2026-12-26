@@ -15,7 +15,7 @@ export const pa: Strings = {
     about: "ਜਾਣ-ਪਛਾਣ",
     notifyMe: "ਮੈਨੂੰ ਸੂਚਿਤ ਕਰੋ",
     privacy: "ਨਿੱਜਤਾ",
-    privacyNote: "ਕੋਈ ਕੂਕੀ ਨਹੀਂ, ਕੋਈ ਟਰੈਕਰ ਨਹੀਂ",
+    privacyNote: "ਇਸ਼ਤਿਹਾਰਾਂ ਲਈ ਕੋਈ ਟਰੈਕਿੰਗ ਨਹੀਂ",
     install: "ਗੈਲਰੀ ਐਪ ਇੰਸਟਾਲ ਕਰੋ",
     credits: "ਕ੍ਰੈਡਿਟ",
     language: "ਭਾਸ਼ਾ",

@@ -8,6 +8,7 @@ interface ModelViewerElement extends HTMLElement {
   cameraOrbit: string;
   cameraTarget: string;
   fieldOfView: string;
+  getDimensions(): { x: number; y: number; z: number };
   jumpCameraToGoal(): void;
 }
 

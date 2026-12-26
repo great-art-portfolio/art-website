@@ -15,7 +15,7 @@ export const it: Strings = {
     about: "L’artista",
     notifyMe: "Avvisami",
     privacy: "Privacy",
-    privacyNote: "niente cookie, niente tracciamento",
+    privacyNote: "Nessun tracciamento pubblicitario",
     install: "Installa l’app della galleria",
     credits: "Crediti",
     language: "Lingua",
