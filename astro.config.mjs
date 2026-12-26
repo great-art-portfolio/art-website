@@ -1,10 +1,35 @@
 // @ts-check
 import { defineConfig } from "astro/config";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { URL } from "node:url";
 
 // https://astro.build/config
 export default defineConfig({
   // Production origin, used for absolute share and sitemap URLs.
   site: "https://barbart.ca",
+  integrations: [
+    {
+      name: "gallery-legacy-links",
+      hooks: {
+        "astro:build:done": ({ dir }) => {
+          // Bookmarks and printed QR codes outlive some paintings. Keep the
+          // existing redirects, but send a retired destination back to the
+          // gallery until the painting is restored.
+          const file = new URL("_redirects", dir);
+          const rules = readFileSync(file, "utf8");
+          const fallback = new Set();
+          for (const [, path] of rules.matchAll(
+            /^\/paintings\/\S+ (\/paintings\/\S+) 301$/gm,
+          )) {
+            if (path && !existsSync(new URL(path.slice(1) + ".html", dir)))
+              fallback.add(path + " /#collection 302");
+          }
+          if (fallback.size)
+            writeFileSync(file, rules + "\n" + [...fallback].join("\n") + "\n");
+        },
+      },
+    },
+  ],
   // Pages are built as name.html, so Cloudflare serves /paintings/x
   // directly. As folders it answered every link, QR code, and share with
   // a redirect to /paintings/x/, and the canonical pointed at the redirect.

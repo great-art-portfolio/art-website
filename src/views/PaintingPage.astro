@@ -59,6 +59,7 @@ const meta = [
   .join(" · ");
 const data: PaintingDetailData = {
   title: words.title,
+  print: painting.data.print === true,
   price: painting.data.price,
   sold: painting.data.sold,
   publishOn: "",
@@ -103,7 +104,7 @@ const paintingJsonLd = {
   inLanguage: localeInfo(locale).lang,
   image: new URL(share.src, SITE_URL).href,
   description,
-  artform: "Painting",
+  artform: painting.data.print ? "Print" : "Painting",
   ...(words.medium === "" ? {} : { artMedium: words.medium }),
   ...(painting.data.widthIn === undefined
     ? {}

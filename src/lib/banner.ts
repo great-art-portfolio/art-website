@@ -1,68 +1,79 @@
-/** Homepage banner from src/content/announcement.txt. The first line may be
- * `expires: YYYY-MM-DD`, and the rest is the text. An empty file hides it.
- * The banner shows through the expiry date in local time, checked both at
- * build time and in the browser. */
+import { normalizePublishOn, todayKey } from "./painting-edit";
 
+/** A single homepage note. Its optional dates are inclusive in Calgary.
+ * Older notes have only the expires line, or just the announcement. */
 export interface Banner {
   text: string;
-  /** Last local date the banner shows (YYYY-MM-DD), or null for no end. */
+  starts?: string;
   expires: string | null;
 }
 
 export function parseAnnouncement(raw: string): Banner {
   const lines = raw.replace(/\r\n/g, "\n").split("\n");
-  let expires: string | null = null;
-  let start = 0;
-  const m = lines[0]?.match(/^\s*expires\s*:\s*(\d{4}-\d{2}-\d{2})\s*$/i);
-  if (m !== undefined && m !== null) {
-    expires = m[1] ?? null;
-    start = 1;
-  }
-  return { text: lines.slice(start).join("\n").trim(), expires };
+  const readDate = (key: string) => {
+    const line = lines[0]?.trim();
+    if (!line?.startsWith(key + ":")) return null;
+    const date = line.slice(key.length + 1).trim();
+    if (!date || normalizePublishOn(date) !== date) return null;
+    lines.shift();
+    return date;
+  };
+  const starts = readDate("starts");
+  const expires = readDate("expires");
+  return {
+    text: lines.join("\n").trim(),
+    ...(starts ? { starts } : {}),
+    expires,
+  };
 }
 
 export function formatAnnouncement(
   text: string,
   expires: string | null,
+  starts = "",
 ): string {
   const body = text.trim().slice(0, 280);
   if (body === "") return "";
-  return expires === null ? body : `expires: ${expires}\n${body}`;
+  return [starts && `starts: ${starts}`, expires && `expires: ${expires}`, body]
+    .filter(Boolean)
+    .join("\n");
 }
 
-/** Today's local date as YYYY-MM-DD, not UTC. */
-export function localToday(date: Date = new Date()): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, "0");
-  const d = `${date.getDate()}`.padStart(2, "0");
-  return `${y}-${m}-${d}`;
+/** Count calendar days including the first day. UTC arithmetic keeps a
+ * daylight saving transition from changing which date we get. */
+export function expiryForDuration(days: number, first = todayKey()): string {
+  const end = new Date(first + "T00:00:00Z");
+  end.setUTCDate(end.getUTCDate() + days - 1);
+  return end.toISOString().slice(0, 10);
 }
 
-/** Expiry date for a banner saved today with the given duration. */
-export function expiryForDuration(
-  days: number | null,
-  now: Date = new Date(),
-): string | null {
-  if (days === null) return null;
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-  return localToday(end);
-}
-
-/** True once the expiry date has passed. The banner still shows on that
- * date. */
 export function isExpired(
   expires: string | null,
-  today: string = localToday(),
+  today: string = todayKey(),
 ): boolean {
   return expires !== null && today > expires;
 }
 
-/** Whole days from today until expiry (negative when past). */
-export function daysLeft(
-  expires: string,
-  today: string = localToday(),
-): number {
-  const ms =
-    Date.parse(`${expires}T00:00:00`) - Date.parse(`${today}T00:00:00`);
-  return Math.round(ms / (24 * 60 * 60 * 1000));
+export function bannerStatus(
+  { text, starts, expires }: Banner,
+  today = todayKey(),
+): string {
+  if (!text) return "No banner showing right now.";
+  const display = (day: string) =>
+    new Date(day + "T00:00:00Z").toLocaleDateString("en-CA", {
+      timeZone: "UTC",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+  if (expires && expires < today)
+    return `Ended ${display(expires)}. Hidden on the site.`;
+  if (starts && starts > today) {
+    if (starts === expires) return `Scheduled for ${display(starts)} only.`;
+    return `Scheduled from ${display(starts)}${expires ? " through " + display(expires) : " with no end date"}.`;
+  }
+  if (expires === today) return "Showing now. Today is the last day.";
+  return expires
+    ? `Showing now through ${display(expires)}.`
+    : "Showing now, with no end date.";
 }

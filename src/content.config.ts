@@ -52,6 +52,7 @@ const paintings = defineCollection({
       trash: z.boolean().optional(),
       trashedAt: z.string().optional(),
       medium: z.string().optional(),
+      print: z.boolean().optional(),
       // "View on your wall" AR models, built in /admin and committed to
       // public/models. Without them the page has no AR section.
       modelGlb: z.string().optional(),

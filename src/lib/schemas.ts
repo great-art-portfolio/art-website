@@ -117,6 +117,7 @@ export function parsePracticeOverlay(raw: unknown): PracticeOverlay | null {
 /** Dev banner preview kept in this browser. */
 const bannerPreviewSchema = z.object({
   text: z.string().min(1).max(280),
+  starts: z.string().optional(),
   expires: z.string().nullable().optional(),
 });
 
@@ -128,6 +129,7 @@ export function parseBannerPreview(raw: unknown): BannerPreview | null {
   if (!result.success) return null;
   return {
     text: result.data.text,
+    ...(result.data.starts ? { starts: result.data.starts } : {}),
     expires: result.data.expires ?? null,
   };
 }

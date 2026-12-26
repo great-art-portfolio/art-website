@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { todayKey } from "../src/lib/painting-edit";
 
 /**
  * Banner lifecycle e2e. The commit POST is intercepted and its payload
@@ -13,11 +14,10 @@ const flags = {
   push: false,
 };
 
-/** Local YYYY-MM-DD, matching the site's clock. */
-function localToday(offsetDays = 0): string {
-  const d = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
-  const pad = (n: number): string => (n < 10 ? "0" : "") + n;
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function studioDate(offsetDays: number): string {
+  const d = new Date(todayKey() + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
 }
 
 test("studio banner form offers lifetimes and saves with an expiry", async ({
@@ -53,7 +53,7 @@ test("studio banner form offers lifetimes and saves with an expiry", async ({
   const values = await page
     .locator("#f-duration option")
     .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
-  expect(values).toEqual(["", "1", "3", "7", "14"]);
+  expect(values).toEqual(["", "1", "3", "7", "14", "custom"]);
   await expect(page.locator("#f-duration")).toHaveValue("7");
   // The select is a choice, so it shows a pointer cursor.
   await expect(page.locator("#f-duration")).toHaveCSS("cursor", "pointer");
@@ -83,7 +83,7 @@ test("studio banner form offers lifetimes and saves with an expiry", async ({
     sent()?.files[0]?.contentBase64 ?? "",
     "base64",
   ).toString("utf8");
-  expect(body).toBe(`expires: ${localToday(3)}\nLilac Festival this Sunday!`);
+  expect(body).toBe(`expires: ${studioDate(2)}\nLilac Festival this Sunday!`);
 });
 
 test("empty update is refused, Remove clears the file", async ({ page }) => {
@@ -98,7 +98,7 @@ test("empty update is refused, Remove clears the file", async ({ page }) => {
       await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
     } else {
       await route.fulfill({
-        json: { announcement: `expires: ${localToday(7)}\nOld news` },
+        json: { announcement: `expires: ${studioDate(7)}\nOld news` },
       });
     }
   });
@@ -157,7 +157,7 @@ test("active banner shows above the collection", async ({ page }) => {
     const res = await route.fetch();
     const html = (await res.text()).replace(
       '<section class="collection" id="collection"',
-      `<p class="announce" data-e2e="banner" data-expires="${localToday(7)}">${text}</p>` +
+      `<p class="announce" data-e2e="banner" data-expires="${studioDate(7)}">${text}</p>` +
         '<section class="collection" id="collection"',
     );
     await route.fulfill({ response: res, body: html });
@@ -215,7 +215,7 @@ test("forgotten banner hides itself past its end date", async ({ page }) => {
     const res = await route.fetch();
     const html = (await res.text()).replace(
       '<section class="collection" id="collection"',
-      `<p class="announce" data-e2e="banner" data-expires="${localToday(-2)}">Old news</p>` +
+      `<p class="announce" data-e2e="banner" data-expires="${studioDate(-2)}">Old news</p>` +
         '<section class="collection" id="collection"',
     );
     await route.fulfill({ response: res, body: html });
@@ -224,4 +224,97 @@ test("forgotten banner hides itself past its end date", async ({ page }) => {
   await expect(page.locator('.announce[data-e2e="banner"]')).toHaveCount(0);
   // The gallery still shows the full collection.
   await expect(page.locator("#gallery-static .card").first()).toBeVisible();
+});
+
+test("editing the wording preserves both dates and a preset counts from the chosen first day", async ({
+  page,
+}) => {
+  const bodies: string[] = [];
+  await page.route("**/api/status", (route) => route.fulfill({ json: flags }));
+  await page.route("**/api/commit*", async (route) => {
+    if (route.request().method() === "POST") {
+      const { files } = route.request().postDataJSON() as {
+        files: { contentBase64: string }[];
+      };
+      bodies.push(
+        Buffer.from(files[0]?.contentBase64 ?? "", "base64").toString("utf8"),
+      );
+      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
+    } else {
+      await route.fulfill({
+        json: {
+          announcement: "starts: 2099-02-01\nexpires: 2099-03-11\nOld title",
+        },
+      });
+    }
+  });
+  await page.goto("/admin/banner");
+  const first = page.locator("#f-start");
+  const last = page.locator("#f-end");
+  const duration = page.locator("#f-duration");
+  const save = page.locator("#announce-save");
+  await expect(first).toHaveValue("2099-02-01");
+  await expect(last).toHaveValue("2099-03-11");
+  await expect(duration).toHaveValue("custom");
+  await page.locator("#f-announce").fill("Winter show");
+  await save.click();
+  await expect(page.locator("#admin-status")).toContainText("Banner scheduled");
+  expect(bodies).toEqual([
+    "starts: 2099-02-01\nexpires: 2099-03-11\nWinter show",
+  ]);
+  await duration.selectOption("7");
+  await expect(last).toHaveValue("2099-02-07");
+  await first.fill("2099-02-10");
+  await expect(last).toHaveValue("2099-02-16");
+  await last.fill("2099-02-09");
+  await expect(duration).toHaveValue("custom");
+  await save.click();
+  await expect(page.locator("#admin-status")).toContainText(
+    "before the first day",
+  );
+  expect(bodies).toHaveLength(1);
+  await last.fill("2099-02-10");
+  await save.click();
+  await expect(page.locator("#announce-meta")).toContainText("only");
+  expect(bodies[1]).toBe(
+    "starts: 2099-02-10\nexpires: 2099-02-10\nWinter show",
+  );
+  await duration.selectOption("");
+  await expect(last).toHaveValue("");
+  await save.click();
+  await expect(page.locator("#announce-meta")).toContainText("no end date");
+  expect(bodies[2]).toBe("starts: 2099-02-10\nWinter show");
+});
+
+test("a tab left open shows the whole scheduled range by Calgary time", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2027-02-01T05:59:59Z"));
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "studio-banner-preview-v1",
+      JSON.stringify({
+        text: "Winter show",
+        starts: "2027-02-01",
+        expires: "2027-02-07",
+      }),
+    ),
+  );
+  await page.goto("/");
+  const note = page.locator(".announce");
+  await expect(note).toHaveText("Winter show");
+  await expect(note).toBeHidden();
+  for (const time of [
+    "2027-02-01T06:00:00Z",
+    "2027-02-08T05:59:59Z",
+    "2027-02-08T06:00:00Z",
+  ]) {
+    await page.clock.setFixedTime(new Date(time));
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect(note).toBeVisible({
+      visible: time !== "2027-02-08T06:00:00Z",
+    });
+  }
 });

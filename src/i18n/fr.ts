@@ -82,8 +82,7 @@ export const fr: Strings = {
     availableLabel: "Tableaux disponibles",
     eyebrow: "La collection",
     title: "Œuvres disponibles",
-    count: (n: number) =>
-      n <= 1 ? `${n} œuvre · pièce unique` : `${n} œuvres · chacune est unique`,
+    count: (n: number) => (n <= 1 ? `${n} œuvre` : `${n} œuvres`),
     soldLabel: "Tableaux vendus",
     soldEyebrow: "Déjà acquises",
     soldTitle: "Ils ont trouvé preneur",
@@ -99,6 +98,7 @@ export const fr: Strings = {
     lightbox: "Tableau en plein écran",
     closeFullscreen: "Quitter le plein écran",
     eyebrow: "Tableau original · pièce unique",
+    print: "Tirage",
     soldNote: "Cette œuvre a trouvé preneur.",
     priceOnRequest: "Prix sur demande — écrivez ci-dessous pour le connaître.",
     buyNow: (price: string) => `Acheter · ${price}`,

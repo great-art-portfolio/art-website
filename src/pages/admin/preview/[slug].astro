@@ -40,6 +40,7 @@ const slug = slugifyTitle(painting.data.title);
 const isDraft = painting.data.draft === true;
 const data: PaintingDetailData = {
   title: painting.data.title,
+  print: painting.data.print === true,
   price: painting.data.price,
   sold: painting.data.sold,
   publishOn: painting.data.publishOn ?? "",

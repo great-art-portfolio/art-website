@@ -3,7 +3,8 @@ import { getImage } from "astro:assets";
 import Layout from "../layouts/Layout.astro";
 import Gallery from "../components/Gallery.astro";
 import { ARTIST_LOCATION, ARTIST_NAME, TAGLINE } from "../lib/site";
-import { isExpired, localToday, parseAnnouncement } from "../lib/banner";
+import { isExpired, parseAnnouncement } from "../lib/banner";
+import { todayKey } from "../lib/painting-edit";
 import { publicPaintings } from "../lib/collection";
 import bannerRaw from "../content/announcement.txt?raw";
 import { t } from "../i18n";
@@ -26,7 +27,11 @@ const headlineHtml = s.home.headline;
 // between deploys.
 const banner = parseAnnouncement(bannerRaw);
 // In other languages, the studio's translation once it has one.
-const announcement = isExpired(banner.expires, localToday())
+// Keep a future note in the static page so the browser can reveal it on
+// the first day without waiting for another studio save or site build.
+const today = todayKey();
+const scheduled = !!banner.starts && banner.starts > today;
+const announcement = isExpired(banner.expires, today)
   ? ""
   : bannerIn(locale, banner.text);
 // The note is signed with her first name.
@@ -70,6 +75,8 @@ const share =
           {announcement !== "" && (
             <aside
               class="announce"
+              hidden={scheduled}
+              data-starts={banner.starts}
               data-expires={banner.expires ?? ""}
               data-sign={sign}
             >
@@ -81,6 +88,8 @@ const share =
         announcement !== "" && (
           <aside
             class="announce"
+            hidden={scheduled}
+            data-starts={banner.starts}
             data-expires={banner.expires ?? ""}
             data-sign={sign}
           >
@@ -119,20 +128,28 @@ const share =
 </Layout>
 
 <script>
-  function syncAnnouncement() {
-    // Hide studio notes past their end date so they don't linger until the
-    // next deploy. In dev the baked note and the preview can both be present.
-    const now = new Date();
-    const today =
-      now.getFullYear() +
-      "-" +
-      String(now.getMonth() + 1).padStart(2, "0") +
-      "-" +
-      String(now.getDate()).padStart(2, "0");
+  import { todayKey } from "../lib/painting-edit";
+  let dayCheck = 0;
+  function checkDates() {
+    window.clearTimeout(dayCheck);
+    const today = todayKey();
+    let pending = false;
     for (const note of document.querySelectorAll(".announce[data-expires]")) {
-      const end = note.getAttribute("data-expires");
-      if (end !== null && end !== "" && today > end) note.remove();
+      if (!(note instanceof HTMLElement)) continue;
+      const { starts, expires } = note.dataset;
+      if (expires && today > expires) {
+        note.remove();
+        continue;
+      }
+      note.hidden = !!starts && today < starts;
+      if (note.hidden || expires) pending = true;
     }
+    // A tab left open overnight should change with the studio calendar.
+    if (pending) dayCheck = window.setTimeout(checkDates, 60000);
+  }
+  function previewAnnouncement() {
+    if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1")
+      return;
     // Dev-only banner preview. Without a publishing backend the studio
     // stores the banner in this browser, and it renders here in the same
     // card as the real note.
@@ -148,7 +165,7 @@ const share =
         preview !== null && typeof preview === "object"
           ? String(preview.expires ?? "")
           : "";
-      if (text.trim() !== "" && (expires === "" || today <= expires)) {
+      if (text.trim() !== "" && (!expires || todayKey() <= expires)) {
         let el = document.querySelector(".announce");
         if (el === null) {
           // Same spot as the real note: on the newest painting's corner,
@@ -167,15 +184,21 @@ const share =
         }
         if (el !== null) {
           el.textContent = text.trim().slice(0, 280);
-          if (expires !== "") el.setAttribute("data-expires", expires);
-          else el.removeAttribute("data-expires");
+          el.setAttribute("data-starts", String(preview.starts ?? ""));
+          el.setAttribute("data-expires", expires);
         }
       }
     } catch {
       // No stored preview, so the baked note stays.
     }
   }
+  function syncAnnouncement() {
+    previewAnnouncement();
+    checkDates();
+  }
   syncAnnouncement();
+  window.addEventListener("pageshow", checkDates);
+  document.addEventListener("visibilitychange", checkDates);
   document.addEventListener("astro:page-load", syncAnnouncement);
 </script>
 
@@ -207,7 +230,11 @@ const share =
      tilt, and her first name at the bottom. It stays cream in every color
      scheme. :global so the script-built preview matches. Keep in sync with
      the studio preview (admin/banner.astro). */
+  :global(.announce[hidden]) {
+    display: none;
+  }
   :global(.announce) {
+    overflow-wrap: anywhere;
     position: relative;
     margin: 0;
     max-width: 19rem;

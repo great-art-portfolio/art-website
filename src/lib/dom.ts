@@ -24,6 +24,8 @@ export interface ElementMap {
   "stats-note": HTMLElement;
   "stats-total": HTMLElement;
   "f-announce": HTMLInputElement;
+  "f-start": HTMLInputElement;
+  "f-end": HTMLInputElement;
   "f-duration": HTMLSelectElement;
   "announce-save": HTMLButtonElement;
   "announce-clear": HTMLButtonElement;

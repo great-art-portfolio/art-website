@@ -79,8 +79,7 @@ export const hi: Strings = {
     availableLabel: "उपलब्ध पेंटिंग्स",
     eyebrow: "संग्रह",
     title: "उपलब्ध कृतियाँ",
-    count: (n: number) =>
-      `${n} ${n === 1 ? "कृति" : "कृतियाँ"} · हर एक अपनी तरह की इकलौती`,
+    count: (n: number) => `${n} ${n === 1 ? "कृति" : "कृतियाँ"}`,
     soldLabel: "बिकी हुई पेंटिंग्स",
     soldEyebrow: "कलेक्टरों के पास",
     soldTitle: "इन्हें नया घर मिल गया",
@@ -96,6 +95,7 @@ export const hi: Strings = {
     lightbox: "पेंटिंग पूरी स्क्रीन पर",
     closeFullscreen: "पूरी स्क्रीन बंद करें",
     eyebrow: "मूल पेंटिंग · अपनी तरह की इकलौती",
+    print: "प्रिंट",
     soldNote: "इस कृति को नया घर मिल गया है।",
     priceOnRequest: "क़ीमत पूछने पर — नीचे संदेश भेजकर पूछें।",
     buyNow: (price: string) => `अभी ख़रीदें · ${price}`,

@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isExpired, localToday, parseAnnouncement } from "../src/lib/banner";
+import { todayKey } from "../src/lib/painting-edit";
+import { isExpired, parseAnnouncement } from "../src/lib/banner";
 
 /**
  * Smoke tests for past regressions and API validation that needs no secrets.
@@ -76,11 +77,14 @@ test("homepage keeps signup in a modal and shows the baked banner as-is", async 
     "utf8",
   );
   const parsed = parseAnnouncement(raw);
-  const expected = isExpired(parsed.expires, localToday()) ? "" : parsed.text;
+  const expected = isExpired(parsed.expires) ? "" : parsed.text;
   if (expected === "") {
     await expect(page.locator(".announce")).toHaveCount(0);
   } else {
     await expect(page.locator(".announce")).toHaveText(expected);
+    await expect(page.locator(".announce")).toBeVisible({
+      visible: !parsed.starts || parsed.starts <= todayKey(),
+    });
   }
 });
 

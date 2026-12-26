@@ -1,11 +1,11 @@
+import { todayKey } from "../../src/lib/painting-edit.ts";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  daysLeft,
+  bannerStatus,
   expiryForDuration,
   formatAnnouncement,
   isExpired,
-  localToday,
   parseAnnouncement,
 } from "../../src/lib/banner.ts";
 
@@ -68,27 +68,42 @@ describe("expiry", () => {
     assert.equal(isExpired(null, "2030-01-01"), false);
   });
 
-  it("durations land on the right calendar date across DST", () => {
-    const now = new Date(2026, 8, 5, 12, 0, 0); // Sep 5, local noon
-    assert.equal(expiryForDuration(1, now), "2026-09-06");
-    assert.equal(expiryForDuration(7, now), "2026-09-12");
-    assert.equal(expiryForDuration(14, now), "2026-09-19");
-    assert.equal(expiryForDuration(null, now), null);
-    const dstStart = new Date(2026, 2, 8, 0, 30, 0); // 2026-03-08 00:30 local
-    assert.equal(expiryForDuration(1, dstStart), "2026-03-09");
+  it("counts both endpoints across months, leap days and DST", () => {
+    assert.equal(expiryForDuration(1, "2027-02-01"), "2027-02-01");
+    assert.equal(expiryForDuration(7, "2027-02-01"), "2027-02-07");
+    assert.equal(expiryForDuration(3, "2028-02-28"), "2028-03-01");
+    assert.equal(expiryForDuration(14, "2026-03-08"), "2026-03-21");
   });
 
-  it("daysLeft counts whole days, negative when past", () => {
-    assert.equal(daysLeft("2026-09-12", "2026-09-05"), 7);
-    assert.equal(daysLeft("2026-09-05", "2026-09-05"), 0);
-    assert.equal(daysLeft("2026-09-03", "2026-09-05"), -2);
+  it("rolls over at Calgary midnight in winter and summer", () => {
+    assert.equal(todayKey(new Date("2027-02-08T05:59:59Z")), "2027-02-07");
+    assert.equal(todayKey(new Date("2027-02-08T06:00:00Z")), "2027-02-08");
+    assert.equal(todayKey(new Date("2027-07-08T05:59:59Z")), "2027-07-07");
+    assert.equal(todayKey(new Date("2027-07-08T06:00:00Z")), "2027-07-08");
   });
 
-  it("localToday is a local (not UTC) date", () => {
-    assert.match(
-      localToday(new Date(2026, 0, 2, 3, 4, 5)),
-      /^\d{4}-\d{2}-\d{2}$/,
-    );
-    assert.equal(localToday(new Date(2026, 0, 2, 3, 4, 5)), "2026-01-02");
+  it("preserves a scheduled start with or without an end date", () => {
+    const starts = "2027-02-01";
+    for (const expires of ["2027-02-07", null]) {
+      const raw = formatAnnouncement("Winter show", expires, starts);
+      assert.deepEqual(parseAnnouncement(raw), {
+        text: "Winter show",
+        starts,
+        expires,
+      });
+    }
+    assert.equal(formatAnnouncement("", "2027-02-07", starts), "");
+  });
+
+  it("distinguishes scheduled, active and past notes in the studio", () => {
+    const note = {
+      text: "Winter show",
+      starts: "2027-02-01",
+      expires: "2027-02-07",
+    };
+    assert.match(bannerStatus(note, "2027-01-31"), /^Scheduled from/);
+    assert.match(bannerStatus(note, note.starts), /^Showing now through/);
+    assert.match(bannerStatus(note, note.expires), /Today is the last day/);
+    assert.match(bannerStatus(note, "2027-02-08"), /^Ended/);
   });
 });

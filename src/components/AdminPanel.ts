@@ -1,4 +1,11 @@
 import {
+  bannerStatus,
+  expiryForDuration,
+  formatAnnouncement,
+  parseAnnouncement,
+  type Banner,
+} from "../lib/banner";
+import {
   api,
   ApiError,
   getApiToken,
@@ -1511,7 +1518,6 @@ async function catchUpTranslations(rows: LocalPainting[]): Promise<void> {
         failed = true;
         return "";
       });
-      const { parseAnnouncement } = await import("../lib/banner");
       const text = parseAnnouncement(raw).text;
       const file =
         failed || text === ""
@@ -1658,7 +1664,7 @@ async function refreshFlags(): Promise<void> {
  * baked one. */
 const BANNER_PREVIEW_KEY = "studio-banner-preview-v1";
 
-function loadBannerPreview(): { text: string; expires: string | null } | null {
+function loadBannerPreview(): Banner | null {
   try {
     const raw = window.localStorage.getItem(BANNER_PREVIEW_KEY);
     if (raw === null) return null;
@@ -1667,6 +1673,7 @@ function loadBannerPreview(): { text: string; expires: string | null } | null {
     const expires = preview.expires ?? null;
     return {
       text: preview.text.slice(0, 280),
+      ...(preview.starts ? { starts: preview.starts } : {}),
       expires: expires === "" ? null : expires,
     };
   } catch {
@@ -1674,12 +1681,9 @@ function loadBannerPreview(): { text: string; expires: string | null } | null {
   }
 }
 
-function storeBannerPreview(text: string, expires: string | null): void {
+function storeBannerPreview(banner: Banner): void {
   try {
-    window.localStorage.setItem(
-      BANNER_PREVIEW_KEY,
-      JSON.stringify({ text, expires }),
-    );
+    window.localStorage.setItem(BANNER_PREVIEW_KEY, JSON.stringify(banner));
   } catch {
     // Storage is unavailable in private mode, so the preview lasts for this
     // page only.
@@ -2170,30 +2174,31 @@ function init(): void {
   // Banner page. Saving and removing commit the announcement file, or
   // update the dev preview locally.
   if (onBanner) {
-    const secBanner = document.getElementById("sec-banner");
-    const saveBtnEl = document.getElementById("announce-save");
-    const saveBtn = saveBtnEl instanceof HTMLButtonElement ? saveBtnEl : null;
-    const clearBtnEl = document.getElementById("announce-clear");
-    const clearBtn =
-      clearBtnEl instanceof HTMLButtonElement ? clearBtnEl : null;
+    const field = $("f-announce");
+    const first = $("f-start");
+    const last = $("f-end");
+    const duration = $("f-duration");
+    const save = $("announce-save");
+    const clear = $("announce-clear");
+    const meta = $("announce-meta");
     let bannerDirty = false;
     let bannerSaving = false;
     const setBannerBusy = (busy: boolean): void => {
-      if (saveBtn !== null) saveBtn.disabled = busy;
-      if (clearBtn !== null) clearBtn.disabled = busy;
+      bannerSaving = busy;
+      for (const control of [field, first, last, duration, save, clear])
+        control.disabled = busy;
     };
-    const metaTextFor = (
-      text: string,
-      expires: string | null,
-      bannerMod: typeof import("../lib/banner"),
-    ): string => {
-      if (text === "") return "No banner showing right now.";
-      if (expires === null) return "Showing now, with no end date.";
-      const left = bannerMod.daysLeft(expires);
-      return left < 0
-        ? `Ended ${expires} — hidden on the site.`
-        : `Showing now, ends ${expires} (${left === 0 ? "last day" : `${left} days left`}).`;
+    const applyDuration = () => {
+      if (duration.value === "custom" || !first.validity.valid) return;
+      last.value =
+        duration.value === ""
+          ? ""
+          : expiryForDuration(
+              Number(duration.value),
+              first.value || todayKey(),
+            );
     };
+    applyDuration();
     // The preview updates as she types. It fades with opacity only, so
     // reduced motion keeps it.
     let previewGen = 0;
@@ -2237,212 +2242,147 @@ function init(): void {
         });
       }
     };
-    $("f-announce").addEventListener("input", () => {
+    // An existing note always keeps its exact dates, even after a text edit.
+    function displayBanner(banner: Banner, preview = false) {
+      field.value = banner.text;
+      first.value = banner.starts ?? "";
+      duration.value = !banner.text ? "7" : banner.expires ? "custom" : "";
+      last.value = banner.expires ?? "";
+      applyDuration();
+      syncBannerPreview();
+      setBannerRemovable(!!banner.text);
+      meta.textContent =
+        (preview ? "Preview kept in this browser. " : "") +
+        bannerStatus(banner);
+      fadeIn(meta);
+    }
+    function editSchedule() {
+      bannerDirty = true;
+      meta.textContent =
+        first.value && first.value > todayKey()
+          ? "Saving replaces the current note. The new one will appear on the first day you chose."
+          : "";
+    }
+    field.addEventListener("input", () => {
       bannerDirty = true;
       syncBannerPreview();
     });
-    $("f-duration").addEventListener("change", () => {
-      bannerDirty = true;
+    first.addEventListener("input", () => {
+      editSchedule();
+      applyDuration();
+    });
+    last.addEventListener("input", () => {
+      editSchedule();
+      duration.value = last.value ? "custom" : "";
+    });
+    duration.addEventListener("change", () => {
+      editSchedule();
+      applyDuration();
+      if (duration.value === "custom") last.focus();
     });
     api
       .getBanner()
-      .then((raw) =>
-        import("../lib/banner").then((bannerMod) => {
-          if ((secBanner !== null && !secBanner.isConnected) || bannerDirty) {
-            return;
-          }
-          const banner = bannerMod.parseAnnouncement(raw);
-          if (banner.text === "") {
-            // No published banner, so load this browser's dev preview.
-            const preview =
-              isLocalPreview() && getApiToken() === ""
-                ? loadBannerPreview()
-                : null;
-            if (
-              preview !== null &&
-              !bannerMod.isExpired(preview.expires, bannerMod.localToday())
-            ) {
-              $("f-announce").value = preview.text;
-              syncBannerPreview();
-              $("f-duration").value = "";
-              const meta = $("announce-meta");
-              meta.textContent =
-                "Preview kept in this browser — open the homepage to see it.";
-              fadeIn(meta);
-              setBannerRemovable(true);
-              return;
-            }
-          }
-          $("f-announce").value = banner.text;
-          syncBannerPreview();
-          const meta = $("announce-meta");
-          meta.textContent = metaTextFor(
-            banner.text,
-            banner.expires,
-            bannerMod,
-          );
-          fadeIn(meta);
-          if (banner.text === "") {
-            setBannerRemovable(false);
-            return;
-          }
-          setBannerRemovable(true);
-          if (banner.expires === null) {
-            $("f-duration").value = "";
-            return;
-          }
-          const left = bannerMod.daysLeft(banner.expires);
-          // Preselect the lifetime closest to what's left, so saving
-          // without touching the dropdown roughly keeps the end date.
-          const select = $("f-duration");
-          let best = "";
-          let bestGap = Number.POSITIVE_INFINITY;
-          for (const opt of ["1", "3", "7", "14"]) {
-            const gap = Math.abs(Number(opt) - Math.max(0, left));
-            if (gap < bestGap) {
-              bestGap = gap;
-              best = opt;
-            }
-          }
-          select.value = best;
-        }),
-      )
+      .then((raw) => {
+        if (!field.isConnected || bannerDirty) return;
+        const saved = parseAnnouncement(raw);
+        const preview =
+          !saved.text && isLocalPreview() && getApiToken() === ""
+            ? loadBannerPreview()
+            : null;
+        displayBanner(preview ?? saved, preview !== null);
+      })
       .catch(async (err: unknown) => {
-        if (secBanner !== null && !secBanner.isConnected) return;
-        if (await useOverlayMode()) return;
-        const meta = maybe("announce-meta");
-        if (meta !== null) {
-          meta.textContent = errorMessage(err);
-          fadeIn(meta);
-        }
+        if (!field.isConnected || (await useOverlayMode())) return;
+        meta.textContent = errorMessage(err);
+        fadeIn(meta);
         reportError("studio.banner_load_failed", err);
       });
 
-    // Remove saves an empty announcement through the same commit path, keeping
-    // the typed text intact until the save succeeds. Update rejects empty text.
-    $("announce-clear").addEventListener("click", () => {
-      saveBanner(true);
-    });
+    clear.addEventListener("click", () => void saveBanner(true));
+    save.addEventListener("click", () => void saveBanner(false));
 
-    $("announce-save").addEventListener("click", () => {
-      saveBanner(false);
-    });
-
-    function saveBanner(clearMode: boolean): void {
+    async function saveBanner(clearMode: boolean) {
       if (bannerSaving) return;
-      const text = clearMode ? "" : $("f-announce").value.trim().slice(0, 280);
-      if (text === "" && !clearMode) {
-        // Short-lived hint.
-        setStatus(
-          "Write the announcement first — or Remove banner.",
-          true,
-          3500,
-        );
-        $("f-announce").focus();
-        return;
+      const text = clearMode ? "" : field.value.trim().slice(0, 280);
+      if (!clearMode) {
+        if (!text) {
+          setStatus(
+            "Write the announcement first — or Remove banner.",
+            true,
+            3500,
+          );
+          field.focus();
+          return;
+        }
+        // WebKit can return false from checkValidity() after a preset
+        // clears a valid optional date. Read the current state directly.
+        if (!first.validity.valid || !last.validity.valid) {
+          setStatus("Please finish entering the date.", true);
+          (!first.validity.valid ? first : last).focus();
+          return;
+        }
+        applyDuration();
+        if (duration.value && !last.value) {
+          setStatus("Pick a last day or choose No end date.", true);
+          last.focus();
+          return;
+        }
+        if (last.value && last.value < first.value) {
+          setStatus("The last day can’t be before the first day.", true);
+          last.focus();
+          return;
+        }
+        if (last.value && last.value < todayKey()) {
+          setStatus("Choose today or a later date for the last day.", true);
+          last.focus();
+          return;
+        }
       }
-      const durationRaw = $("f-duration").value;
-      bannerSaving = true;
+      const body = formatAnnouncement(text, last.value || null, first.value);
+      const parsed = parseAnnouncement(body);
       setBannerBusy(true);
       setStatus("Publishing banner… (live in a few minutes)");
-      void import("../lib/banner")
-        .then((bannerMod) => {
-          const days = durationRaw === "" ? null : Number(durationRaw);
-          const body = bannerMod.formatAnnouncement(
-            text,
-            days === null || !Number.isFinite(days)
-              ? null
-              : bannerMod.expiryForDuration(days),
+      try {
+        const translation = parsed.text
+          ? await translationFor("banner", "", {
+              title: parsed.text,
+              description: "",
+              alt: "",
+              medium: "",
+            }).catch(() => null)
+          : null;
+        await api.commitFiles("Update homepage banner", [
+          { path: "src/content/announcement.txt", blob: body },
+          ...(translation === null ? [] : [translation]),
+        ]);
+        clearBannerPreview();
+        if (!field.isConnected) return;
+        displayBanner(parsed);
+        setStatus(
+          !parsed.text
+            ? "Banner cleared."
+            : parsed.starts && parsed.starts > todayKey()
+              ? "Banner scheduled."
+              : "Banner updated on the homepage.",
+        );
+      } catch (err) {
+        if (await useOverlayMode()) {
+          if (!parsed.text) clearBannerPreview();
+          else storeBannerPreview(parsed);
+          if (!field.isConnected) return;
+          displayBanner(parsed, !!parsed.text);
+          setStatus(
+            !parsed.text
+              ? "Banner cleared in this browser."
+              : "Banner preview kept in this browser — open the homepage to see it.",
           );
-          // The note goes up with its translations for the other-language
-          // homepages; if the translator can't answer it goes up alone.
-          const parsed = bannerMod.parseAnnouncement(body);
-          const translating =
-            parsed.text === ""
-              ? Promise.resolve(null)
-              : translationFor("banner", "", {
-                  title: parsed.text,
-                  description: "",
-                  alt: "",
-                  medium: "",
-                }).catch(() => null);
-          return translating
-            .then((translation) =>
-              api.commitFiles("Update homepage banner", [
-                { path: "src/content/announcement.txt", blob: body },
-                ...(translation === null ? [] : [translation]),
-              ]),
-            )
-            .then(() => {
-              clearBannerPreview();
-              if (secBanner !== null && !secBanner.isConnected) return;
-              if (parsed.text === "") {
-                $("f-announce").value = "";
-                syncBannerPreview();
-              }
-              const meta = maybe("announce-meta");
-              if (meta !== null) {
-                meta.textContent = metaTextFor(
-                  parsed.text,
-                  parsed.expires,
-                  bannerMod,
-                );
-                fadeIn(meta);
-              }
-              setBannerRemovable(parsed.text !== "");
-              setStatus(
-                parsed.text === ""
-                  ? "Banner cleared."
-                  : "Banner updated on the homepage.",
-              );
-            })
-            .catch(async (err: unknown) => {
-              // Static local dev has no publishing backend, so keep the banner
-              // in this browser. With `dev:studio` or a token, surface errors.
-              if (await useOverlayMode()) {
-                if (parsed.text === "") clearBannerPreview();
-                else storeBannerPreview(parsed.text, parsed.expires);
-                if (secBanner !== null && !secBanner.isConnected) return;
-                if (parsed.text === "") {
-                  $("f-announce").value = "";
-                  syncBannerPreview();
-                }
-                const meta = maybe("announce-meta");
-                if (meta !== null) {
-                  meta.textContent =
-                    parsed.text === ""
-                      ? "No banner showing right now."
-                      : "Preview kept in this browser — open the homepage to see it.";
-                  fadeIn(meta);
-                }
-                setBannerRemovable(parsed.text !== "");
-                setStatus(
-                  parsed.text === ""
-                    ? "Banner cleared in this browser."
-                    : "Banner preview kept in this browser — open the homepage to see it.",
-                );
-                return;
-              }
-              if (secBanner === null || secBanner.isConnected) {
-                setStatus(errorMessage(err), true);
-              }
-              reportError("studio.banner_failed", err);
-            });
-        })
-        .catch((err: unknown) => {
-          // The banner code didn't load (a page open across a deploy).
-          if (secBanner === null || secBanner.isConnected) {
-            setStatus(
-              "Couldn't publish the banner. Reload the page and try again.",
-              true,
-            );
-          }
-          reportError("studio.banner_load_failed", err);
-        })
-        .finally(() => {
-          bannerSaving = false;
-          setBannerBusy(false);
-        });
+          return;
+        }
+        if (field.isConnected) setStatus(errorMessage(err), true);
+        reportError("studio.banner_failed", err);
+      } finally {
+        setBannerBusy(false);
+      }
     }
   }
 

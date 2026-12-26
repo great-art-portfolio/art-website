@@ -86,8 +86,7 @@ export const en = {
     availableLabel: "Available paintings",
     eyebrow: "The collection",
     title: "Available works",
-    count: (n: number) =>
-      `${n} ${n === 1 ? "work" : "works"} · each one of a kind`,
+    count: (n: number) => `${n} ${n === 1 ? "work" : "works"}`,
     soldLabel: "Sold paintings",
     soldEyebrow: "Collected",
     soldTitle: "Found their homes",
@@ -102,6 +101,7 @@ export const en = {
     lightbox: "Painting fullscreen view",
     closeFullscreen: "Close fullscreen",
     eyebrow: "Original painting · one of a kind",
+    print: "Print",
     soldNote: "This piece has found a home.",
     priceOnRequest: "Price on request — send a note below to ask.",
     buyNow: (price: string) => `Buy now · ${price}`,

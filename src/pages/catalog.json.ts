@@ -15,6 +15,9 @@ export const GET: APIRoute = async () => {
   const paintings = (await getCollection("paintings")).filter((p) =>
     isPublished(p.data),
   );
+  // Current titles take precedence over past names, just as they do on
+  // the painting pages. A print and its original can share an old slug.
+  const claimed = new Set(paintings.map((p) => slugifyTitle(p.data.title)));
   const items = await Promise.all(
     paintings.map(async (p) => ({
       slug: slugifyTitle(p.data.title),
@@ -30,7 +33,7 @@ export const GET: APIRoute = async () => {
       aliases: (p.data.slugHistory ?? "")
         .split(",")
         .map((s) => s.trim().toLowerCase())
-        .filter((s) => s !== ""),
+        .filter((s) => s !== "" && !claimed.has(s)),
     })),
   );
   // The languages this build has pages for, so Functions only link there.

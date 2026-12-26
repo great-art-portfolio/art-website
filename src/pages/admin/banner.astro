@@ -22,9 +22,18 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
           placeholder="Find me at the Lilac Festival this Sunday!"
         />
       </label>
-      <div class="row banner-line">
+      <div class="banner-dates">
         <label>
-          Show until
+          First day
+          <input
+            id="f-start"
+            type="date"
+            max="9999-12-31"
+            aria-describedby="banner-help"
+          />
+        </label>
+        <label>
+          Show for
           <select id="f-duration">
             <option value="">No end date</option>
             <option value="1">1 day</option>
@@ -33,8 +42,24 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
               7 days
             </option>
             <option value="14">2 weeks</option>
+            <option value="custom">Custom dates</option>
           </select>
         </label>
+        <label>
+          Last day
+          <input
+            id="f-end"
+            type="date"
+            max="9999-12-31"
+            aria-describedby="banner-help"
+          />
+        </label>
+      </div>
+      <p class="hint" id="banner-help">
+        Leave the first day blank to start now. The banner stays up through the
+        last day, Calgary time.
+      </p>
+      <div class="row banner-line">
         <button type="button" id="announce-save" class="primary">
           Update banner
         </button>
@@ -42,7 +67,7 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
           Remove banner
         </button>
       </div>
-      <p class="hint" id="announce-meta"></p>
+      <p class="hint" id="announce-meta" role="status"></p>
       <aside id="banner-preview" data-sign={sign} hidden></aside>
     </section>
   </main>
@@ -51,36 +76,27 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
 <script src="../../components/AdminPanel.ts"></script>
 
 <style>
-  /* Desktop: Show until, Update, and Remove share one row, bottom-aligned
-     with the dropdown, and the status sits below. The row wraps on narrow
-     phones. */
+  .banner-dates {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  }
+  .banner-dates label {
+    min-width: 0;
+    margin: 0;
+  }
+  .banner-dates input {
+    min-width: 0;
+    color-scheme: light dark;
+  }
   #sec-banner .banner-line {
     margin-top: 1.25rem;
-    align-items: end;
-  }
-  /* The shared .row stretches labels. Size this one to the dropdown so
-     empty space isn't clickable. */
-  #sec-banner .banner-line > label {
-    flex: 0 0 auto;
   }
   #announce-meta {
     margin: 0.75rem 0 0;
   }
   #announce-meta:empty {
     display: none;
-  }
-  /* The longest option is "No end date", so don't span the column. The
-     label is a grid, so auto width still stretches without
-     justify-self. */
-  #f-duration {
-    width: auto;
-    max-width: 100%;
-    justify-self: start;
-  }
-  /* A full-width label would forward hover to the select from anywhere in
-     the row, so size the label to the dropdown too. */
-  #sec-banner label:has(#f-duration) {
-    width: fit-content;
   }
   /* display: inline-flex overrides the UA [hidden] rule, so re-hide the
      Remove button until a banner exists. */
@@ -91,6 +107,7 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
      Hidden while empty. */
   /* Matches the homepage note (index.astro). */
   #banner-preview {
+    overflow-wrap: anywhere;
     position: relative;
     max-width: 19rem;
     box-sizing: border-box;

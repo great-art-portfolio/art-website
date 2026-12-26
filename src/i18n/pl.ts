@@ -89,8 +89,7 @@ export const pl: Strings = {
     availableLabel: "Dostępne obrazy",
     eyebrow: "Kolekcja",
     title: "Dostępne prace",
-    count: (n: number) =>
-      `${n} ${plural(n, "praca", "prace", "prac")} · każda jedyna w swoim rodzaju`,
+    count: (n: number) => `${n} ${plural(n, "praca", "prace", "prac")}`,
     soldLabel: "Sprzedane obrazy",
     soldEyebrow: "W kolekcjach",
     soldTitle: "Znalazły swój dom",
@@ -106,6 +105,7 @@ export const pl: Strings = {
     lightbox: "Obraz na pełnym ekranie",
     closeFullscreen: "Zamknij pełny ekran",
     eyebrow: "Oryginalny obraz · jedyny w swoim rodzaju",
+    print: "Wydruk",
     soldNote: "Ta praca znalazła już swój dom.",
     priceOnRequest: "Cena na zapytanie — napisz poniżej, aby ją poznać.",
     buyNow: (price: string) => `Kup teraz · ${price}`,

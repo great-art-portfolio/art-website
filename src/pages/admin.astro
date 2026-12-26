@@ -18,7 +18,7 @@ import {
   translationPath,
   BANNER_TRANSLATIONS,
 } from "../i18n/painting-text";
-import { isExpired, localToday, parseAnnouncement } from "../lib/banner";
+import { isExpired, parseAnnouncement } from "../lib/banner";
 
 // Astro lowercases content ids (img_5667.md), but repo paths are
 // case-sensitive (IMG_5667.md). Resolve the real filename at build time so
@@ -82,7 +82,7 @@ const behindPaintings = localCollection
 const banner = parseAnnouncement(bannerRaw);
 const bannerBehind =
   banner.text !== "" &&
-  !isExpired(banner.expires, localToday()) &&
+  !isExpired(banner.expires) &&
   missingLocales(
     translationFiles.get(BANNER_TRANSLATIONS) ?? none,
     { title: banner.text, description: "", alt: "", medium: "" },

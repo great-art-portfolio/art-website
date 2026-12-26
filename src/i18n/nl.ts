@@ -80,8 +80,7 @@ export const nl: Strings = {
     availableLabel: "Beschikbare schilderijen",
     eyebrow: "De collectie",
     title: "Beschikbare werken",
-    count: (n: number) =>
-      `${n} ${n === 1 ? "werk" : "werken"} · elk werk uniek`,
+    count: (n: number) => `${n} ${n === 1 ? "werk" : "werken"}`,
     soldLabel: "Verkochte schilderijen",
     soldEyebrow: "Verzameld",
     soldTitle: "Hebben een thuis gevonden",
@@ -96,6 +95,7 @@ export const nl: Strings = {
     lightbox: "Schilderij schermvullend",
     closeFullscreen: "Schermvullende weergave sluiten",
     eyebrow: "Origineel schilderij · uniek",
+    print: "Kunstdruk",
     soldNote: "Dit werk heeft een thuis gevonden.",
     priceOnRequest:
       "Prijs op aanvraag — stuur hieronder een berichtje om ernaar te vragen.",

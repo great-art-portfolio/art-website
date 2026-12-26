@@ -79,8 +79,7 @@ export const it: Strings = {
     availableLabel: "Dipinti disponibili",
     eyebrow: "La collezione",
     title: "Opere disponibili",
-    count: (n: number) =>
-      `${n} ${n === 1 ? "opera" : "opere"} · ognuna un pezzo unico`,
+    count: (n: number) => `${n} ${n === 1 ? "opera" : "opere"}`,
     soldLabel: "Dipinti venduti",
     soldEyebrow: "Collezionati",
     soldTitle: "Hanno trovato casa",
@@ -96,6 +95,7 @@ export const it: Strings = {
     lightbox: "Dipinto a schermo intero",
     closeFullscreen: "Chiudi schermo intero",
     eyebrow: "Dipinto originale · pezzo unico",
+    print: "Stampa",
     soldNote: "Quest’opera ha trovato casa.",
     priceOnRequest: "Prezzo su richiesta — scrivi qui sotto per chiederlo.",
     buyNow: (price: string) => `Acquista ora · ${price}`,

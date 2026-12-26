@@ -18,6 +18,7 @@ import { localePath, type Locale } from "../i18n/locales";
 
 export interface PaintingDetailData {
   title: string;
+  print?: boolean;
   price: number;
   sold: boolean;
   /** Scheduled go-live ("YYYY-MM-DD", "" when none). */
@@ -89,7 +90,9 @@ const eyebrow =
       "EDITING · ONLY YOU CAN SEE THIS"
     : data.draft
       ? "Draft · only you can see this"
-      : s.painting.eyebrow;
+      : data.print
+        ? s.painting.print
+        : s.painting.eyebrow;
 // The painting hung at true size in the living-room render. Buyer pages
 // only, for paintings still for sale that have a size.
 const room =

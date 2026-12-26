@@ -79,8 +79,7 @@ export const pa: Strings = {
     availableLabel: "ਉਪਲਬਧ ਪੇਂਟਿੰਗਾਂ",
     eyebrow: "ਸੰਗ੍ਰਹਿ",
     title: "ਉਪਲਬਧ ਕਿਰਤਾਂ",
-    count: (n: number) =>
-      `${n} ${n === 1 ? "ਕਿਰਤ" : "ਕਿਰਤਾਂ"} · ਹਰ ਇੱਕ ਆਪਣੀ ਕਿਸਮ ਦੀ ਇਕਲੌਤੀ`,
+    count: (n: number) => `${n} ${n === 1 ? "ਕਿਰਤ" : "ਕਿਰਤਾਂ"}`,
     soldLabel: "ਵਿਕ ਚੁੱਕੀਆਂ ਪੇਂਟਿੰਗਾਂ",
     soldEyebrow: "ਕਲੈਕਟਰਾਂ ਕੋਲ",
     soldTitle: "ਇਨ੍ਹਾਂ ਨੂੰ ਨਵਾਂ ਘਰ ਮਿਲ ਗਿਆ",
@@ -96,6 +95,7 @@ export const pa: Strings = {
     lightbox: "ਪੇਂਟਿੰਗ ਪੂਰੀ ਸਕਰੀਨ 'ਤੇ",
     closeFullscreen: "ਪੂਰੀ ਸਕਰੀਨ ਬੰਦ ਕਰੋ",
     eyebrow: "ਮੂਲ ਪੇਂਟਿੰਗ · ਆਪਣੀ ਕਿਸਮ ਦੀ ਇਕਲੌਤੀ",
+    print: "ਪ੍ਰਿੰਟ",
     soldNote: "ਇਸ ਕਿਰਤ ਨੂੰ ਨਵਾਂ ਘਰ ਮਿਲ ਗਿਆ ਹੈ।",
     priceOnRequest: "ਕੀਮਤ ਪੁੱਛਣ 'ਤੇ — ਹੇਠਾਂ ਸੁਨੇਹਾ ਭੇਜ ਕੇ ਪੁੱਛੋ।",
     buyNow: (price: string) => `ਹੁਣੇ ਖ਼ਰੀਦੋ · ${price}`,

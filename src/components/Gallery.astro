@@ -571,6 +571,7 @@ const slotClass = (i: number): string[] => {
     min-height: 3.25rem;
   }
   .caption-title {
+    overflow-wrap: anywhere;
     font-family: var(--serif);
     font-size: 1.2rem;
     text-decoration: underline transparent;
@@ -655,7 +656,21 @@ const slotClass = (i: number): string[] => {
     filter: saturate(0.88);
   }
   .sold-grid .caption-title {
-    font-size: 1.02rem;
+    font-size: clamp(0.9375rem, 4.17vw, 1.02rem);
+  }
+  /* Give titles the full space beside the heart on small phones. Its
+     44px touch target extends into the gutter, clear of the next card. */
+  @media (max-width: 30rem) {
+    .sold-grid {
+      column-gap: 1rem;
+      margin-inline: -0.5rem;
+    }
+    .sold-grid .caption {
+      padding-inline: 0 2rem;
+    }
+    .sold-grid .tile > :global(.heart) {
+      right: -0.75rem;
+    }
   }
 
   /* Opacity-only entrance. A slide-up looked busier than a fade. */

@@ -82,8 +82,7 @@ export const de: Strings = {
     availableLabel: "Verfügbare Gemälde",
     eyebrow: "Die Sammlung",
     title: "Verfügbare Werke",
-    count: (n: number) =>
-      n === 1 ? `${n} Werk · ein Unikat` : `${n} Werke · jedes ein Unikat`,
+    count: (n: number) => (n === 1 ? `${n} Werk` : `${n} Werke`),
     soldLabel: "Verkaufte Gemälde",
     soldEyebrow: "In Sammlungen",
     soldTitle: "Haben ein Zuhause gefunden",
@@ -98,6 +97,7 @@ export const de: Strings = {
     lightbox: "Gemälde im Vollbild",
     closeFullscreen: "Vollbild schließen",
     eyebrow: "Originalgemälde · Unikat",
+    print: "Kunstdruck",
     soldNote: "Dieses Werk hat ein Zuhause gefunden.",
     priceOnRequest:
       "Preis auf Anfrage — schreiben Sie unten eine kurze Nachricht.",

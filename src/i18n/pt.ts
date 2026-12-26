@@ -79,8 +79,7 @@ export const pt: Strings = {
     availableLabel: "Pinturas disponíveis",
     eyebrow: "A coleção",
     title: "Obras disponíveis",
-    count: (n: number) =>
-      n === 1 ? `${n} obra · peça única` : `${n} obras · cada uma é única`,
+    count: (n: number) => (n === 1 ? `${n} obra` : `${n} obras`),
     soldLabel: "Pinturas vendidas",
     soldEyebrow: "Colecionadas",
     soldTitle: "Encontraram um lar",
@@ -96,6 +95,7 @@ export const pt: Strings = {
     lightbox: "Pintura em tela cheia",
     closeFullscreen: "Fechar tela cheia",
     eyebrow: "Pintura original · peça única",
+    print: "Impressão",
     soldNote: "Esta obra encontrou um lar.",
     priceOnRequest:
       "Preço sob consulta — mande uma mensagem abaixo para perguntar.",
