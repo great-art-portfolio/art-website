@@ -6,10 +6,10 @@ content collections for paintings. One artist, a few uploads a month.
 ## The loops
 
 Fast loop (every change): `format:check` → `lint` → `astro check` →
-`typecheck` → `test:unit` → `build` → `check:inline` (it scans `dist/`,
-so the build comes first), then `build:e2e` and the touched spec file(s)
-(`pnpm test:e2e tests/<name>.spec.ts` — the Playwright config boots the
-Pages runtime on :4331 itself, so no manual server is needed).
+`typecheck` → `build` → `check:inline` (it scans `dist/`,
+so the build comes first). One spec file: `build:e2e`, then
+`pnpm test:e2e tests/<name>.spec.ts` — the Playwright config boots the
+Pages runtime on :4331 itself, so no manual server is needed.
 
 The browser tests never see her live paintings: `pnpm build:e2e` copies
 the build inputs to `.e2e/` with `tests/fixtures/site` (her collection as
@@ -17,8 +17,7 @@ of 2026-10-27, before that day's uploads) in place of `src/content` and
 `public/models`, and Playwright serves `.e2e/dist`. Her uploads, edits and
 trash used to turn CI red; now they can't. Tests that read painting files
 read the fixtures. Rebuild with `build:e2e` after a change, or 4331 serves
-the old e2e build. Full
-`test:e2e` runs pre-commit. Gate order is also the CI order:
+the old e2e build. The CI order:
 `format:check → lint → astro check → typecheck → test:unit → build →
 check:inline → build:e2e → e2e`.
 
@@ -286,8 +285,7 @@ build and let them pick.
 ## Crash recovery
 
 Port 4331, commit along the way, verify in a real browser before claiming
-done: the repo's own suites (`test:unit`, then the touched spec files,
-then full `test:e2e`) plus a look at the page.
+done.
 Fresh checkout (or wiped `.wrangler/`): run `pnpm db:migrate:local`
 once — local D1 state is gitignored, and without its tables the
 collector e2e tests fail with `no such table`.
