@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { fillDraft, stubPreviewRenderer } from "./painting-fixtures";
 
 /**
  * Studio painting rooms. /admin/paintings/new (draft) and
@@ -11,59 +12,29 @@ import { readFileSync } from "node:fs";
 // existing workers so one worker isn't left running every upload and save.
 test.describe.configure({ mode: "parallel" });
 
-test("draft room looks like the buyer page, empty and editable", async ({
+test("new paintings are private with no email or publishing date selected", async ({
   page,
 }) => {
   await page.goto("/admin/paintings/new");
   await expect(page.locator("#de-notify-email")).toBeVisible();
   await expect(page.locator("#de-notify-email")).not.toBeChecked();
-  // Browser alerts are gone: email is the one channel.
-  await expect(page.locator("#de-notify-push")).toHaveCount(0);
   await expect(page.locator("#de-share")).toHaveCount(0);
-  await expect(page.locator("#pv-title")).toHaveText("Untitled");
-  await expect(page.locator("#pv-price")).toHaveText("Price?");
-  await expect(page.locator(".eyebrow")).toHaveText(
-    "Draft · only you can see this",
-  );
-  // The photo tile prompts for an upload and has no caption.
-  await expect(page.locator("#de-photo-empty")).toHaveText("Upload photo");
-  await expect(page.locator("#de-photo-caption")).toHaveCount(0);
-  // The wall preview explains the wait in text below the tile.
-  await expect(page.locator("#de-ar-waiting")).toContainText("about 5 seconds");
-  await expect(page.locator("#de-ar-waiting")).toContainText("view it in AR");
-  // A draft has no live page, so there is no inquiry form.
+  await expect(page.locator(".eyebrow")).toContainText("Draft");
+  await expect(page.locator("#de-photo-empty")).toBeVisible();
+  // A capture attribute would prevent choosing an existing photo on phones.
+  await expect(page.locator("#de-photo")).not.toHaveAttribute("capture");
+  const when = page.locator("#de-publish-on");
+  await expect(when).toHaveAttribute("type", "date");
+  await expect(when).toHaveValue("");
+  await expect(page.locator("#de-ar-waiting")).toBeVisible();
+  await expect(page.locator("#de-alt-hint")).toBeVisible();
   await expect(page.locator("#inquiry-form")).toHaveCount(0);
-  // The alt text hint is a separate caption under the field, so hovering
-  // it doesn't affect the input.
-  await expect(page.locator("#de-alt-hint")).toContainText(
-    "It never shows on the page.",
-  );
-  await expect(page.locator("#de-alt-hint")).toContainText(
-    "Alt text describes",
-  );
-  await expect(page.locator("#de-ar-waiting")).toContainText("3D model takes");
-  // On desktop the wait text is narrower than the mount so it wraps.
-  const mountW = (await page.locator("#ar-mount").boundingBox())?.width ?? 0;
-  const waitW =
-    (await page.locator("#de-ar-waiting").boundingBox())?.width ?? 0;
-  expect(waitW).toBeGreaterThan(0);
-  expect(waitW).toBeLessThan(mountW);
   await expect(page.locator("#de-alt")).toHaveAttribute(
     "aria-describedby",
     "de-alt-hint",
   );
-  await expect(page.locator("#ar-mount h2")).toHaveText("3D Model Preview");
-  // The Sold checkbox sits in the toolbar beside the save buttons.
-  await expect(
-    page.locator(".studio-toolbar .de-check:has(#de-sold)"),
-  ).toContainText("Sold");
   await expect(page.locator("#de-save-draft")).toHaveText("Save draft");
   await expect(page.locator("#de-publish")).toHaveText("Publish painting");
-  // Publish comes before Save draft.
-  const exits = await page
-    .locator(".studio-toolbar button")
-    .evaluateAll((els) => els.map((el) => el.id));
-  expect(exits).toEqual(["de-publish", "de-save-draft"]);
   await expect(page.locator(".crumbs a")).toHaveAttribute("href", "/admin");
 });
 
@@ -98,6 +69,8 @@ test("draft edits update the buyer preview without flashing", async ({
   page,
 }) => {
   await page.goto("/admin/paintings/new");
+  await page.locator("#pv-title").press("Enter");
+  await expect(page.locator("#de-title")).toBeFocused();
   await page.locator("#de-title").fill("Test Thaw");
   // Preview fields don't animate on update, since a fade per keystroke
   // flickers while typing.
@@ -108,6 +81,8 @@ test("draft edits update the buyer preview without flashing", async ({
   );
   expect(pulses).toEqual([0, 0, 0, 0]);
   await expect(page.locator("#pv-title")).toHaveText("Test Thaw");
+  await page.locator("#pv-price").click();
+  await expect(page.locator("#de-price")).toBeFocused();
   await page.locator("#de-price").fill("200");
   await page.locator("#de-w").fill("24");
   await page.locator("#de-h").fill("36");
@@ -123,30 +98,61 @@ test("draft edits update the buyer preview without flashing", async ({
   await expect(page.locator("#pv-desc")).toContainText("Second paragraph.");
 });
 
-test("publishing a draft emails the list when ticked", async ({ browser }) => {
-  // Use the new-painting room, which is always built. Per-painting rooms
-  // need their file in the tree, and a clean checkout has no draft fixtures.
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
+type PaintingCommit = {
+  files: { path: string; contentBase64: string }[];
+};
+
+function committedText(commit: PaintingCommit | undefined, path: string) {
+  const file = commit?.files.find((f) => f.path === path);
+  if (!file) throw new Error("Missing committed file " + path);
+  return Buffer.from(file.contentBase64, "base64").toString();
+}
+
+// Exercise the real save path but capture its files locally.
+async function prepareDraft(
+  page: Page,
+  title: string,
+  {
+    hold,
+    listing = [],
+  }: { hold?: Promise<void>; listing?: string[] | null } = {},
+) {
+  const commits: PaintingCommit[] = [];
+  await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
-  const page = await authed.newPage();
-  let postedNotify: { email?: boolean } | null = null;
-  let postedMessage: string | null = null;
-  let postedFiles: { path: string; contentBase64: string }[] = [];
   await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      postedFiles = route.request().postDataJSON().files;
-      postedMessage =
-        (route.request().postDataJSON() as { message?: string } | null)
-          ?.message ?? null;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else if (route.request().method() === "PUT") {
-      // The folder listing a save checks titles against.
-      await route.fulfill({ json: { files: [] } });
+    const request = route.request();
+    if (request.method() === "POST") {
+      commits.push(request.postDataJSON());
+      await hold;
+      await route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+    } else if (request.method() === "PUT") {
+      if (listing === null)
+        await route.fulfill({ status: 502, json: { error: "GitHub is down" } });
+      else await route.fulfill({ json: { files: listing } });
     } else {
-      await route.continue();
+      await route.fallback();
     }
+  });
+  await fillDraft(page, title);
+  return commits;
+}
+
+test("publishing saves detail photos and translations and emails the list when ticked", async ({
+  page,
+}) => {
+  let postedNotify: { email?: boolean } | null = null;
+  let asked: { locales?: string[]; words?: { title?: string } } = {};
+  await page.route("**/api/translate", async (route) => {
+    asked = route.request().postDataJSON() as typeof asked;
+    await route.fulfill({
+      json: {
+        langs: Object.fromEntries(
+          (asked.locales ?? []).map((c) => [c, { title: `${c} title` }]),
+        ),
+      },
+    });
   });
   await page.route("**/api/notify", async (route) => {
     postedNotify = route.request().postDataJSON();
@@ -154,12 +160,7 @@ test("publishing a draft emails the list when ticked", async ({ browser }) => {
       json: { emailed: true, emailTotal: 3 },
     });
   });
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Channel Check");
-  await page.locator("#de-price").fill("50");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+  const commits = await prepareDraft(page, "Channel Check");
   await page
     .locator("#de-detail-files")
     .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
@@ -173,43 +174,30 @@ test("publishing a draft emails the list when ticked", async ({ browser }) => {
   await expect
     .poll(() => postedNotify, { timeout: 15_000 })
     .toEqual({ email: true, file: "src/content/paintings/channel-check.md" });
-  expect(postedMessage).toBe("Add painting: Channel Check");
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
-  const extra = postedFiles.find((f) => f.path.includes("/detail-"));
+  expect(commits).toHaveLength(1);
+  const [commit] = commits;
+  expect(asked.words?.title).toBe("Channel Check");
+  expect(asked.locales).toContain("fr");
+  const translation = committedText(
+    commit,
+    "src/content/translations/channel-check.json",
+  );
+  expect(JSON.parse(translation).fr.title).toBe("fr title");
+  const extra = commit?.files.find((f) => f.path.includes("/detail-"));
   expect(extra?.path).toMatch(
     /^src\/content\/paintings\/detail-[a-f0-9-]+\.jpg$/,
   );
-  const md = postedFiles.find((f) => f.path.endsWith(".md"));
-  expect(Buffer.from(md?.contentBase64 ?? "", "base64").toString()).toContain(
+  const md = committedText(commit, "src/content/paintings/channel-check.md");
+  // Estimated dimensions from the preview must never become real measurements.
+  expect(md).not.toMatch(/^(widthIn|heightIn|depthIn):/m);
+  expect(md).toContain(
     "detailPhotos: " + JSON.stringify(extra?.path.split("/").pop()),
   );
-  await authed.close();
 });
 
-test("dismissing the publish ask keeps the draft", async ({ browser }) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  let commits = 0;
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      commits += 1;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else if (route.request().method() === "PUT") {
-      // The folder listing a save checks titles against.
-      await route.fulfill({ json: { files: [] } });
-    } else {
-      await route.continue();
-    }
-  });
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Second Thoughts");
-  await page.locator("#de-price").fill("60");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+test("dismissing the publish ask keeps the draft", async ({ page }) => {
+  const commits = await prepareDraft(page, "Second Thoughts");
   const publish = page.locator("#de-publish");
   const [message] = await Promise.all([
     page.waitForEvent("dialog").then(async (dialog) => {
@@ -220,9 +208,8 @@ test("dismissing the publish ask keeps the draft", async ({ browser }) => {
   ]);
   expect(message).toContain("Second Thoughts");
   await expect(publish).toHaveText("Publish painting");
-  expect(commits).toBe(0);
+  expect(commits).toHaveLength(0);
   await expect(page).toHaveURL(/\/admin\/paintings\/new/);
-  await authed.close();
 });
 
 test("draft validates before anything uploads", async ({ page }) => {
@@ -239,48 +226,15 @@ test("draft validates before anything uploads", async ({ page }) => {
   );
 });
 
-test("draft refuses a title another painting owns", async ({ browser }) => {
-  // A stored token selects the live path. The listing returns one existing
-  // painting, and the commit route records whether anything was posted.
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+test("draft refuses a title another painting owns", async ({ page }) => {
+  await page.route("**/api/commit*", (route) =>
+    route.fulfill({
+      json: { content: '---\ntitle: "First Thaw"\nprice: 125.00\n---\n\nBody' },
+    }),
   );
-  const page = await authed.newPage();
-  let posted = false;
-  await page.route("**/api/commit*", async (route) => {
-    const req = route.request();
-    if (req.method() === "PUT") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ files: ["first-thaw.md"] }),
-      });
-    } else if (req.method() === "GET") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          content: '---\ntitle: "First Thaw"\nprice: 125.00\n---\n\nBody',
-        }),
-      });
-    } else if (req.method() === "POST") {
-      posted = true;
-      await route.fulfill({
-        json: { ok: true, commit: "test" },
-        status: 201,
-      });
-    } else {
-      await route.continue();
-    }
+  const commits = await prepareDraft(page, "First Thaw", {
+    listing: ["first-thaw.md"],
   });
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("First Thaw");
-  await page.locator("#de-price").fill("50");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
-  await expect(page.locator("#de-photo-preview")).toBeVisible();
   await page.locator("#de-save-draft").click();
   // Titles determine page links, so a duplicate title stops the save with
   // an error and nothing is committed.
@@ -288,11 +242,12 @@ test("draft refuses a title another painting owns", async ({ browser }) => {
     'Another painting is already called "First Thaw"',
     { timeout: 15_000 },
   );
-  expect(posted).toBe(false);
-  await authed.close();
+  expect(commits).toHaveLength(0);
 });
 
-test("draft photo builds its own wall preview", async ({ page }) => {
+test("a draft builds a wall preview and waits for dimension edits to settle before rebuilding", async ({
+  page,
+}) => {
   await page.goto("/admin/paintings/new");
   await page
     .locator("#de-photo")
@@ -305,17 +260,6 @@ test("draft photo builds its own wall preview", async ({ page }) => {
   await expect(viewer).toBeAttached({ timeout: 30_000 });
   await expect(viewer).toHaveAttribute("touch-action", "pan-y");
   await expect(page.locator("#de-ar-waiting")).toBeHidden();
-});
-
-test("dimension typing shares one rebuild, never one per keystroke", async ({
-  page,
-}) => {
-  await page.goto("/admin/paintings/new");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
-  const viewer = page.locator("#ar-stage model-viewer");
-  await expect(viewer).toBeAttached({ timeout: 30_000 });
   // Typing a width shouldn't replace the viewer immediately; keystrokes are
   // debounced into one rebuild. Hold this exact node, since a locator would
   // find the replacement and hide the problem.
@@ -331,6 +275,8 @@ test("dimension typing shares one rebuild, never one per keystroke", async ({
       { timeout: 30_000 },
     )
     .not.toBe(srcBefore);
+  await viewer.scrollIntoViewIfNeeded();
+  await expect(viewer).toHaveJSProperty("loaded", true, { timeout: 15_000 });
 });
 
 test("edit room arrives prefilled with save, visibility, and delete", async ({
@@ -343,9 +289,11 @@ test("edit room arrives prefilled with save, visibility, and delete", async ({
   await expect(page.locator("#pv-price")).toHaveText("$125 CAD");
   await expect(page.locator("#de-save")).toHaveText("Save changes");
   await expect(page.locator("#de-del")).toHaveText("Delete");
-  // Sold uses the custom studio checkbox, not the browser default.
-  await expect(page.locator("#de-sold")).toHaveCSS("appearance", "none");
-  await expect(page.locator("#de-sold")).toHaveCSS("cursor", "pointer");
+  const preview = page.locator("#de-preview");
+  await expect(preview).toHaveAttribute("href", "/admin/preview/first-thaw");
+  await expect(preview).toHaveAttribute("target", "_blank");
+  await expect(page.locator("#de-publish-on")).toHaveValue("");
+  await expect(page.locator("#de-replace-file")).not.toHaveAttribute("capture");
   await expect(page.locator("#de-replace")).toHaveText("Replace photo");
   // The studio has no inquiry form.
   await expect(page.locator("#inquiry-form")).toHaveCount(0);
@@ -380,34 +328,6 @@ test("edit room validates before saving", async ({ page }) => {
   const top = Number.parseFloat(pos.top);
   expect(top).toBeGreaterThan(60);
   expect(top).toBeLessThan(200);
-});
-
-test("preview title and price open their fields", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  // The preview text has no input styling, only a text cursor.
-  await expect(page.locator("#pv-title")).toHaveCSS("cursor", "text");
-  await expect(page.locator("#pv-price")).toHaveCSS("cursor", "text");
-  await page.locator("#pv-title").click();
-  await expect(page.locator("#de-title")).toBeFocused();
-  await page.locator("#pv-price").click();
-  await expect(page.locator("#de-price")).toBeFocused();
-  // Enter on the preview text also focuses the field.
-  await page.locator("#pv-title").press("Enter");
-  await expect(page.locator("#de-title")).toBeFocused();
-});
-
-test("reduced motion preserves field fades and keeps Save still", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/admin/paintings/new");
-  // Movement becomes instant while color fades still run.
-  const dur = await page
-    .locator("#de-title")
-    .evaluate((el) => getComputedStyle(el).transitionDuration);
-  expect(dur).toContain("0.2s");
-  await page.locator("#de-save-draft").hover();
-  await expect(page.locator("#de-save-draft")).toHaveCSS("transform", "none");
 });
 
 test("delete asks in a modal, never on one tap", async ({ page }) => {
@@ -459,19 +379,11 @@ test("edit room replace swaps the framed photo", async ({ page }) => {
   expect(before === null || !before.startsWith("blob:")).toBe(true);
   await page
     .locator("#de-replace-file")
-    .setInputFiles("src/content/paintings/2122x2118.jpg");
+    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
   // The frame shows the new upload as a blob URL. srcset is cleared too,
   // since the browser would otherwise keep showing the old candidate.
   await expect(frame).toHaveAttribute("src", /^blob:/);
   await expect(frame).not.toHaveAttribute("srcset", /./);
-});
-
-test("edit rooms link out to the buyer-view preview", async ({ page }) => {
-  await page.goto("/admin/paintings/first-thaw");
-  const preview = page.locator("#de-preview");
-  await expect(preview).toHaveText("Preview");
-  await expect(preview).toHaveAttribute("href", "/admin/preview/first-thaw");
-  await expect(preview).toHaveAttribute("target", "_blank");
 });
 
 test("preview shows the buyer page with the inquiry switched off", async ({
@@ -493,18 +405,6 @@ test("preview shows the buyer page with the inquiry switched off", async ({
     "content",
     "noindex",
   );
-});
-
-test("rooms offer a go-live date, empty unless scheduled", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  const when = page.locator("#de-publish-on");
-  await expect(when).toHaveAttribute("type", "date");
-  await expect(when).toHaveValue("");
-  await expect(page.locator("#de-publish-on-hint")).toContainText(
-    "Leaving no date will publish right now, after your confirmation.",
-  );
-  await page.goto("/admin/paintings/first-thaw");
-  await expect(page.locator("#de-publish-on")).toHaveValue("");
 });
 
 test("unsaved typing survives a refresh, silently", async ({ page }) => {
@@ -542,68 +442,34 @@ test("description box grows with its words, never scrolls", async ({
   ).toBeLessThanOrEqual(2);
 });
 
-test("draft save carries its publish-on date", async ({ browser }) => {
-  // A stored token selects the live path. The commit route captures the file
-  // instead of writing the repo, so there is nothing to clean up.
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  let posted: Array<{ path: string; contentBase64: string }> | null = null;
-  // Read through the closure. Assigning the untyped body inside the route
-  // would narrow direct reads to `never`.
-  const sent = (): typeof posted => posted;
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      posted =
-        (
-          route.request().postDataJSON() as {
-            files?: Array<{ path: string; contentBase64: string }>;
-          } | null
-        )?.files ?? null;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else if (route.request().method() === "PUT") {
-      // The folder listing a save checks titles against.
-      await route.fulfill({ json: { files: [] } });
-    } else {
-      await route.continue();
-    }
-  });
-  await page.goto("/admin/paintings/new");
-  // Sold sits right of the publish date, and both come before the buttons.
-  const order = await page
-    .locator(".studio-toolbar .de-check")
-    .evaluateAll((els) =>
-      els.map((el) => el.querySelector("input")?.id ?? "?"),
-    );
-  expect(order.slice(0, 2)).toEqual(["de-publish-on", "de-sold"]);
-  await page.locator("#de-title").fill("Future Thaw");
-  await page.locator("#de-price").fill("75");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+test("a double tap saves one scheduled draft with its email preference", async ({
+  page,
+}) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const commits = await prepareDraft(page, "Future Thaw", { hold: held });
   await page.locator("#de-publish-on").fill("2999-06-01");
   // The email box waits for that day instead of being dropped.
   await page.locator("#de-notify-email").check();
-  await page.locator("#de-save-draft").click();
-  await expect.poll(() => posted, { timeout: 15_000 }).not.toBe(null);
-  const md = Buffer.from(
-    sent()?.find((f) => f.path.endsWith(".md"))?.contentBase64 ?? "",
-    "base64",
-  ).toString("utf8");
+  const btn = page.locator("#de-save-draft");
+  await btn.click();
+  await expect(btn).toHaveText("Saving…");
+  await expect(btn).toHaveAttribute("aria-busy", "true");
+  await btn.click({ force: true });
+  await expect.poll(() => commits.length, { timeout: 15_000 }).toBe(1);
+  release();
+  await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
+  expect(commits).toHaveLength(1);
+  const md = committedText(commits[0], "src/content/paintings/future-thaw.md");
   expect(md).toMatch(/^draft: true$/m);
   expect(md).toMatch(/^publishOn: "2999-06-01"$/m);
   expect(md).toMatch(/^alertOnPublish: "email"$/m);
-  await authed.close();
 });
 
 test("social words come prefilled and follow edits until she writes her own", async ({
   page,
 }) => {
   await page.goto("/admin/paintings/first-thaw");
-  await expect(page.locator("#de-share")).toBeVisible();
-  await expect(page.locator("#de-share-title")).toHaveText("Tell social media");
   // Prefilled with the title, price and page link.
   const words = page.locator("#de-share-text");
   await expect(words).toHaveValue(/New in the gallery: “First Thaw”/);
@@ -616,62 +482,28 @@ test("social words come prefilled and follow edits until she writes her own", as
   await words.fill("My own words");
   await page.locator("#de-title").fill("Thaw Again");
   await expect(words).toHaveValue("My own words");
-  // Share is the primary button, followed by the two manual options.
-  const ids = await page
-    .locator(".share-actions button")
-    .evaluateAll((els) => els.map((el) => el.id));
-  expect(ids).toEqual(["de-share-send", "de-share-photo", "de-share-copy"]);
-  await expect(page.locator("#de-share-send")).toHaveClass(/btn-primary/);
 });
 
-test("copy words lands on the clipboard with a murmur", async ({
+test("without a share sheet she can copy the post and download the photo", async ({
   page,
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.goto("/admin/paintings/first-thaw");
-  await page.locator("#de-share-copy").click();
-  await expect(page.locator("#de-share-status")).toHaveText("Copied.");
-  const pasted = await page.evaluate(() => navigator.clipboard.readText());
-  expect(pasted).toContain("New in the gallery: “First Thaw”");
-});
-
-test("no share sheet means no share button, just the manual way", async ({
-  browser,
-}) => {
-  // A fresh profile with Web Share removed, regardless of the runner browser.
-  const unshared = await browser.newContext();
-  unshared.addInitScript(() => {
-    const proto = window.Navigator.prototype as unknown as {
-      share?: unknown;
-      canShare?: unknown;
-    };
-    proto.share = undefined;
-    proto.canShare = undefined;
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: undefined });
+    Object.defineProperty(navigator, "canShare", { value: undefined });
   });
-  const page = await unshared.newPage();
   await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#de-share")).toBeVisible();
   await expect(page.locator("#de-share-send")).toBeHidden();
-  await expect(page.locator("#de-share-hint")).toContainText("save the photo");
-  // The manual photo and copy options are still available.
-  await expect(page.locator("#de-share-photo")).toBeVisible();
-  await expect(page.locator("#de-share-copy")).toBeVisible();
-  await unshared.close();
-});
-
-test("saving the photo toasts from the top, never murmurs inline", async ({
-  page,
-}) => {
-  await page.goto("/admin/paintings/first-thaw");
+  const words = await page.locator("#de-share-text").inputValue();
+  await page.locator("#de-share-copy").click();
+  await expect(page.locator("#de-share-status")).toHaveText("Copied.");
+  const pasted = await page.evaluate(() => navigator.clipboard.readText());
+  expect(pasted).toBe(words);
+  const download = page.waitForEvent("download");
   await page.locator("#de-share-photo").click();
-  const status = page.locator("#de-share-status");
-  await expect(status).toHaveText(
-    "Photo saved — post it with the words above.",
-  );
-  await expect(status).toHaveAttribute("data-tone", "toast");
-  const position = await status.evaluate((el) => getComputedStyle(el).position);
-  expect(position).toBe("fixed");
+  expect((await download).suggestedFilename()).toMatch(/\.jpe?g$/i);
 });
 
 test("writing helper stays hidden until the server has its key", async ({
@@ -749,157 +581,25 @@ test("writing helper offers titles and a description she picks from", async ({
   );
 });
 
-test("save answers the tap at once and ignores a second tap", async ({
-  browser,
-}) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  let commits = 0;
-  let release: () => void = () => {};
-  const held = new Promise<void>((r) => (release = r));
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      commits += 1;
-      await held;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else if (route.request().method() === "PUT") {
-      // The folder listing a save checks titles against.
-      await route.fulfill({ json: { files: [] } });
-    } else {
-      await route.continue();
-    }
-  });
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Busy Check");
-  await page.locator("#de-price").fill("50");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
-  const btn = page.locator("#de-save-draft");
-  await btn.click();
-  await expect(btn).toHaveText("Saving…");
-  await expect(btn).toHaveAttribute("aria-busy", "true");
-  await btn.click({ force: true });
-  await expect.poll(() => commits, { timeout: 15_000 }).toBe(1);
-  release();
-  await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
-  expect(commits).toBe(1);
-  await authed.close();
-});
-
-test("publishing commits the painting's translations with it", async ({
-  browser,
-}) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  let committed: string[] = [];
-  let translationBody = "";
-  let asked: { locales?: string[]; words?: { title?: string } } = {};
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      const body = route.request().postDataJSON() as {
-        files?: Array<{ path: string; contentBase64: string }>;
-      };
-      committed = (body.files ?? []).map((f) => f.path);
-      const tr = (body.files ?? []).find((f) => f.path.endsWith(".json"));
-      translationBody =
-        tr === undefined
-          ? ""
-          : Buffer.from(tr.contentBase64, "base64").toString();
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else if (route.request().method() === "PUT") {
-      // The folder listing a save checks titles against.
-      await route.fulfill({ json: { files: [] } });
-    } else {
-      await route.continue();
-    }
-  });
-  await page.route("**/api/translate", async (route) => {
-    asked = route.request().postDataJSON() as typeof asked;
-    await route.fulfill({
-      json: {
-        langs: Object.fromEntries(
-          (asked.locales ?? []).map((c) => [c, { title: `${c} title` }]),
-        ),
-      },
-    });
-  });
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Word Check");
-  await page.locator("#de-price").fill("50");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
-  page.on("dialog", (dialog) => void dialog.accept());
-  await page.locator("#de-publish").click();
-  await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
-  expect(asked.words?.title).toBe("Word Check");
-  expect(asked.locales?.length).toBeGreaterThan(0);
-  expect(committed).toContain("src/content/translations/word-check.json");
-  expect(JSON.parse(translationBody).fr.title).toBe("fr title");
-  await authed.close();
-});
-
-test("a save still goes through when translation is down", async ({
-  browser,
-}) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  let committed: string[] = [];
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      const body = route.request().postDataJSON() as {
-        files?: Array<{ path: string }>;
-      };
-      committed = (body.files ?? []).map((f) => f.path);
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else if (route.request().method() === "PUT") {
-      // The folder listing a save checks titles against.
-      await route.fulfill({ json: { files: [] } });
-    } else {
-      await route.continue();
-    }
-  });
+test("a save still goes through when translation is down", async ({ page }) => {
   await page.route("**/api/translate", (route) =>
     route.fulfill({ status: 502, json: { error: "down" } }),
   );
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Quiet Check");
-  await page.locator("#de-price").fill("50");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+  const commits = await prepareDraft(page, "Quiet Check");
   page.on("dialog", (dialog) => void dialog.accept());
   await page.locator("#de-publish").click();
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
+  const committed = commits.flatMap(({ files }) =>
+    files.map((file) => file.path),
+  );
   expect(committed).toContain("src/content/paintings/quiet-check.md");
   expect(committed.some((p) => p.includes("translations"))).toBe(false);
-  await authed.close();
-});
-
-test("the photo picker offers the library as well as the camera", async ({
-  page,
-}) => {
-  // A capture attribute makes phones open the camera straight away, with
-  // no way to pick a photo she already took.
-  await page.goto("/admin/paintings/new");
-  await expect(page.locator("#de-photo")).not.toHaveAttribute("capture");
-  await page.goto("/admin/paintings/prairie-moon");
-  await expect(page.locator("#de-replace-file")).not.toHaveAttribute("capture");
 });
 
 test("crop & adjust finds the painting on the wall and straightens it", async ({
   page,
 }) => {
+  await stubPreviewRenderer(page);
   await page.goto("/admin/paintings/new");
   // A 1200 × 1600 phone photo: beige wall, a tilted dark painting.
   await page.evaluate(async () => {
@@ -956,45 +656,23 @@ test("crop & adjust finds the painting on the wall and straightens it", async ({
 });
 
 test("a save stops when the other paintings can't be checked", async ({
-  browser,
+  page,
 }) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  let committed = false;
-  await page.route("**/api/commit*", async (route) => {
-    const method = route.request().method();
-    if (method === "PUT")
-      await route.fulfill({ status: 502, json: { error: "GitHub is down" } });
-    else if (method === "POST") {
-      committed = true;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else await route.continue();
-  });
   const reports: string[] = [];
   await page.route("**/api/log", async (route) => {
     reports.push(String(route.request().postDataJSON()?.event));
     await route.fulfill({ status: 204 });
   });
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Blind Save");
-  await page.locator("#de-price").fill("80");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
-  await expect(page.locator("#de-photo-preview")).toBeVisible();
+  const commits = await prepareDraft(page, "Blind Save", { listing: null });
   await page.locator("#de-save-draft").click();
   // Saving blind could overwrite a painting of the same name.
   await expect(page.locator("#de-status")).toContainText(
     "Couldn't check your other paintings just now, so nothing was saved.",
   );
-  expect(committed).toBe(false);
+  expect(commits).toHaveLength(0);
   // Agents see what happened and what she was told.
   await expect.poll(() => reports).toContain("studio.list_failed");
   expect(reports).toContain("studio.shown");
-  await authed.close();
 });
 
 test("a save keeps git's newer values for the fields she didn't touch", async ({

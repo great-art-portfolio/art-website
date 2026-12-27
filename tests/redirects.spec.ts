@@ -10,20 +10,20 @@ const redirects: Array<[string, string]> = [
   ["/paintings/2510x2478", "/paintings/indigo-tide"],
   ["/paintings/2769x2745", "/paintings/shoreline"],
   ["/paintings/IMG_5667", "/paintings/prairie-moon"],
+  ["/admin/views", "/admin/metrics"],
 ];
 
-for (const [from, to] of redirects) {
-  test(`legacy URL ${from} redirects to ${to}`, async ({ request }) => {
+test("legacy painting and studio links redirect permanently", async ({
+  request,
+}) => {
+  for (const [from, to] of redirects) {
     const res = await request.get(from, { maxRedirects: 0 });
-    expect([301, 308]).toContain(res.status());
-    expect(res.headers()["location"] ?? "").toContain(to);
-  });
-}
-
-test("renamed studio Views page redirects to Metrics", async ({ request }) => {
-  const res = await request.get("/admin/views", { maxRedirects: 0 });
-  expect([301, 308]).toContain(res.status());
-  expect(res.headers()["location"] ?? "").toContain("/admin/metrics");
+    expect([301, 308], from).toContain(res.status());
+    expect(
+      new URL(res.headers()["location"] ?? "", res.url()).pathname,
+      from,
+    ).toBe(to);
+  }
 });
 
 test("painting links answer directly, with no slash redirect", async ({

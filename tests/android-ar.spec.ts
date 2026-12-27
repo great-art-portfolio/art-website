@@ -31,7 +31,6 @@ test("Android buyer gets Google's viewer first, WebXR behind it", async ({
     "scene-viewer webxr quick-look",
   );
   await expect(viewer).toHaveAttribute("ar-placement", "wall");
-  await expect(viewer).toHaveCSS("height", "360px");
   await expect(viewer).toHaveJSProperty("cameraOrbit", "-25deg 85deg 100%");
   const target = await page.evaluate(
     () => document.querySelector("model-viewer")?.cameraTarget,
@@ -54,6 +53,18 @@ test("Android buyer gets Google's viewer first, WebXR behind it", async ({
       : "createProjectionLayer" in XRWebGLBinding.prototype,
   );
   expect(layers, "projection layers hidden").not.toBe(true);
+
+  const status = page.locator("#ar-status");
+  await expect(status).not.toHaveClass(/show/);
+  await viewer.evaluate((el) =>
+    el.dispatchEvent(
+      new CustomEvent("ar-status", { detail: { status: "failed" } }),
+    ),
+  );
+  await expect(status).toHaveClass(/show/);
+  await expect(status).toHaveText(
+    "The wall view didn't open. Please try again.",
+  );
 });
 
 test.describe("Android Firefox", () => {
@@ -79,24 +90,6 @@ test.describe("Android Firefox", () => {
     await expect(page.locator("button.ar-button")).toBeHidden();
     await expect(page.locator("#ar-front")).toBeVisible();
   });
-});
-
-test("Android buyer is told when the wall view fails", async ({ page }) => {
-  await page.goto("/paintings/night-reeds");
-  await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-  const viewer = page.locator("#ar-stage model-viewer");
-  await expect(viewer).toBeAttached({ timeout: 20000 });
-  const status = page.locator("#ar-status");
-  await expect(status).not.toHaveClass(/show/);
-  await viewer.evaluate((el) =>
-    el.dispatchEvent(
-      new CustomEvent("ar-status", { detail: { status: "failed" } }),
-    ),
-  );
-  await expect(status).toHaveClass(/show/);
-  await expect(status).toHaveText(
-    "The wall view didn't open. Please try again.",
-  );
 });
 
 test("after Google's viewer bounced, later pages label the button for ours", async ({

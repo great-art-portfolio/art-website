@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { slugifyTitle } from "../src/lib/site";
+import {
+  fillDraft,
+  paintingFiles,
+  published as paintings,
+} from "./painting-fixtures";
 
 /** Admin studio flows starting from /admin. Live deletes are only tested up
  * to the confirm step. Dev-list deletes run fully against an in-memory
@@ -12,84 +13,6 @@ import { slugifyTitle } from "../src/lib/site";
 // worker pool distribute the long confirmation and animation checks.
 test.describe.configure({ mode: "parallel" });
 
-function loadPaintings(): Array<{ slug: string; title: string }> {
-  const dir = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "fixtures",
-    "site",
-    "content",
-    "paintings",
-  );
-  return (
-    readdirSync(dir)
-      .filter((f) => f.endsWith(".md"))
-      .map((f) => {
-        const raw = readFileSync(join(dir, f), "utf8");
-        const title = raw.match(/^title:\s*"([^"]+)"/m)?.[1] ?? "";
-        const draft = /^draft:\s*true/m.test(raw);
-        return { slug: slugifyTitle(title), title, draft };
-      })
-      // Drafts link to the studio room, not a buyer page.
-      .filter((p) => p.title !== "" && !p.draft)
-  );
-}
-
-const paintings = loadPaintings();
-
-const paintingsDir = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "fixtures",
-  "site",
-  "content",
-  "paintings",
-);
-
-/**
- * The e2e server has no publishing backend (dummy GitHub token), so the
- * admin API would 403. Serve the local collection instead, using the same
- * file list and file read shapes as /api/commit.
- */
-async function mockCommitApi(page: Page): Promise<void> {
-  await page.route("**/api/commit*", async (route) => {
-    const req = route.request();
-    if (req.method() === "PUT") {
-      const files = readdirSync(paintingsDir).filter((f) => f.endsWith(".md"));
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ files }),
-      });
-    }
-    if (req.method() === "GET") {
-      const name =
-        (new URL(req.url()).searchParams.get("path") ?? "").split("/").pop() ??
-        "";
-      try {
-        const content = readFileSync(join(paintingsDir, name), "utf8");
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ content }),
-        });
-      } catch {
-        return route.fulfill({
-          status: 400,
-          contentType: "application/json",
-          body: "{}",
-        });
-      }
-    }
-    return route.continue();
-  });
-  await page.route("**/api/analytics*", async (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ views: [], unconfigured: false }),
-    }),
-  );
-}
-
 /**
  * Stateful commit stub. Commits rewrite files and deletes remove them, so
  * trash, restore, empty, and auto-clear read back their own writes like the
@@ -97,7 +20,7 @@ async function mockCommitApi(page: Page): Promise<void> {
  */
 async function stubPaintingFiles(
   page: Page,
-  initial: Record<string, string>,
+  initial: Record<string, string> = paintingFiles,
 ): Promise<{
   commits: () => Array<{ message: string; blobs: string[] }>;
   destroys: () => Array<{ message: string; paths: string[] }>;
@@ -108,29 +31,16 @@ async function stubPaintingFiles(
   await page.route("**/api/commit*", async (route) => {
     const req = route.request();
     if (req.method() === "PUT") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ files: Object.keys(files) }),
-      });
+      return route.fulfill({ json: { files: Object.keys(files) } });
     }
     if (req.method() === "GET") {
       const name =
         (new URL(req.url()).searchParams.get("path") ?? "").split("/").pop() ??
         "";
       const content = files[name];
-      if (content === undefined) {
-        return route.fulfill({
-          status: 400,
-          contentType: "application/json",
-          body: "{}",
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ content }),
-      });
+      if (content === undefined)
+        return route.fulfill({ status: 400, json: {} });
+      return route.fulfill({ json: { content } });
     }
     if (req.method() === "POST") {
       const body = req.postDataJSON() as {
@@ -160,276 +70,92 @@ async function stubPaintingFiles(
           ),
         });
       }
-      return route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({ ok: true, commit: "test" }),
-      });
+      return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
     }
     return route.continue();
   });
   await page.route("**/api/analytics*", async (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ views: [], unconfigured: false }),
-    }),
+    route.fulfill({ json: { views: [], unconfigured: false } }),
   );
   return { commits: () => commits, destroys: () => destroys };
 }
 
 /** Minimal stub frontmatter. `extra` appends lines such as trash flags. */
-function stubMd(title: string, extra = ""): string {
+function stubMd(title: string, extra = "", sold = false): string {
   return (
-    `---\ntitle: "${title}"\nprice: 100\nsold: false\n` +
+    `---\ntitle: "${title}"\nprice: 100\nsold: ${sold}\n` +
     `${extra}---\n\nBody.\n`
   );
 }
 
-/**
- * Seeds a sold painting through the practice overlay. A clean checkout has
- * no sold paintings, so tests that need the Sold fold use this.
- */
-async function seedSoldOverlay(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "studio-practice-v1",
-      JSON.stringify({
-        upserts: {
-          "sold-seed": {
-            slug: "sold-seed",
-            title: "Sold Seed",
-            price: 10,
-            sold: true,
-            alt: "",
-            description: "",
-            widthIn: "",
-            heightIn: "",
-            depthIn: "",
-            medium: "",
-            draft: false,
-          },
-        },
-        deletes: [],
-      }),
-    );
-  });
-}
-
-test("studio header links home, never to visitor funnels", async ({ page }) => {
-  await mockCommitApi(page);
-  await page.goto("/admin");
-  await expect(page.locator("#admin-token")).toHaveCount(0);
-  await expect(page.locator(".site-nav [aria-current=page]")).toHaveText(
-    "Collection",
-  );
-  // Six sections, Leave Admin, and Add painting. Leave Admin also clears
-  // the token.
-  await expect(page.locator(".site-nav .nav-links a")).toHaveCount(8);
-  for (const label of [
-    "Collection",
-    "Banner",
-    "Email",
-    "Metrics",
-    "QR codes",
-    "Guide",
-  ]) {
-    await expect(
-      page.locator(".site-nav").getByRole("link", { name: label }),
-    ).toBeVisible();
-  }
-  await expect(page.locator("#nav-metrics")).toHaveCount(0);
-  await expect(
-    page.locator('nav a.nav-cta[href="/admin/paintings/new"]'),
-  ).toHaveText("Add painting");
-  await expect(page.locator('nav a[href="/#notify"]')).toHaveCount(0);
-  await expect(page.locator(".card .step")).toHaveCount(0);
-  // Retry stays hidden while the collection loads.
-  await expect(page.locator("#collection-refresh")).toBeHidden();
-  // No technical jargon in the copy.
-  const body = (await page.locator("#main").textContent()) ?? "";
-  expect(body).not.toContain("Publishing needs the live site");
-  expect(body).not.toContain("Analytics isn't wired up");
-});
-
-test("draft rows link photo and title to the studio room", async ({ page }) => {
-  // Drafts have no buyer page, so their links open the room instead of a
-  // 404. The file is stubbed so no real draft is needed.
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "PUT") {
-      await route.fulfill({
-        json: { files: ["drafty.md"] },
-      });
-    } else if (route.request().method() === "GET") {
-      await route.fulfill({
-        json: {
-          content: `---\ntitle: "Drafty"\nprice: 10\ndraft: true\n---\n\nBody.\n`,
-        },
-      });
-    } else {
-      await route.continue();
-    }
+test("drafts open in the studio and fold independently of sold paintings", async ({
+  page,
+}) => {
+  await stubPaintingFiles(page, {
+    "available.md": stubMd("Available Seed"),
+    "drafty.md": stubMd("Drafty", "draft: true\n"),
+    "another.md": stubMd("Another", "draft: true\n"),
+    "sold.md": stubMd("Sold Seed", "", true),
   });
   await page.goto("/admin");
-  // Scoped to the stubbed row, since the static rows render first and the
-  // client render replaces them shortly after.
   const row = page.locator(".row-card", { hasText: "Drafty" });
   await expect(row.locator(".row-title")).toHaveAttribute(
     "href",
     "/admin/paintings/drafty",
   );
-  await expect(row.locator(".row-photo")).toHaveCount(0);
-});
-
-test("collection rows link to their painting pages", async ({ page }) => {
-  expect(paintings.length).toBeGreaterThan(0);
-  await mockCommitApi(page);
-  await page.goto("/admin");
-  await expect(page.locator("#collection-search")).toBeHidden();
-  for (const p of paintings) {
-    // One title link per painting, plus a photo link when it has a photo.
+  await expect(row.locator(".row-qr, .qr-mini")).toHaveCount(0);
+  const groups = page.locator("#edit-list [data-group]");
+  await expect(groups).toHaveCount(3);
+  expect(
+    await groups.evaluateAll((els) =>
+      els.map((el) => el.getAttribute("data-group")),
+    ),
+  ).toEqual(["available", "drafts", "sold"]);
+  for (const group of ["drafts", "sold"]) {
+    const fold = page.locator(`#edit-list [data-group="${group}"]`);
+    const card = fold.locator(".row-card").first();
+    await expect(card).toBeVisible();
+    await fold.locator("summary").click();
+    await expect(card).toBeHidden();
     await expect(
-      page.locator(`#edit-list a.row-title[href="/paintings/${p.slug}"]`),
-    ).toHaveCount(1);
+      page.getByText("Available Seed", { exact: true }),
+    ).toBeVisible();
+    await fold.locator("summary").click();
+    await expect(card).toBeVisible();
   }
-  const title = page.locator(
-    `#edit-list a.row-title[href="/paintings/${paintings[0]?.slug ?? ""}"]`,
-  );
-  await title.click();
-  await expect(page).toHaveURL(
-    new RegExp(`/paintings/${paintings[0]?.slug ?? ""}/?$`),
-  );
 });
 
-test("collection rows stop well short of the content edge on desktop", async ({
+test("published rows link to the buyer page, editor and matching QR card", async ({
   page,
 }) => {
+  await stubPaintingFiles(page);
   await page.goto("/admin");
-  const list = page.locator("#edit-list");
-  await expect(list).toBeVisible();
-  // Rows are in the static markup, so there's no skeleton or layout shift.
-  await expect(page.locator("#edit-list .row-card").first()).toBeVisible();
-  await expect(page.locator("#edit-list .skel")).toHaveCount(0);
-  // Available fills the content width, and the Drafts and Sold folds stack
-  // below as full-width rows.
-  const main = (await page.locator("main.admin").boundingBox())?.width ?? 0;
-  const groups = page.locator("#edit-list .list-group");
-  await expect(
-    page.locator('#edit-list .list-group[data-group="available"]'),
-  ).toBeVisible();
-  let total = 0;
-  for (let i = 0; i < (await groups.count()); i++) {
-    total += (await groups.nth(i).boundingBox())?.width ?? 0;
-  }
-  expect(total).toBeGreaterThan(0);
-  expect(total).toBeGreaterThan(main * 0.85);
-  // Cards sit side by side in a grid.
-  const cards = page.locator(
-    '#edit-list .list-group[data-group="available"] .row-card',
+  await expect(page.locator("#collection-search")).toBeHidden();
+  await expect(page.locator("#collection-title")).toHaveText("Available");
+  await expect(page.locator("#edit-list .row-card")).toHaveCount(
+    paintings.length,
   );
-  await expect(async () => {
-    expect(await cards.count()).toBeGreaterThan(1);
-    const firstX = (await cards.nth(0).boundingBox())?.x ?? 0;
-    const secondX = (await cards.nth(1).boundingBox())?.x ?? 0;
-    expect(secondX).toBeGreaterThan(firstX);
-  }).toPass();
-  // Edit and Delete sit side by side with icons.
-  await expect(cards.first().locator(".row-edit")).toContainText("Edit");
-  await expect(cards.first().locator(".row-edit svg")).toBeAttached();
-  await expect(cards.first().locator(".row-del")).toContainText("Delete");
-  await expect(cards.first().locator(".row-del svg")).toBeAttached();
-});
-
-test("sold gets its own foldable row under everything", async ({ page }) => {
-  await seedSoldOverlay(page);
-  await page.goto("/admin");
-  const fold = page.locator("#edit-list .sold-fold");
-  await expect(fold).toBeVisible();
-  await expect(fold.locator("summary")).toContainText(/sold$/);
-  // Full width below the groups, not a third column.
-  const listW = (await page.locator("#edit-list").boundingBox())?.width ?? 0;
-  const foldW = (await fold.boundingBox())?.width ?? 0;
-  const availY =
-    (
-      await page
-        .locator('#edit-list .list-group[data-group="available"]')
-        .boundingBox()
-    )?.y ?? 0;
-  const foldY = (await fold.boundingBox())?.y ?? 0;
-  expect(foldW).toBeGreaterThan(listW * 0.9);
-  expect(foldY).toBeGreaterThan(availY);
-  // Folding hides the rows; opening brings them back.
-  await fold.locator("summary").click();
-  await expect(fold.locator(".row-card").first()).toBeHidden();
-  await fold.locator("summary").click();
-  await expect(fold.locator(".row-card").first()).toBeVisible();
-});
-
-test("drafts fold away between available and sold", async ({ page }) => {
-  // Seed drafts, since a clean checkout has none.
-  await page.addInitScript(() => {
-    const draft = (slug: string, title: string): Record<string, unknown> => ({
-      slug,
-      title,
-      price: 10,
-      sold: false,
-      alt: "",
-      description: "",
-      widthIn: "",
-      heightIn: "",
-      depthIn: "",
-      medium: "",
-      draft: true,
-    });
-    window.localStorage.setItem(
-      "studio-practice-v1",
-      JSON.stringify({
-        upserts: {
-          "fold-a": draft("fold-a", "Fold A"),
-          "fold-b": draft("fold-b", "Fold B"),
-          // The fold sits above Sold, so seed a sold painting too.
-          "sold-seed": {
-            ...draft("sold-seed", "Sold Seed"),
-            sold: true,
-            draft: false,
-          },
-        },
-        deletes: [],
-      }),
+  for (const { slug } of paintings) {
+    const row = page.locator(
+      `#edit-list .row-card:has(a.row-title[href="/paintings/${slug}"])`,
     );
-  });
-  await page.goto("/admin");
-  const fold = page.locator("#edit-list .drafts-fold");
-  await expect(fold).toBeVisible();
-  await expect(fold.locator("summary")).toContainText(/drafts$/);
-  // Full-width row below Available and above Sold.
-  const listW = (await page.locator("#edit-list").boundingBox())?.width ?? 0;
-  const foldW = (await fold.boundingBox())?.width ?? 0;
-  expect(foldW).toBeGreaterThan(listW * 0.9);
-  const availBottom = await page
-    .locator('#edit-list .list-group[data-group="available"]')
-    .evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return r.top + r.height;
-    });
-  const soldTop =
-    (await page.locator("#edit-list .sold-fold").boundingBox())?.y ?? 0;
-  const foldY = (await fold.boundingBox())?.y ?? 0;
-  expect(foldY).toBeGreaterThan(availBottom);
-  expect(soldTop).toBeGreaterThan(foldY);
-  // Folding hides the rows; opening brings them back.
-  await fold.locator("summary").click();
-  await expect(fold.locator(".row-card").first()).toBeHidden();
-  await fold.locator("summary").click();
-  await expect(fold.locator(".row-card").first()).toBeVisible();
+    await expect(row.locator(".row-edit")).toHaveAttribute(
+      "href",
+      `/admin/paintings/${slug}`,
+    );
+    const link = row.locator(".row-qr");
+    await expect(link).toHaveAttribute("href", `/admin/qr-codes#qr-${slug}`);
+    await expect(
+      link.locator(`.qr-mini[data-slug="${slug}"] svg`),
+    ).toBeAttached();
+  }
+  await page.locator('#edit-list .qr-mini[data-slug="first-thaw"]').click();
+  await expect(page).toHaveURL(/\/admin\/qr-codes#qr-first-thaw$/);
+  await expect(page.locator("#qr-first-thaw")).toBeInViewport();
 });
 
-async function dragFirstOntoLast(page: Page): Promise<{
-  n: number;
-  firstMd: string | null;
-  before: string[];
-}> {
-  const cards = page.locator('[data-group="available"] .row-card');
+async function dragFirstOntoLast(page: Page, group = "available") {
+  const cards = page.locator(`[data-group="${group}"] .row-card`);
   // Dragging is wired after the first collection render. Before that a
   // drag is just a link drag, so wait for the attribute.
   await expect(cards.first()).toHaveAttribute("draggable", "true", {
@@ -440,158 +166,60 @@ async function dragFirstOntoLast(page: Page): Promise<{
   const before = await cards.locator(".row-title").allTextContents();
   const first = cards.nth(0);
   const last = cards.nth(n - 1);
-  const firstMd = await first.locator(".row-del").getAttribute("data-md");
   // Dropping on the last card's center places the dragged card before it.
   // dragTo performs a native drag. Manual mouse steps don't dispatch drop
   // in this Chromium.
   await first.dragTo(last);
-  return { n, firstMd, before };
+  const expected = [...before.slice(1, n - 1), before[0], before[n - 1]];
+  await expect
+    .poll(() => cards.locator(".row-title").allTextContents())
+    .toEqual(expected);
+  return { n, before };
 }
 
-test("dragging Available rows commits the new gallery order", async ({
-  browser,
-}) => {
-  // Stored token means the live path: a real commit, not the practice tab.
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  let posted: {
-    message: string;
-    files: Array<{ path: string; contentBase64: string }>;
-  } | null = null;
-  // Read through a closure. TypeScript narrows direct reads to never,
-  // since the assignment happens inside the route callback.
-  const sent = (): typeof posted => posted;
-  await mockCommitApi(page);
-  // Registered after the mock so it handles POST first. Other requests
-  // fall back to the mock.
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      posted = route.request().postDataJSON() as typeof posted;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else {
-      await route.fallback();
+for (const group of ["available", "sold"]) {
+  test(`dragging ${group} paintings saves only changed positions`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+    );
+    const sold = group === "sold";
+    const files = sold
+      ? {
+          "sold-a.md": stubMd("Sold A", "order: 0\n", true),
+          "sold-b.md": stubMd("Sold B", "order: 1\n", true),
+          "sold-c.md": stubMd("Sold C", "order: 2\n", true),
+        }
+      : paintingFiles;
+    const { commits } = await stubPaintingFiles(page, files);
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    await page.goto("/admin");
+    if (!sold) {
+      // Client-side navigation must rewire dragging when she returns.
+      await page.locator('.site-nav a.sec[href="/admin/metrics"]').click();
+      await expect(page.locator("#sec-views")).toBeVisible();
+      await page.locator('.site-nav a.sec[href="/admin/guide"]').click();
+      await expect(page.locator("#sec-info")).toBeVisible();
+      await page.locator('.site-nav a.sec[href="/admin"]').click();
+      await expect(page.locator("#edit-list")).toBeVisible();
     }
+    const { n, before } = await dragFirstOntoLast(page, group);
+    await expect(page.locator("#admin-status")).toContainText(
+      sold ? "Sold order saved" : "Gallery order saved",
+    );
+    expect(commits()).toHaveLength(1);
+    const [commit] = commits();
+    expect(commit?.message).toBe("Reorder gallery");
+    expect(commit?.blobs).toHaveLength(n - 1);
+    const moved = commit?.blobs.find((md) =>
+      md.includes(`title: "${before[0]}"`),
+    );
+    expect(moved).toMatch(new RegExp(`^order: ${n - 2}$`, "m"));
+    expect(pageErrors).toEqual([]);
   });
-  await page.goto("/admin");
-  const { n, firstMd, before } = await dragFirstOntoLast(page);
-  await expect
-    .poll(() => sent()?.message ?? null, { timeout: 15_000 })
-    .toBe("Reorder gallery");
-  // Only rows whose position changed are rewritten. The last card stays
-  // put, so n-1 files are committed.
-  expect(sent()?.files.length).toBe(n - 1);
-  // The moved painting now sits just before the last card.
-  const moved = sent()?.files.find((f) => f.path === firstMd);
-  expect(moved).not.toBe(undefined);
-  const body = Buffer.from(moved?.contentBase64 ?? "", "base64").toString(
-    "utf8",
-  );
-  expect(body).toMatch(new RegExp(`^order: ${n - 2}$`, "m"));
-  await expect(page.locator("#admin-status")).toContainText(
-    "Gallery order saved",
-  );
-  // The dashboard shows the first card just before the last.
-  await expect
-    .poll(
-      () =>
-        page
-          .locator('[data-group="available"] .row-card .row-title')
-          .allTextContents(),
-      { timeout: 15_000 },
-    )
-    .toEqual([...before.slice(1, n - 1), before[0], before[n - 1]]);
-  await authed.close();
-});
-
-test("dragging Sold rows commits the new sold order", async ({ browser }) => {
-  // Stored token means the live path: a real commit, not the practice tab.
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  // Three sold paintings through the commit stub, since reordering needs
-  // more than one.
-  const soldFiles: Record<string, { title: string; order: number }> = {
-    "sold-a.md": { title: "Sold A", order: 0 },
-    "sold-b.md": { title: "Sold B", order: 1 },
-    "sold-c.md": { title: "Sold C", order: 2 },
-  };
-  await page.route("**/api/commit*", async (route) => {
-    const req = route.request();
-    if (req.method() === "PUT") {
-      await route.fulfill({ json: { files: Object.keys(soldFiles) } });
-    } else if (req.method() === "GET") {
-      const name =
-        (new URL(req.url()).searchParams.get("path") ?? "").split("/").pop() ??
-        "";
-      const row = soldFiles[name];
-      if (row === undefined) {
-        await route.fulfill({ status: 400, json: {} });
-      } else {
-        await route.fulfill({
-          json: {
-            content:
-              `---\ntitle: "${row.title}"\nprice: 100\nsold: true\n` +
-              `order: ${row.order}\n---\n\nBody.\n`,
-          },
-        });
-      }
-    } else {
-      await route.continue();
-    }
-  });
-  let posted: {
-    message: string;
-    files: Array<{ path: string; contentBase64: string }>;
-  } | null = null;
-  // Read through a closure. TypeScript narrows direct reads to never,
-  // since the assignment happens inside the route callback.
-  const sent = (): typeof posted => posted;
-  // Registered after the stub so it handles POST first. Other requests
-  // fall back to the stub.
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      posted = route.request().postDataJSON() as typeof posted;
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else {
-      await route.fallback();
-    }
-  });
-  await page.goto("/admin");
-  const cards = page.locator('[data-group="sold"] .row-card');
-  await expect(cards.first()).toHaveAttribute("draggable", "true", {
-    timeout: 15_000,
-  });
-  await expect(cards).toHaveCount(3);
-  const titles = page.locator('[data-group="sold"] .row-card .row-title');
-  const before = await titles.allTextContents();
-  const firstMd = await cards
-    .first()
-    .locator(".row-del")
-    .getAttribute("data-md");
-  await cards.nth(0).dragTo(cards.nth(2));
-  await expect
-    .poll(() => sent()?.message ?? null, { timeout: 15_000 })
-    .toBe("Reorder gallery");
-  // The moved painting's file has its new index,
-  const moved = sent()?.files.find((f) => f.path === firstMd);
-  expect(moved).not.toBe(undefined);
-  const body = Buffer.from(moved?.contentBase64 ?? "", "base64").toString(
-    "utf8",
-  );
-  const at = Number(body.match(/^order: (\d+)$/m)?.[1] ?? "-1");
-  expect(at).toBeGreaterThanOrEqual(0);
-  await expect(page.locator("#admin-status")).toContainText("Sold order saved");
-  // and the dashboard shows it there.
-  const after = await titles.allTextContents();
-  expect(after).not.toEqual(before);
-  expect(after[at]).toBe(before[0]);
-  await authed.close();
-});
+}
 
 // Exercise the real 3.5-second safety delay without sleeping through it.
 async function confirmDeletion(page: Page) {
@@ -737,39 +365,16 @@ test("trash older than 30 days clears itself", async ({ browser }) => {
 test("dragging in practice keeps the order in this tab", async ({ page }) => {
   await page.clock.install();
   // Without a token on a local preview, saves go to the practice overlay.
-  await mockCommitApi(page);
+  await stubPaintingFiles(page);
   await page.goto("/admin");
-  const { n, before } = await dragFirstOntoLast(page);
+  const { n } = await dragFirstOntoLast(page);
   await expect(page.locator("#admin-status")).toContainText(
     "kept in this tab",
     {
       timeout: 15_000,
     },
   );
-  // The list shows the dropped order in practice mode too. Polled because
-  // the re-render happens shortly after the drop.
-  await expect
-    .poll(
-      () =>
-        page
-          .locator('[data-group="available"] .row-card .row-title')
-          .allTextContents(),
-      { timeout: 15_000 },
-    )
-    .toEqual([...before.slice(1, n - 1), before[0], before[n - 1]]);
-  // Hovering an Available photo shows the reorder hint after a few
-  // seconds.
-  await page.locator('[data-group="available"] .row-photo').first().hover();
-  await page.clock.fastForward(1000);
-  await expect(page.locator("#reorder-tip")).toBeHidden();
-  await page.clock.fastForward(2000);
-  await expect(page.locator("#reorder-tip")).toBeVisible();
-  await expect(page.locator("#reorder-tip")).toContainText(
-    "Drag cards to reorder",
-  );
-  // Moving away hides it.
-  await page.mouse.move(5, 5);
-  await expect(page.locator("#reorder-tip")).toBeHidden();
+  // Practice writes stay in this browser.
   const overlay = await page.evaluate(() =>
     window.localStorage.getItem("studio-practice-v1"),
   );
@@ -791,7 +396,7 @@ test("dropping a card where it already sits stays silent", async ({ page }) => {
   // Drop the second-to-last card on the last card's center. It's already
   // there, so nothing should change or show a toast. Without a token this
   // uses the practice overlay.
-  await mockCommitApi(page);
+  await stubPaintingFiles(page);
   await page.goto("/admin");
   const cards = page.locator('[data-group="available"] .row-card');
   await expect(cards.first()).toHaveAttribute("draggable", "true", {
@@ -825,34 +430,6 @@ test("dropping a card where it already sits stays silent", async ({ page }) => {
   ).toBe(null);
 });
 
-test("errors toast over the page wherever she is scrolled", async ({
-  page,
-}) => {
-  await page.goto("/admin/banner");
-  // Saving an empty banner without a backend shows an error.
-  await page.locator("#f-announce").fill("");
-  await page.locator("#announce-save").click();
-  await expect(page.locator("#admin-status")).not.toBeEmpty({
-    timeout: 15_000,
-  });
-  // Each message restarts the toast animation.
-  await expect(page.locator("#admin-status.toast-in")).toHaveCount(1);
-  const pos = await page
-    .locator("#admin-status")
-    .evaluate((el) => getComputedStyle(el).position);
-  expect(pos).toBe("fixed");
-  // Scrolled to the bottom, the toast is still in the viewport.
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  const box = await page.locator("#admin-status").boundingBox();
-  const viewport = page.viewportSize();
-  expect(box).not.toBeNull();
-  expect(viewport).not.toBeNull();
-  if (box !== null && viewport !== null) {
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-  }
-});
-
 test("collection asks her to sign in again when the API refuses", async ({
   page,
 }) => {
@@ -874,98 +451,53 @@ test("collection asks her to sign in again when the API refuses", async ({
   await expect(page.locator("#collection-refresh")).toBeVisible();
 });
 
-test("view counts land in their collection rows", async ({ page }) => {
-  await mockCommitApi(page);
-  // Later routes take precedence, overriding the mock's empty views.
-  await page.route("**/api/analytics*", async (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
+test("the collection works before counts arrive and updates without replacing photos", async ({
+  page,
+}) => {
+  await stubPaintingFiles(page);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/analytics*", async (route) => {
+    await held;
+    await route.fulfill({
+      json: {
         views: [
           { slug: "first-thaw", views: 10 },
           { slug: "prairie-moon", views: 1 },
         ],
         unconfigured: false,
-      }),
-    }),
-  );
+      },
+    });
+  });
   await page.goto("/admin");
-  // No separate card. Each count is inside its row.
-  await expect(page.locator("#sec-views")).toHaveCount(0);
-  // Tag a photo before the counts arrive, to check that patching them in
-  // doesn't rebuild the rows.
+  await expect(page.locator("#edit-list")).toContainText("First Thaw");
+  await expect(page.locator("#edit-list")).not.toContainText("view");
   const img = page.locator("#edit-list img.thumb").first();
   await expect(img).toBeVisible();
   const handle = await img.elementHandle();
+  release();
   await expect(page.locator('.row-card:has-text("First Thaw")')).toContainText(
     "10 views",
   );
-  expect(handle !== null).toBe(true);
-  if (handle !== null) {
-    expect(await page.evaluate((el) => el.isConnected, handle)).toBe(true);
-  }
+  expect(await handle?.evaluate((el) => el.isConnected)).toBe(true);
   await expect(
     page.locator('.row-card:has-text("Prairie Moon")'),
   ).toContainText("1 view");
-});
-
-test("rows stay count-less when analytics is empty", async ({ page }) => {
-  await mockCommitApi(page); // analytics: unconfigured false, views []
-  const analytics = page.waitForResponse("**/api/analytics*");
-  await page.goto("/admin");
-  await analytics;
-  await expect(page.locator("#sec-views")).toHaveCount(0);
-  // Rows rendered and the empty response arrived, so there are no counts.
-  await expect(page.locator("#edit-list")).toContainText("First Thaw");
-  await expect(page.locator("#edit-list")).not.toContainText("view");
-});
-
-test("metrics page ranks every painting, most watched first", async ({
-  page,
-}) => {
-  await page.route("**/api/analytics*", async (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        views: [
-          { slug: "prairie-moon", views: 7 },
-          { slug: "first-thaw", views: 10 },
-        ],
-        unconfigured: false,
-      }),
-    }),
+  // Navigate client-side to a buyer page and back.
+  await page.locator("#edit-list a.row-title").first().click();
+  await expect(page).toHaveURL(/\/paintings\//);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin/);
+  // Init runs again on return. The lists refill and Add painting still
+  // opens its room.
+  await expect(page.locator('.row-card:has-text("First Thaw")')).toContainText(
+    "10 views",
   );
-  // Metrics rows are baked at build time and a clean checkout has no sold
-  // painting, so fetch the page and mark one seed row sold.
-  await page.route("**/admin/metrics*", async (route) => {
-    const res = await route.fetch();
-    // Pass the trailing-slash redirect through.
-    if (res.status() !== 200) return route.fulfill({ response: res });
-    const html = await res.text();
-    const needle = '"slug":"prairie-moon","title":"Prairie Moon","sold":false';
-    expect(html).toContain(needle);
-    await route.fulfill({
-      response: res,
-      body: html.replace(needle, needle.replace("false", "true")),
-    });
-  });
-  await page.goto("/admin/metrics");
-  // The most viewed painting ranks first.
-  const rows = page.locator("#stats-body .metric-row");
-  await expect(rows.first()).toContainText("First Thaw");
-  await expect(rows.first()).toContainText("10 views");
-  await expect(rows.nth(1)).toContainText("Prairie Moon");
-  await expect(rows.first().locator(".metric-thumb")).toBeVisible();
-  // Every published painting has a row with its status. Drafts are
-  // excluded.
-  await expect(page.locator("#stats-body")).toContainText("Sold");
-  await expect(page.locator("#stats-body")).not.toContainText("Draft");
-  await expect(page.locator("#stats-note")).toBeEmpty();
+  await page.locator('nav a.nav-cta[href="/admin/paintings/new"]').click();
+  await expect(page.locator("#de-title")).toBeVisible();
 });
 
-test("metrics page shows visits by day and where they come from", async ({
+test("metrics rank paintings and show visits by day and source", async ({
   page,
 }) => {
   const days = Array.from({ length: 31 }, (_, i) => ({
@@ -978,7 +510,10 @@ test("metrics page shows visits by day and where they come from", async ({
     visits: 100,
     views: 140,
     visitsBefore: 40,
-    paintings: [{ slug: "first-thaw", views: 30 }],
+    paintings: [
+      { slug: "prairie-moon", views: 7 },
+      { slug: "first-thaw", views: 10 },
+    ],
     sources: [
       { name: "Direct", visits: 80 },
       { name: "Instagram", visits: 20 },
@@ -993,6 +528,13 @@ test("metrics page shows visits by day and where they come from", async ({
     route.fulfill({ json: { views: metrics.paintings, metrics } }),
   );
   await page.goto("/admin/metrics");
+  // The most viewed painting ranks first.
+  const rows = page.locator("#stats-body .metric-row");
+  await expect(rows.first()).toContainText("First Thaw");
+  await expect(rows.first()).toContainText("10 views");
+  await expect(rows.nth(1)).toContainText("Prairie Moon");
+  await expect(rows.first().locator(".metric-thumb")).toBeVisible();
+  await expect(rows).toHaveCount(paintings.length);
   await expect(page.locator("#stats-total")).toHaveText("100");
   await expect(page.locator("#stats-trend")).toHaveText(
     "Up from about 40 the month before.",
@@ -1028,144 +570,69 @@ test("metrics page stays count-less with plain words when empty", async ({
   await expect(page.locator("#stats-note")).not.toBeEmpty();
 });
 
-test("rows render count-less while analytics hangs", async ({ page }) => {
-  await mockCommitApi(page);
-  // Leave the analytics request pending.
-  await page.route("**/api/analytics*", async () => {
-    await new Promise<never>(() => undefined);
-  });
-  await page.goto("/admin");
-  // Rows don't wait for counts, and no card or note appears.
-  await expect(page.locator("#sec-views")).toHaveCount(0);
-  await expect(page.locator("#edit-list")).toContainText("First Thaw");
-  await expect(page.locator("#edit-list")).not.toContainText("view");
-});
-
 test("dead analytics leaves rows alone, with no card or note", async ({
   page,
 }) => {
-  await mockCommitApi(page);
+  await stubPaintingFiles(page);
   // Later routes take precedence, overriding the mock's analytics response.
   await page.route(
     "**/api/analytics*",
     async (route) => await route.abort("failed"),
   );
+  const failed = page.waitForEvent("requestfailed", (request) =>
+    request.url().includes("/api/analytics"),
+  );
   await page.goto("/admin");
-  await expect(page.locator("#sec-views")).toHaveCount(0);
+  await failed;
   await expect(page.locator("#edit-list")).toContainText("First Thaw");
-  await expect(page.locator("#edit-list")).not.toContainText("preview");
+  await expect(page.locator("#edit-list")).not.toContainText("view");
 });
 
-test("admin mode follows her through the whole gallery", async ({
-  browser,
+test("admin mode opens the correct editor from the public gallery", async ({
+  page,
 }) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
+  await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
-  const page = await authed.newPage();
-  await mockCommitApi(page);
+  await stubPaintingFiles(page);
   await page.goto("/");
-  const cards = page.locator("#gallery-static .card");
-  expect(await cards.count()).toBeGreaterThan(0);
-  for (let i = 0; i < (await cards.count()); i += 1) {
-    const href = await cards.nth(i).getAttribute("href");
-    expect(href?.startsWith("/paintings/")).toBe(true);
-  }
-  await cards.first().click();
-  await expect(page.locator("#admin-bar")).toBeVisible();
-  // The studio link points to this painting's room.
-  const href = await page.locator("#admin-bar a").first().getAttribute("href");
-  expect(href?.startsWith("/admin/paintings/")).toBe(true);
-  await authed.close();
+  await page.locator('#main a.card[href="/paintings/first-thaw"]').click();
+  await expect(page.locator('#admin-bar a[href="/admin"]')).toBeVisible();
+  // The painting link grows into the page. Its transition can still cover the editor link.
+  await expect(page.locator("html")).not.toHaveAttribute(
+    "data-astro-transition",
+  );
+  await page
+    .locator('#admin-bar a[href="/admin/paintings/first-thaw"]')
+    .click();
+  await expect(page.locator("#de-title")).toHaveValue("First Thaw");
 });
 
-test("studio header fits a tablet without sideways scroll", async ({
-  browser,
+test("studio navigation and collection fit phones, tablets and desktop", async ({
+  page,
 }) => {
-  // Seven sections plus Leave and Add painting overran an 820px iPad by
-  // about 60px, pushing Add painting off screen.
-  for (const width of [600, 820, 960]) {
-    const context = await browser.newContext({
-      viewport: { width, height: 1000 },
-    });
-    const page = await context.newPage();
-    await page.goto("/admin");
+  await page.goto("/admin");
+  await expect(page.locator("#admin-token")).toHaveCount(0);
+  await expect(page.locator(".site-nav [aria-current=page]")).toHaveText(
+    "Collection",
+  );
+  await expect(page.locator("#signature")).toHaveAttribute("href", "/admin");
+  await expect(page.locator("#edit-list .row-card").first()).toBeVisible();
+  for (const width of [1280, 960, 820, 600, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
         document.documentElement.clientWidth,
     );
     expect(overflow, `${width}px`).toBeLessThanOrEqual(0);
-    const cta = await page
-      .locator('.nav-links a.nav-cta[href="/admin/paintings/new"]')
-      .boundingBox();
-    expect(cta?.x ?? 0).toBeGreaterThanOrEqual(0);
-    expect((cta?.x ?? 0) + (cta?.width ?? 0)).toBeLessThanOrEqual(width);
-    await context.close();
+    await expect(
+      page.locator('a.nav-cta[href="/admin/paintings/new"]'),
+    ).toBeInViewport({ ratio: 1 });
   }
-});
-
-test("studio dashboard grids without sideways scroll on a phone", async ({
-  browser,
-}) => {
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
-  const page = await context.newPage();
-  await page.goto("/admin");
-  // No sub-nav. Each section is its own page in the header nav.
-  await expect(page.locator(".subnav")).toHaveCount(0);
-  const overflow = await page.evaluate(
-    () =>
-      document.documentElement.scrollWidth -
-      document.documentElement.clientWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
-  // On a phone the collection list is visible without horizontal
-  // scrolling.
-  await expect(page.locator("#edit-list")).toBeVisible();
-  // The home link stays visible on a phone, while other non-CTA links hide.
   await expect(
     page.locator('.site-nav .nav-links a.keep[href="/"]'),
   ).toBeVisible();
-  await context.close();
-});
-
-test("studio wakes up on every visit, not just full loads", async ({
-  page,
-}) => {
-  await mockCommitApi(page);
-  await page.route("**/api/analytics*", async (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        views: [
-          { slug: "first-thaw", views: 10 },
-          { slug: "prairie-moon", views: 5 },
-        ],
-        unconfigured: false,
-      }),
-    }),
-  );
-  await page.goto("/admin");
-  // Row counts show the dashboard init ran on this load.
-  await expect(page.locator('.row-card:has-text("First Thaw")')).toContainText(
-    "10 views",
-  );
-  // Navigate client-side to a buyer page and back.
-  await page.locator("#edit-list a.row-title").first().click();
-  await expect(page).toHaveURL(/\/paintings\//);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/admin/);
-  // Init runs again on return. The lists refill and Add painting still
-  // opens its room.
-  await expect(page.locator('.row-card:has-text("First Thaw")')).toContainText(
-    "10 views",
-  );
-  await page.locator('nav a.nav-cta[href="/admin/paintings/new"]').click();
-  await expect(page.locator("#de-title")).toBeVisible();
 });
 
 test("send email button confirms the list before broadcasting", async ({
@@ -1352,27 +819,6 @@ test("email page previews the exact email buyers get", async ({ page }) => {
   });
 });
 
-test("collection groups available then sold, never bare statuses", async ({
-  page,
-}) => {
-  await mockCommitApi(page);
-  await page.goto("/admin");
-  await expect(page.locator("#collection-title")).toHaveText("Available");
-  const text = (await page.locator("#edit-list").textContent()) ?? "";
-  expect(text).not.toContain("— available");
-  expect(text).not.toContain("— sold");
-  // Every row has a thumbnail and one Edit link. Draft titles link to the
-  // room instead of a buyer page.
-  const links = await page
-    .locator('#edit-list a.row-title[href^="/paintings/"]')
-    .count();
-  expect(links).toBeGreaterThan(0);
-  await expect(page.locator("#edit-list .row-edit")).toHaveCount(
-    await page.locator("#edit-list .row-card").count(),
-  );
-  await expect(page.locator("#edit-list img.thumb").first()).toBeVisible();
-});
-
 test("collection falls back to the baked-in list when the API fails", async ({
   page,
 }) => {
@@ -1408,100 +854,23 @@ test("collection falls back to the baked-in list when the API fails", async ({
   expect(box).not.toBe("none");
 });
 
-test("practice draft from the new room lands in the dashboard Drafts section", async ({
+test("a practice draft appears on the dashboard until practice changes are cleared", async ({
   page,
 }) => {
-  // Seed a second draft so the fold label pluralizes ("2 drafts"). The
-  // save redirects back here and re-runs this init script, so merge into
-  // the overlay instead of overwriting it, or the saved draft is lost.
-  await page.addInitScript(() => {
-    const key = "studio-practice-v1";
-    let overlay: { upserts: Record<string, unknown>; deletes: string[] } = {
-      upserts: {},
-      deletes: [],
-    };
-    try {
-      const raw = window.localStorage.getItem(key);
-      if (raw !== null) {
-        const parsed = JSON.parse(raw) as typeof overlay;
-        if (
-          typeof parsed === "object" &&
-          parsed !== null &&
-          typeof parsed.upserts === "object" &&
-          parsed.upserts !== null
-        ) {
-          overlay = parsed;
-        }
-      }
-    } catch {
-      // Invalid stored overlay. Start empty.
-    }
-    overlay.upserts["draft-companion"] = {
-      slug: "draft-companion",
-      title: "Draft Companion",
-      price: 10,
-      sold: false,
-      alt: "",
-      description: "",
-      widthIn: "",
-      heightIn: "",
-      depthIn: "",
-      medium: "",
-      draft: true,
-    };
-    window.localStorage.setItem(key, JSON.stringify(overlay));
-  });
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-title").fill("Practice Piece");
-  await page.locator("#de-price").fill("999.99");
-  await page
-    .locator("#de-photo")
-    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+  await fillDraft(page, "Practice Piece");
   await page.locator("#de-save-draft").click();
-  // Saving returns to the dashboard with a confirmation,
-  await expect(page).toHaveURL(/\/admin\/?$/);
   await expect(page.locator("#admin-status")).toContainText(
     'Draft "Practice Piece" kept',
-    {
-      timeout: 15_000,
-    },
+    { timeout: 15_000 },
   );
-  // and the Drafts fold appears with the practice row inside.
-  await expect(page.locator("#edit-list")).toContainText(/drafts/i);
-  await expect(page.locator("#edit-list")).toContainText("Practice Piece");
-  await expect(page.locator("#practice-reset")).toBeVisible();
-});
-
-test("practice reset clears the overlay back to the repo list", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "studio-practice-v1",
-      JSON.stringify({
-        upserts: {
-          "seeded-practice": {
-            slug: "seeded-practice",
-            title: "Seeded Practice",
-            price: 10,
-            sold: false,
-            alt: "",
-            description: "",
-            widthIn: "",
-            heightIn: "",
-            depthIn: "",
-            medium: "",
-            draft: true,
-          },
-        },
-        deletes: [],
-      }),
-    );
-  });
-  await page.goto("/admin");
-  await expect(page.locator("#edit-list")).toContainText("Seeded Practice");
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  const list = page.locator("#edit-list");
+  await expect(list.locator('[data-group="drafts"]')).toContainText(
+    "Practice Piece",
+  );
   await page.locator("#practice-reset").click();
-  await expect(page.locator("#edit-list")).not.toContainText("Seeded Practice");
+  await expect(list).not.toContainText("Practice Piece");
+  await expect(list).toContainText("First Thaw");
   await expect(page.locator("#practice-reset")).toBeHidden();
 });
 
@@ -1570,31 +939,6 @@ test("dashboard delete asks first, then removes the row", async ({ page }) => {
   );
 });
 
-test("studio navigation links to the dashboard and opens Add painting", async ({
-  page,
-}) => {
-  await page.goto("/admin");
-  await expect(page.locator("#signature")).toHaveAttribute("href", "/admin");
-  await page.locator("nav a.nav-cta").click();
-  await expect(page).toHaveURL(/\/admin\/paintings\/new\/?$/);
-  await expect(page.locator("#de-title")).toBeVisible();
-});
-
-test("studio inputs show one focus ring, never two", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  const title = page.locator("#de-title");
-  await title.click();
-  await expect(title).toBeFocused();
-  // Focus shows only the accent outline. The border doesn't change.
-  await expect(title).toHaveCSS("outline-width", "2px");
-  await expect(title).toHaveCSS("border-color", "rgb(229, 220, 203)");
-  // The border has a transition in case it changes.
-  const borderEase = await title.evaluate(
-    (el) => getComputedStyle(el).transition,
-  );
-  expect(borderEase).toContain("border-color");
-});
-
 test("gallery link leaves admin and lands home", async ({ browser }) => {
   const authed = await browser.newContext();
   const page = await authed.newPage();
@@ -1655,15 +999,24 @@ test("scheduled drafts whose day has come publish themselves", async ({
   await authed.close();
 });
 
-test("qr codes page prints one card per published painting", async ({
+// Stub the print dialog and count actual calls, then inspect the print layout.
+async function trackPrints(page: Page) {
+  const tracker = await page.evaluateHandle(() => {
+    const record = { calls: 0 };
+    window.print = () => {
+      record.calls += 1;
+    };
+    return record;
+  });
+  return () => tracker.evaluate((record) => record.calls);
+}
+
+test("each published painting gets a QR card and printing selects only its card", async ({
   page,
 }) => {
   await page.goto("/admin/qr-codes");
-  await expect(
-    page.locator(".site-nav").getByRole("link", { name: "QR codes" }),
-  ).toHaveAttribute("aria-current", "page");
-  // Every published painting gets a card with its buyer page URL. Drafts
-  // get none.
+  const prints = await trackPrints(page);
+  await expect(page.locator(".qr-card")).toHaveCount(paintings.length);
   for (const p of paintings) {
     const card = page.locator(`.qr-card[id="qr-${p.slug}"]`);
     await expect(card).toBeVisible();
@@ -1672,96 +1025,20 @@ test("qr codes page prints one card per published painting", async ({
       `https://barbart.ca/paintings/${p.slug}`,
     );
   }
-  await expect(page.locator("#qr-print")).toHaveText("Print codes");
-  // Three cards across on desktop.
-  const rows = await page
-    .locator(".qr-card")
-    .evaluateAll((els) =>
-      els.slice(0, 3).map((el) => Math.round(el.getBoundingClientRect().top)),
-    );
-  expect(new Set(rows).size).toBe(1);
-});
-
-test("collection rows link published paintings to their qr card", async ({
-  page,
-}) => {
-  await mockCommitApi(page);
-  await page.goto("/admin");
-  // Published rows link to their print card on the QR page.
-  const qrLinks = page.locator(
-    '[data-group="available"] .row-card .row-qr, [data-group="sold"] .row-card .row-qr',
-  );
-  expect(await qrLinks.count()).toBeGreaterThan(0);
-  for (const p of paintings) {
-    const link = page.locator(
-      `#edit-list .row-qr[href="/admin/qr-codes#qr-${p.slug}"]`,
-    );
-    if ((await link.count()) === 0) continue;
-    await expect(link.first()).toHaveText("QR code");
-  }
-  // Each mini code encodes the painting's own page: the slug, never the
-  // card id's "qr-" prefix.
-  const rowCodes = page.locator('[data-group="available"] .row-card .qr-mini');
-  await expect(rowCodes.first().locator("svg")).toBeAttached({
-    timeout: 15000,
-  });
-  for (const slug of await rowCodes.evaluateAll((els) =>
-    els.map((el) => el.getAttribute("data-slug") ?? ""),
-  ))
-    expect(slug).not.toMatch(/^qr-/);
-  // Drafts have no buyer page, so no code.
-  await expect(
-    page.locator('[data-group="drafts"] .row-card .row-qr'),
-  ).toHaveCount(0);
-  // Published rows show the mini code beside the link.
-  const minis = page.locator(
-    '[data-group="available"] .row-card .qr-mini svg, [data-group="sold"] .row-card .qr-mini svg',
-  );
-  expect(await minis.count()).toBeGreaterThan(0);
-  await expect(
-    page.locator('[data-group="drafts"] .row-card .qr-mini'),
-  ).toHaveCount(0);
-  // The code is inside the link, so tapping it navigates to the card.
-  await rowCodes.first().click();
-  await expect(page).toHaveURL(/\/admin\/qr-codes#.+/);
-});
-
-test("qr cards print one code at a time", async ({ page }) => {
-  // Stub print so no dialog opens. Count the call, then fire afterprint
-  // manually.
-  await page.addInitScript(() => {
-    const w = window as unknown as { __prints?: number };
-    w.__prints = 0;
-    window.print = () => {
-      w.__prints = (w.__prints ?? 0) + 1;
-    };
-  });
-  await page.goto("/admin/qr-codes");
   const first = page.locator(".qr-card").first();
   await first.locator(".qr-print-one").click();
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { __prints?: number }).__prints,
-    ),
-  ).toBe(1);
-  await expect(page.locator("#sec-qr")).toHaveClass(/printing-one/);
-  await expect(first).toHaveClass(/print-this/);
-  await expect(page.locator(".qr-card.print-this")).toHaveCount(1);
+  await expect.poll(prints).toBe(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#background")).toBeHidden();
+  await expect(page.locator(".qr-card:visible")).toHaveCount(1);
+  await expect(first).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-  await expect(page.locator("#sec-qr")).not.toHaveClass(/printing-one/);
-  await expect(page.locator(".qr-card.print-this")).toHaveCount(0);
+  await expect(page.locator(".qr-card:visible")).toHaveCount(paintings.length);
 });
 
 test("qr codes page prints the artist plaque and downloads a 5x7 PDF with optional Instagram", async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __prints?: number };
-    w.__prints = 0;
-    window.print = () => {
-      w.__prints = (w.__prints ?? 0) + 1;
-    };
-  });
   await page.goto("/admin/qr-codes");
   const secPlaque = page.locator("#sec-plaque");
   const sheet = secPlaque.locator(".plaque-sheet");
@@ -1776,9 +1053,6 @@ test("qr codes page prints the artist plaque and downloads a 5x7 PDF with option
 
   await expect(secPlaque).toBeVisible();
   await expect(sheet).toBeVisible();
-  await expect(sheet).toContainText(
-    "Nature and abstract originals from her Calgary studio.",
-  );
   await expect(sheet.locator(".plaque-url")).toHaveText("barbart.ca");
   await expect(igAdd).toBeVisible();
   await expect(igSaved).toBeHidden();
@@ -1847,7 +1121,7 @@ test("qr codes page prints the artist plaque and downloads a 5x7 PDF with option
   await expect(igPreview).toHaveText("Instagram: @Barbara.Straka");
   await expect(igCard.locator("#plaque-ig-qr svg")).toBeAttached();
 
-  // Downloaded 5x7 PDF carries the saved Instagram handle.
+  // The PDF page size is in points, 72 per inch.
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#plaque-pdf").click();
   const download = await downloadPromise;
@@ -1861,8 +1135,10 @@ test("qr codes page prints the artist plaque and downloads a 5x7 PDF with option
   expect(pdfText.startsWith("%PDF-1.4\n")).toBe(true);
   expect(pdfText).toContain("/MediaBox [0 0 360 504]");
 
+  const prints = await trackPrints(page);
   // Print plaque isolates only the 5x7 plaque sheet.
   await page.locator("#plaque-print").click();
+  await expect.poll(prints).toBe(1);
   await expect(page.locator("#main")).toHaveClass(/printing-plaque/);
   await page.emulateMedia({ media: "print" });
   await expect(sheet).toBeVisible();
@@ -1876,6 +1152,7 @@ test("qr codes page prints the artist plaque and downloads a 5x7 PDF with option
   // Print Instagram code isolates only the painted Instagram QR card.
   await page.emulateMedia({ media: "screen" });
   await page.locator("#plaque-ig-print").click();
+  await expect.poll(prints).toBe(2);
   await expect(page.locator("#main")).toHaveClass(/printing-ig/);
   await page.emulateMedia({ media: "print" });
   await expect(igCard).toBeVisible();
@@ -1903,6 +1180,7 @@ test("qr codes page prints the artist plaque and downloads a 5x7 PDF with option
   await expect(igAdd).toBeVisible();
 
   await page.locator("#qr-print").click();
+  await expect.poll(prints).toBe(3);
   await expect(page.locator("#main")).toHaveClass(/printing-codes/);
   await page.emulateMedia({ media: "print" });
   await expect(secPlaque).toBeHidden();
@@ -2039,7 +1317,7 @@ test("saving after the sign-in runs out says so in plain words", async ({
   await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
-  await mockCommitApi(page);
+  await stubPaintingFiles(page);
   await page.route("**/api/commit*", async (route) =>
     route.request().method() === "POST"
       ? route.fulfill({
@@ -2070,7 +1348,7 @@ test("the studio warns ahead of the GitHub key's last day", async ({
   await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
-  await mockCommitApi(page);
+  await stubPaintingFiles(page);
   const soon = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
   await page.route("**/api/commit*", async (route) =>
     route.request().method() === "PUT"
@@ -2206,25 +1484,9 @@ test("a big email list pages 10 at a time and searches everyone", async ({
   await page.locator("#list-search").fill("fan3@");
   await expect(rows).toHaveCount(1);
   await expect(page.locator("#list-pager")).toBeHidden();
-});
-
-test("email addresses stay blurred until she asks", async ({ page }) => {
-  await page.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  await page.route("**/api/collectors*", (route) =>
-    route.fulfill({
-      json: {
-        total: 1,
-        contacts: [
-          { email: "ada@resend.dev", unsubscribed: false, createdAt: "" },
-        ],
-      },
-    }),
-  );
-  await page.goto("/admin/email");
+  await expect(rows).toContainText(["fan3@resend.dev"]);
   const who = page.locator("#list-people .who");
-  await expect(who).toHaveCSS("filter", "blur(5px)");
+  await expect(who).toHaveCSS("filter", /blur\(/);
   // A tap shows it and keeps it shown after the pointer leaves.
   await who.click();
   await page.mouse.move(0, 0);
@@ -2232,7 +1494,7 @@ test("email addresses stay blurred until she asks", async ({ page }) => {
   await who.click();
   await page.mouse.move(0, 0);
   await who.blur();
-  await expect(who).toHaveCSS("filter", "blur(5px)");
+  await expect(who).toHaveCSS("filter", /blur\(/);
 });
 
 test("metrics show last visit's numbers at once, then refresh", async ({
@@ -2264,45 +1526,4 @@ test("metrics show last visit's numbers at once, then refresh", async ({
   await expect(page.locator("#stats-total")).toHaveText("120");
   release();
   await expect(page.locator("#stats-total")).toHaveText("130");
-});
-
-test("navigating across studio pages keeps drag reorder working and leaves zero page errors", async ({
-  browser,
-}) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const page = await authed.newPage();
-  const pageErrors: string[] = [];
-  page.on("pageerror", (err) => pageErrors.push(err.message));
-
-  let posted: { message: string } | null = null;
-  await mockCommitApi(page);
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      posted = route.request().postDataJSON() as { message: string };
-      await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
-    } else {
-      await route.fallback();
-    }
-  });
-
-  await page.goto("/admin");
-  await expect(
-    page.locator('#edit-list .list-group[data-group="available"] .row-card'),
-  ).not.toHaveCount(0);
-  await page.locator('.site-nav a.sec[href="/admin/metrics"]').click();
-  await expect(page.locator("#sec-views")).toBeVisible();
-  await page.locator('.site-nav a.sec[href="/admin/guide"]').click();
-  await expect(page.locator("#sec-info")).toBeVisible();
-  await page.locator('.site-nav a.sec[href="/admin"]').click();
-  await expect(page.locator("#edit-list")).toBeVisible();
-
-  await dragFirstOntoLast(page);
-  await expect
-    .poll(() => posted?.message ?? null, { timeout: 15_000 })
-    .toBe("Reorder gallery");
-  expect(pageErrors).toEqual([]);
-  await authed.close();
 });

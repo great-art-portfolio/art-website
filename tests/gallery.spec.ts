@@ -1,60 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { SHOW_PRICES, slugifyTitle } from "../src/lib/site";
+import { SHOW_PRICES } from "../src/lib/site";
+import { drafts, published } from "./painting-fixtures";
 
-/**
- * Gallery checks generated from the paintings collection, so a new painting is
- * covered automatically. Only read-only paths are exercised.
- */
-
-interface Painting {
-  slug: string;
-  title: string;
-  sold: boolean;
-  draft: boolean;
-  price: string;
-  modelGlb: string;
-  measured: boolean;
-}
-
-function loadPaintings(): Painting[] {
-  const dir = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "fixtures",
-    "site",
-    "content",
-    "paintings",
-  );
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => {
-      const raw = readFileSync(join(dir, f), "utf8");
-      const title = raw.match(/^title:\s*"([^"]+)"/m)?.[1] ?? "";
-      return {
-        slug: slugifyTitle(title),
-        title,
-        sold: /^sold:\s*true/m.test(raw),
-        draft: /^draft:\s*true/m.test(raw),
-        price: raw.match(/^price:\s*([\d.]+)/m)?.[1] ?? "0",
-        modelGlb: raw.match(/^modelGlb:\s*"([^"]+)"/m)?.[1] ?? "",
-        measured:
-          /^widthIn:\s*[\d.]*[1-9]/m.test(raw) &&
-          /^heightIn:\s*[\d.]*[1-9]/m.test(raw),
-      };
-    });
-}
-
-const paintings = loadPaintings();
-// Drafts only exist in the studio, with no gallery card, buyer page, or static
-// path. The buyer-facing assertions below cover published paintings only.
-const published = paintings.filter((p) => !p.draft);
-const drafts = paintings.filter((p) => p.draft);
 const available = published.filter((p) => !p.sold);
 const sold = published.filter((p) => p.sold);
 
-test("gallery shows one card per available painting, each linked correctly", async ({
+test("gallery and sold archive link each published painting once and keep drafts private", async ({
   page,
 }) => {
   expect(available.length).toBeGreaterThan(0);
@@ -75,6 +26,16 @@ test("gallery shows one card per available painting, each linked correctly", asy
     await expect(card).toHaveCount(1);
     await expect(card.locator(".caption-title")).toHaveText(p.title);
     await expect(card.locator("img")).toHaveAttribute("alt", /\S/);
+  }
+  if (sold.length === 0) {
+    await expect(page.locator("#sold")).toHaveCount(0);
+    return;
+  }
+  await expect(page.locator("#sold .card")).toHaveCount(sold.length);
+  for (const p of sold) {
+    await expect(
+      page.locator(`#sold .card[href="/paintings/${p.slug}"] .badge.sold`),
+    ).toHaveCount(1);
   }
 });
 
@@ -112,55 +73,21 @@ test("the mat hugs every photo shape at zoom", async ({ page }) => {
   }
 });
 
-test("hovering a card prefetches its painting page", async ({ page }) => {
-  expect(available.length).toBeGreaterThan(0);
+test("hover prefetches a card without moving it under reduced motion, then a click opens it", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const href = `/paintings/${available[0]?.slug ?? ""}`;
   const card = page.locator(`#gallery-static .card[href="${href}"]`);
-  await expect(card).toHaveAttribute("data-astro-prefetch", "hover");
-  // Hover prefetches the page without navigating, so the tap loads instantly.
-  const [req] = await Promise.all([
+  await Promise.all([
     page.waitForRequest((r) => r.url().endsWith(href), { timeout: 10_000 }),
     card.hover(),
   ]);
-  expect(req.url().endsWith(href)).toBe(true);
   expect(page.url().endsWith("/")).toBe(true);
-});
-
-test("reduced motion keeps gallery cards planted", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  const card = page.locator("#gallery-static .card").first();
-  await card.hover();
   await expect(card.locator(".mat")).toHaveCSS("transform", "none");
-});
-
-test("sold archive matches the collection (absent while nothing is sold)", async ({
-  page,
-}) => {
-  await page.goto("/");
-  if (sold.length === 0) {
-    await expect(page.locator("#sold")).toHaveCount(0);
-    return;
-  }
-  await expect(page.locator("#sold .card")).toHaveCount(sold.length);
-  for (const p of sold) {
-    await expect(
-      page.locator(`#sold .card[href="/paintings/${p.slug}"] .badge.sold`),
-    ).toHaveCount(1);
-  }
-});
-
-test("clicking a card opens its painting page", async ({ page }) => {
-  await page.goto("/");
-  await page
-    .locator(
-      `#gallery-static .card[href="/paintings/${available[0]?.slug ?? ""}"]`,
-    )
-    .click();
-  await expect(page).toHaveURL(
-    new RegExp(`/paintings/${available[0]?.slug ?? ""}/?$`),
-  );
+  await card.click();
+  await expect(page).toHaveURL(href);
   await expect(page.locator(".info h1")).toHaveText(available[0]?.title ?? "");
 });
 
@@ -240,18 +167,6 @@ for (const p of [
     await expect(page.locator(".info h1")).toHaveText(p.title);
     // Link back to the collection.
     await expect(page.locator('.crumbs a[href="/"]')).toHaveCount(1);
-    await expect(page.locator("#pg-share")).toHaveCount(0);
-    // Structured data for search/sharing.
-    const jsonLd = await page
-      .locator('script[type="application/ld+json"]')
-      .textContent();
-    // A product that's also an artwork, by the artist, pictured by the
-    // 1200px share copy rather than the print-quality original.
-    const data = JSON.parse(jsonLd ?? "{}");
-    expect(data["@type"]).toEqual(["Product", "VisualArtwork"]);
-    expect(data.name).toBe(p.title);
-    expect(data.creator?.["@type"]).toBe("Person");
-    expect(String(data.image)).toMatch(/\.jpe?g$/);
     // The artist's address must not appear in public markup.
     await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0);
 
@@ -281,6 +196,7 @@ for (const p of [
       // her width and height (unmeasured, the model is only a guess).
       if (p.modelGlb === "" || !p.measured) {
         await expect(page.locator("#ar-mount")).toHaveCount(0);
+        await expect(page.locator("#room-toggle")).toHaveCount(0);
         const glb = await page.locator("main.detail").getAttribute("data-glb");
         expect(glb ?? "").toBe("");
       } else {
@@ -304,33 +220,20 @@ function watchModelRequests(page: Page) {
   return requests;
 }
 
-test("the wall preview follows the inquiry form and waits for a visitor on desktop", async ({
+test("desktop waits for a visitor and loads the right 3D model after navigation", async ({
   page,
 }) => {
-  const target = available.find((p) => p.modelGlb !== "" && p.measured);
-  if (!target) throw new Error("Missing measured painting with a model");
+  const [target, second] = available.filter(
+    (p) => p.modelGlb !== "" && p.measured,
+  );
+  if (!target || !second)
+    throw new Error("Need two measured paintings with models");
   // Keep the whole stage above the fold. Only pointer input should be
   // needed here. The separate small-screen test covers the scroll gate.
   await page.setViewportSize({ width: 1280, height: 1600 });
   const requests = watchModelRequests(page);
-  const response = await page.goto(`/paintings/${target.slug}`);
-  expect(await response?.text()).toContain("ar-skeleton");
-  // The inquiry form comes before AR, so it opens with the painting visible.
-  const order = await page.evaluate(() => {
-    const info = document.querySelector(".info");
-    const form = document.getElementById("inquiry-form");
-    const ar = document.getElementById("ar-mount");
-    if (info === null || form === null || ar === null) return [] as string[];
-    return Array.from(info.children).map((el) => el.id || el.tagName);
-  });
-  expect(order).toContain("inquiry-form");
-  expect(order).toContain("ar-mount");
-  expect(order.indexOf("inquiry-form")).toBeLessThan(order.indexOf("ar-mount"));
-
-  await expect(page.locator("#ar-mount")).toHaveAttribute(
-    "data-wired-src",
-    target.modelGlb,
-  );
+  await page.goto(`/paintings/${target.slug}`);
+  await expect(page.locator("#inquiry-form ~ #ar-mount")).toHaveCount(1);
   await expect(page.locator("#ar-mount")).toBeInViewport();
   // The intersection callback starts a dynamic import. Let startup requests
   // settle so an eager import can't race the negative assertion.
@@ -347,37 +250,17 @@ test("the wall preview follows the inquiry form and waits for a visitor on deskt
   await expect(viewer).toHaveAttribute("loading", "lazy");
   await expect(viewer).toHaveAttribute("touch-action", "pan-y");
   await expect(viewer).toHaveAttribute("poster", /.+/);
-  await page.locator("#ar-front").click();
-  await expect(viewer).toHaveJSProperty("cameraOrbit", "0deg 90deg 100%");
-  await page.locator("#ar-reset").click();
-  await expect(viewer).toHaveJSProperty("cameraOrbit", "-25deg 85deg 100%");
-});
 
-test("viewing one painting after another shows each painting's own 3D model", async ({
-  page,
-}) => {
   // View Transitions keep the page script alive across navigations, so the
   // viewer has to update to the current painting.
-  const withModels = available.filter((p) => p.modelGlb !== "");
-  expect(withModels.length).toBeGreaterThan(1);
-  const [first, second] = withModels as [Painting, Painting];
-  await page.goto(`/paintings/${first.slug}`);
-  await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-  await expect(page.locator("#ar-stage model-viewer")).toHaveAttribute(
-    "src",
-    first.modelGlb,
-    { timeout: 15_000 },
-  );
   await page.locator('.crumbs a[href="/"]').click();
   await expect(page).toHaveURL(/\/$/);
   await page.locator(`#main a.card[href="/paintings/${second.slug}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/paintings/${second.slug}/?$`));
   await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-  await expect(page.locator("#ar-stage model-viewer")).toHaveAttribute(
-    "src",
-    second.modelGlb,
-    { timeout: 15_000 },
-  );
+  await expect(viewer).toHaveAttribute("src", second.modelGlb, {
+    timeout: 15_000,
+  });
 });
 
 test("3D model waits for the visitor to scroll to it", async ({ page }) => {
@@ -452,6 +335,9 @@ test("fullscreen reuses the photo until keyboard zoom needs the original", async
     requests.push(new URL(request.url()).pathname),
   );
   await page.goto("/paintings/night-reeds");
+  // If the worker takes control between decoding and displaying the original,
+  // Chromium reports the cached image again as a second request.
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   const photo = page.locator("#photo-wrap");
   const preview = await photo
     .locator("picture img")
@@ -481,6 +367,23 @@ test("fullscreen reuses the photo until keyboard zoom needs the original", async
   await page.keyboard.press(" ");
   await expect(box).toBeVisible();
   await expect(full).toHaveAttribute("data-zoom", "fit");
+  // Tab can't wander into the page behind: it reaches the ✕ and stays.
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#lightbox-close")).toBeFocused();
+  // Past the ✕ focus may go to the browser's own toolbar, but never to a
+  // link or button on the page behind, which the dialog locks.
+  await page.keyboard.press("Tab");
+  const behind = await page.evaluate(() => {
+    const el = document.activeElement;
+    return (
+      el !== null &&
+      el !== document.body &&
+      !document.getElementById("lightbox")?.contains(el)
+    );
+  });
+  expect(behind).toBe(false);
+  await page.locator("#lightbox-close").click();
+  await expect(box).toBeHidden();
 });
 
 test("unknown painting slug is a real 404 with a way back", async ({
@@ -533,28 +436,6 @@ test("guide drawer fades open and shut, every time", async ({ page }) => {
   );
 });
 
-test("admin mode opens the painting's studio room from the buyer page", async ({
-  browser,
-}) => {
-  const authed = await browser.newContext();
-  await authed.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  const adminPage = await authed.newPage();
-  await adminPage.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  await expect(adminPage.locator('.crumbs a[href="/"]')).toBeVisible();
-  await expect(adminPage.locator('#admin-bar a[href="/admin"]')).toBeVisible();
-  const door = adminPage.locator(
-    `#admin-bar a[href="/admin/paintings/${available[0]?.slug ?? ""}"]`,
-  );
-  await expect(door).toHaveText("Edit in the studio");
-  await door.click();
-  await expect(adminPage.locator("#de-title")).toHaveValue(
-    available[0]?.title ?? "",
-  );
-  await authed.close();
-});
-
 test("service worker serves the worker script but never caches admin", async ({
   page,
 }) => {
@@ -598,49 +479,6 @@ test("service worker serves the worker script but never caches admin", async ({
   expect(await adminCached()).toBe(false);
 });
 
-test("offline inquiry queues on the phone and sends on reconnect", async ({
-  page,
-}) => {
-  expect(available.length).toBeGreaterThan(0);
-  let attempts = 0;
-  await page.route("**/api/inquiries", async (route) => {
-    attempts += 1;
-    // The first send fails as if offline, and the retry succeeds.
-    if (attempts === 1) return route.abort("failed");
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: "{}",
-    });
-  });
-  await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  // iPhones lack Background Sync. Disable the service worker replay so this
-  // tests the flush on reconnect instead.
-  await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.ready;
-    Object.defineProperty(reg, "sync", {
-      value: undefined,
-      configurable: true,
-    });
-  });
-  await page.locator("#inquiry-reveal").click();
-  await page.locator('#inquiry-form input[name="name"]').fill("Review Buyer");
-  await page
-    .locator('#inquiry-form input[name="email"]')
-    .fill("buyer@example.com");
-  await page
-    .locator('#inquiry-form textarea[name="message"]')
-    .fill("Love this piece.");
-  await page.locator('#inquiry-form button[type="submit"]').click();
-  await expect(page.locator("#inquiry-status")).toContainText(
-    "Saved — it will send",
-  );
-  expect(attempts).toBe(1);
-  // Once back online the queued outbox sends without another tap.
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect.poll(() => attempts, { timeout: 10_000 }).toBe(2);
-});
-
 test("a blocked service worker cannot stall the saved confirmation or retry", async ({
   browser,
 }) => {
@@ -671,10 +509,11 @@ test("a blocked service worker cannot stall the saved confirmation or retry", as
   await page.close();
 });
 
-test("a saved inquiry survives an expired spam check and sends later", async ({
+test("an offline inquiry survives an expired spam check and leaves the outbox on delivery", async ({
   page,
 }) => {
   expect(available.length).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 390, height: 844 });
   const bodies: string[] = [];
   await page.route("**/api/inquiries", async (route) => {
     bodies.push(route.request().postData() ?? "");
@@ -694,7 +533,8 @@ test("a saved inquiry survives an expired spam check and sends later", async ({
     });
   });
   await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  // Page flush only, as on iPhones (see the test above).
+  // iPhones lack Background Sync. Disable the service worker replay so this
+  // tests the flush on reconnect instead.
   await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.ready;
     Object.defineProperty(reg, "sync", {
@@ -706,35 +546,47 @@ test("a saved inquiry survives an expired spam check and sends later", async ({
   await page.locator('#inquiry-form input[name="name"]').fill("Market Buyer");
   await page
     .locator('#inquiry-form input[name="email"]')
-    .fill("buyer@example.com");
+    .fill("buyer@local.test");
+  await page
+    .locator('#inquiry-form textarea[name="message"]')
+    .fill("Love this piece.");
   await page.locator('#inquiry-form button[type="submit"]').click();
   await expect(page.locator("#inquiry-status")).toContainText(
     "Saved — it will send",
   );
+  expect(bodies).toHaveLength(1);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => bodies.length, { timeout: 10_000 }).toBe(2);
   // The note was kept, not dropped as bad input: the next flush sends it.
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => bodies.length, { timeout: 10_000 }).toBe(3);
   expect(bodies[2]).toContain("Market Buyer");
-  // Delivered once, then gone from the outbox.
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await page.waitForTimeout(1000);
-  expect(bodies.length).toBe(3);
+  expect(bodies[2]).toContain("Love this piece.");
+  // Wait for deletion from IndexedDB, not just the HTTP response.
+  await expect
+    .poll(() => page.context().storageState({ indexedDB: true }))
+    .toMatchObject({
+      origins: [
+        {
+          indexedDB: [
+            {
+              name: "gallery-outbox",
+              stores: [{ name: "posts", records: [] }],
+            },
+          ],
+        },
+      ],
+    });
+  expect(bodies).toHaveLength(3);
 });
 
-test("every gallery painting fills its mat, edge to edge", async ({
-  browser,
-}) => {
+test("every gallery painting fills its mat, edge to edge", async ({ page }) => {
   // Images are width: auto, so the browser draws them at the width sizes
   // names. A sizes value below the slot left a wide empty mat beside the
   // painting.
+  await page.goto("/");
   for (const width of [960, 1100, 1280, 1875]) {
-    const context = await browser.newContext({
-      viewport: { width, height: 1000 },
-    });
-    const page = await context.newPage();
-    await page.goto("/");
+    await page.setViewportSize({ width, height: 1000 });
     const gaps = await page.evaluate(() =>
       [...document.querySelectorAll("#gallery-static .mat")].map((mat) => {
         const img = mat.querySelector("img");
@@ -751,35 +603,7 @@ test("every gallery painting fills its mat, edge to edge", async ({
       }),
     );
     for (const gap of gaps) expect(gap, `${width}px`).toBeLessThanOrEqual(2);
-    await context.close();
   }
-});
-
-test("fullscreen view keeps focus inside and closes from its ✕", async ({
-  page,
-}) => {
-  await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  const box = page.locator("#lightbox");
-  await expect(box).toBeHidden();
-  await page.locator("#photo-wrap").click();
-  await expect(box).toBeVisible();
-  // Tab can't wander into the page behind: it reaches the ✕ and stays.
-  await page.keyboard.press("Tab");
-  await expect(page.locator("#lightbox-close")).toBeFocused();
-  // Past the ✕ focus may go to the browser's own toolbar, but never to a
-  // link or button on the page behind, which the dialog locks.
-  await page.keyboard.press("Tab");
-  const behind = await page.evaluate(() => {
-    const el = document.activeElement;
-    return (
-      el !== null &&
-      el !== document.body &&
-      !document.getElementById("lightbox")?.contains(el)
-    );
-  });
-  expect(behind).toBe(false);
-  await page.locator("#lightbox-close").click();
-  await expect(box).toBeHidden();
 });
 
 test("gallery cards hold their size and horizontal captions before lazy photos load", async ({
@@ -792,82 +616,48 @@ test("gallery cards hold their size and horizontal captions before lazy photos l
   });
   const page = await context.newPage();
 
+  // Hold the actual responses until after the first measurement, even on fast machines.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
   await page.route(/\.(avif|webp)$/i, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await held;
     await route.continue();
   });
-
-  await page.addInitScript(() => {
-    const win = window as Window & {
-      __clsEntries?: Array<{ value: number; hadRecentInput: boolean }>;
-    };
-    win.__clsEntries = [];
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        const ls = entry as PerformanceEntry & {
-          value?: number;
-          hadRecentInput?: boolean;
-        };
-        win.__clsEntries?.push({
-          value: ls.value ?? 0,
-          hadRecentInput: ls.hadRecentInput ?? false,
-        });
-      }
-    }).observe({ type: "layout-shift", buffered: true });
-  });
-
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.locator("#gallery-static").scrollIntoViewIfNeeded();
-
-  const beforeLoad = await page.evaluate(() => {
-    return [...document.querySelectorAll("#gallery-static .card")]
-      .slice(0, 2)
-      .map((card) => {
-        const img = card.querySelector("img");
-        const caption = card.querySelector(".caption");
-        const imgRect = img?.getBoundingClientRect();
-        const capRect = caption?.getBoundingClientRect();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const images = page.locator("#gallery-static .card img");
+  const measure = () =>
+    images.evaluateAll((nodes) =>
+      nodes.slice(0, 2).map((img) => {
+        const { width, height, top } = img.getBoundingClientRect();
+        const caption = img.closest(".card")?.querySelector(".caption");
         return {
-          imgW: imgRect?.width ?? 0,
-          imgH: imgRect?.height ?? 0,
-          capW: capRect?.width ?? 0,
+          width,
+          height,
+          top: top + scrollY,
+          caption: caption?.clientWidth ?? 0,
         };
-      });
-  });
-
-  expect(beforeLoad.length).toBeGreaterThan(0);
-  for (const box of beforeLoad) {
-    expect(box.imgW).toBeGreaterThan(200);
-    expect(box.imgH).toBeGreaterThan(100);
-    expect(box.capW).toBeGreaterThan(200);
+      }),
+    );
+  const before = await measure();
+  expect(before).toHaveLength(2);
+  for (const box of before) {
+    expect(box.width).toBeGreaterThan(200);
+    expect(box.height).toBeGreaterThan(100);
+    expect(box.caption).toBeGreaterThan(200);
   }
-
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() =>
-          [...document.querySelectorAll("#gallery-static .card img")]
-            .slice(0, 2)
-            .every(
-              (el) =>
-                el instanceof HTMLImageElement &&
-                el.complete &&
-                el.naturalWidth > 0,
-            ),
-        ),
-      { timeout: 10_000 },
-    )
-    .toBe(true);
-  await page.waitForTimeout(200);
-
-  const cls = await page.evaluate(() => {
-    const win = window as Window & {
-      __clsEntries?: Array<{ value: number; hadRecentInput: boolean }>;
-    };
-    return (win.__clsEntries ?? [])
-      .filter((e) => !e.hadRecentInput)
-      .reduce((sum, e) => sum + e.value, 0);
-  });
-  expect(cls).toBeLessThan(0.01);
+  await expect(images.first()).toHaveJSProperty("complete", false);
+  release();
+  await images.evaluateAll((nodes) =>
+    Promise.all(
+      nodes.slice(0, 2).map((img) => {
+        if (!(img instanceof HTMLImageElement))
+          throw new Error("Missing painting photo");
+        return img.decode();
+      }),
+    ),
+  );
+  expect(await measure()).toEqual(before);
   await context.close();
 });

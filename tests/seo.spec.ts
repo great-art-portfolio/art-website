@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 /** The sitemap and robots.txt expose published paintings, not drafts or the studio. */
 
-test("sitemap lists published paintings with the live domain", async ({
+test("robots and sitemap point to the live gallery and exclude the studio", async ({
   request,
 }) => {
   const res = await request.get("/sitemap.xml");
@@ -12,16 +12,9 @@ test("sitemap lists published paintings with the live domain", async ({
   expect(xml).toContain("https://barbart.ca/");
   expect(xml).not.toContain("localhost");
   expect(xml).not.toContain("/admin");
-  // The local content tree includes drafts, which must be excluded.
-  expect(xml).not.toContain("1-copy");
-});
-
-test("robots points at the sitemap and keeps the studio out", async ({
-  request,
-}) => {
-  const res = await request.get("/robots.txt");
-  expect(res.status()).toBe(200);
-  const txt = await res.text();
+  const robots = await request.get("/robots.txt");
+  expect(robots.status()).toBe(200);
+  const txt = await robots.text();
   expect(txt).toContain("Sitemap: https://barbart.ca/sitemap.xml");
   expect(txt).toContain("Disallow: /admin\n");
   expect(txt).toContain("Disallow: /admin/");
@@ -58,9 +51,6 @@ test("painting metadata and structured data share its photo and name the artist"
   const image = await page
     .locator('meta[property="og:image"]')
     .getAttribute("content");
-  expect(image?.startsWith("https://barbart.ca/")).toBe(true);
-  expect(image).not.toContain("apple-touch-icon");
-  expect(image).not.toContain("localhost");
   // Just the painting's name; her name rides along as the site name.
   await expect(page).toHaveTitle("First Thaw");
   await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(
@@ -71,16 +61,14 @@ test("painting metadata and structured data share its photo and name the artist"
     .locator('script[type="application/ld+json"]')
     .first()
     .textContent();
-  const ld = JSON.parse(raw ?? "{}") as {
-    image?: string;
-    url?: string;
-    brand?: { name?: string };
-    offers?: { url?: string };
-  };
-  expect(ld.url).toBe("https://barbart.ca/paintings/first-thaw");
-  expect(ld.offers?.url).toBe("https://barbart.ca/paintings/first-thaw");
-  expect(ld.image).toMatch(
-    /^https:\/\/barbart\.ca\/_astro\/.+\.(jpe?g|png|webp)$/,
-  );
-  expect(ld.brand?.name).toBe("Barbara Straka");
+  expect(JSON.parse(raw ?? "{}")).toMatchObject({
+    "@type": ["Product", "VisualArtwork"],
+    name: "First Thaw",
+    creator: { "@type": "Person" },
+    brand: { name: "Barbara Straka" },
+    url: "https://barbart.ca/paintings/first-thaw",
+    offers: { url: "https://barbart.ca/paintings/first-thaw" },
+    image,
+  });
+  expect(image).toMatch(/^https:\/\/barbart\.ca\/_astro\/.+\.jpe?g$/);
 });

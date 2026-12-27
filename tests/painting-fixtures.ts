@@ -1,0 +1,51 @@
+import { expect, type Page } from "@playwright/test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { slugifyTitle } from "../src/lib/site";
+
+// The same frozen collection as build:e2e, independent of studio uploads.
+const dir = fileURLToPath(
+  new URL("./fixtures/site/content/paintings/", import.meta.url),
+);
+export const paintingFiles: Record<string, string> = Object.fromEntries(
+  readdirSync(dir)
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => [name, readFileSync(join(dir, name), "utf8")]),
+);
+const paintings = Object.values(paintingFiles).map((raw) => {
+  const title = raw.match(/^title:\s*"([^"]+)"/m)?.[1] ?? "";
+  return {
+    slug: slugifyTitle(title),
+    title,
+    sold: /^sold:\s*true/m.test(raw),
+    draft: /^draft:\s*true/m.test(raw),
+    price: raw.match(/^price:\s*([\d.]+)/m)?.[1] ?? "0",
+    modelGlb: raw.match(/^modelGlb:\s*"([^"]+)"/m)?.[1] ?? "",
+    measured:
+      /^widthIn:\s*[\d.]*[1-9]/m.test(raw) &&
+      /^heightIn:\s*[\d.]*[1-9]/m.test(raw),
+  };
+});
+
+export const published = paintings.filter((p) => !p.draft);
+export const drafts = paintings.filter((p) => p.draft);
+
+// Uploads still build the real model files. Only the dedicated preview tests
+// need to start the WebGL renderer as well.
+export async function stubPreviewRenderer(page: Page) {
+  await page.route("**/js/model-viewer.js*", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }),
+  );
+}
+
+export async function fillDraft(page: Page, title: string) {
+  await stubPreviewRenderer(page);
+  await page.goto("/admin/paintings/new");
+  await page.locator("#de-title").fill(title);
+  await page.locator("#de-price").fill("50");
+  await page
+    .locator("#de-photo")
+    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+  await expect(page.locator("#de-photo-preview")).toBeVisible();
+}

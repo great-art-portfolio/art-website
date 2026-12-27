@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,16 +36,11 @@ function mdBody(posted: Posted | null, path: string): string {
   return Buffer.from(file?.contentBase64 ?? "", "base64").toString("utf8");
 }
 
-async function authedPage(browser: Browser): Promise<Page> {
-  const context = await browser.newContext();
-  await context.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  return context.newPage();
-}
-
 /** Serve API reads locally and capture commits. */
 async function stubApi(page: Page): Promise<{ posted: () => Posted | null }> {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
   let posted: Posted | null = null;
   await page.route("**/api/commit*", async (route) => {
     const method = route.request().method();
@@ -77,13 +72,17 @@ async function stubApi(page: Page): Promise<{ posted: () => Posted | null }> {
   return { posted: () => posted };
 }
 
-test("studio room dimension fix rebuilds AR in the same commit", async ({
-  browser,
+test("editing dimensions from the dashboard rebuilds both models and returns home", async ({
+  page,
 }) => {
-  const page = await authedPage(browser);
   const api = await stubApi(page);
 
-  await page.goto("/admin/paintings/first-thaw");
+  await page.goto("/admin");
+  const row = page.locator("#edit-list li.row-card", {
+    hasText: "First Thaw",
+  });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.locator('a[href="/admin/paintings/first-thaw"]').click();
   await expect(page.locator("#de-title")).toHaveValue("First Thaw", {
     timeout: 15_000,
   });
@@ -92,6 +91,9 @@ test("studio room dimension fix rebuilds AR in the same commit", async ({
   // Saving returns to the dashboard. The payload shows the rebuild happened.
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 30_000 });
 
+  await expect(page.locator("#admin-status")).toContainText(
+    'Saved "First Thaw"',
+  );
   const posted = api.posted();
   expect(posted?.message).toBe("Edit painting: First Thaw");
   expect(posted?.files.map((f) => f.path).sort()).toEqual(
@@ -119,13 +121,11 @@ test("studio room dimension fix rebuilds AR in the same commit", async ({
       );
     }
   }
-  await page.context().close();
 });
 
 test("studio room save without dimension changes commits only the .md", async ({
-  browser,
+  page,
 }) => {
-  const page = await authedPage(browser);
   const api = await stubApi(page);
 
   await page.goto("/admin/paintings/first-thaw");
@@ -137,40 +137,4 @@ test("studio room save without dimension changes commits only the .md", async ({
 
   const posted = api.posted();
   expect(posted?.files.map((f) => f.path)).toEqual([mdPath]);
-  await page.context().close();
-});
-
-test("dashboard row opens the studio room, which saves home", async ({
-  browser,
-}) => {
-  const page = await authedPage(browser);
-  const api = await stubApi(page);
-
-  await page.goto("/admin");
-  const row = page.locator("#edit-list li.row-card", {
-    hasText: "First Thaw",
-  });
-  await expect(row).toBeVisible({ timeout: 15_000 });
-  await row.locator('a[href="/admin/paintings/first-thaw"]').click();
-  await expect(page.locator("#de-w")).toBeVisible({ timeout: 15_000 });
-  await page.locator("#de-w").fill("22");
-  await page.locator("#de-save").click();
-  await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 30_000 });
-  await expect(page.locator("#admin-status")).toContainText(
-    'Saved "First Thaw" — live in a few minutes.',
-    {
-      timeout: 30_000,
-    },
-  );
-
-  const posted = api.posted();
-  expect(posted?.files.map((f) => f.path).sort()).toEqual(
-    [
-      mdPath,
-      "public/models/1943x1967.glb",
-      "public/models/1943x1967.usdz",
-    ].sort(),
-  );
-  expect(mdBody(posted, mdPath)).toMatch(/^widthIn: 22$/m);
-  await page.context().close();
 });

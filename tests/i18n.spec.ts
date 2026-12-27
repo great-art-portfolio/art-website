@@ -23,35 +23,19 @@ test("the French homepage is in French and names every other copy", async ({
   await expect(card).toHaveAttribute("href", /^\/fr\/paintings\//);
 });
 
-test("a translated painting page keeps her English title for inquiries", async ({
-  page,
-}) => {
-  let posted: Record<string, unknown> = {};
-  await page.route("**/api/inquiries", async (route) => {
-    posted = route.request().postDataJSON() as Record<string, unknown>;
-    await route.fulfill({ status: 201, json: { ok: true } });
-  });
-  await page.goto("/fr/paintings/prairie-moon");
-  await expect(page.locator("h1")).toHaveText("Lune des prairies");
-  await expect(page.locator(".machine-note")).toBeVisible();
-  await expect(page.locator(".art-meta")).toContainText("cm (36 × 36");
-  await page.getByRole("button", { name: "Ça vous intéresse ?" }).click();
-  await page.locator('#inquiry-form input[name="name"]').fill("Camille");
-  await page
-    .locator('#inquiry-form input[name="email"]')
-    .fill("camille@resend.dev");
-  await page.locator('#inquiry-form button[type="submit"]').click();
-  await expect(page.locator("#inquiry-status")).toContainText("Merci");
-  expect(posted["paintingTitle"]).toBe("Prairie Moon");
-  expect(posted["locale"]).toBe("fr");
-});
-
 test("the language menu goes to the same painting in another language", async ({
   page,
 }) => {
   await page.goto("/paintings/prairie-moon");
   const picker = page.locator(".lang-pick");
-  // One small control, not a row of every language.
+  await expect(page.locator("#lang-offer")).toBeHidden();
+  await picker.locator("summary").click();
+  await expect(picker).toHaveAttribute("open", "");
+  await page.locator("h1").click();
+  await expect(picker).not.toHaveAttribute("open", "");
+  await picker.locator("summary").click();
+  await page.keyboard.press("Escape");
+  await expect(picker).not.toHaveAttribute("open", "");
   await expect(picker.locator("summary")).toContainText("English");
   await expect(picker.getByRole("link", { name: "日本語" })).toBeHidden();
   await picker.locator("summary").click();
@@ -61,9 +45,10 @@ test("the language menu goes to the same painting in another language", async ({
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
 });
 
-test("privacy questions open the existing inquiry form in the reader's language", async ({
+test("a French privacy question stays separate from the next inquiry with its English painting title", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const notes: Record<string, unknown>[] = [];
   await page.route("**/api/inquiries", async (route) => {
     notes.push(route.request().postDataJSON());
@@ -109,9 +94,17 @@ test("privacy questions open the existing inquiry form in the reader's language"
   // A page swap reuses the script. The next form must be about the artwork.
   await page.locator(".crumbs > a").click();
   await page.locator('a.card[href="/fr/paintings/prairie-moon"]').click();
-  await page.locator("#inquiry-reveal").click();
+  await expect(page.locator("h1")).toHaveText("Lune des prairies");
+  await expect(page.locator(".machine-note")).toBeVisible();
+  await expect(page.locator(".art-meta")).toContainText("cm (36 × 36");
+  await page.getByRole("button", { name: "Ça vous intéresse ?" }).click();
   await submit();
-  expect(notes[1]).toMatchObject({ slug: "prairie-moon", locale: "fr" });
+  expect(notes[1]).toMatchObject({
+    slug: "prairie-moon",
+    paintingTitle: "Prairie Moon",
+    locale: "fr",
+    priceCents: 65000,
+  });
   expect(notes[1]?.["topic"]).not.toBe("privacy");
 });
 
@@ -119,6 +112,8 @@ test.describe("a Spanish-speaking browser", () => {
   test.use({ locale: "es-MX" });
 
   test("is offered Spanish once, and No thanks sticks", async ({ page }) => {
+    await page.goto("/es");
+    await expect(page.locator("#lang-offer")).toBeHidden();
     await page.goto("/");
     const offer = page.locator("#lang-offer");
     await expect(offer).toBeVisible();
@@ -131,17 +126,6 @@ test.describe("a Spanish-speaking browser", () => {
     await page.reload();
     await expect(page.locator("#lang-offer")).toBeHidden();
   });
-
-  test("isn't offered Spanish on the Spanish page", async ({ page }) => {
-    await page.goto("/es");
-    await expect(page.locator("#lang-offer")).toBeHidden();
-  });
-});
-
-test("an English browser isn't offered anything", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.locator(".lang-pick")).toBeVisible();
-  await expect(page.locator("#lang-offer")).toBeHidden();
 });
 
 test("the sign-up box speaks the page's language", async ({ page }) => {
@@ -164,18 +148,4 @@ test("the English-only offline page offers no other languages", async ({
   await page.goto("/offline");
   await expect(page.locator(".lang-pick")).toHaveCount(0);
   await expect(page.locator("#lang-offer")).toHaveCount(0);
-});
-
-test("the language picker closes on a tap outside it or Escape", async ({
-  page,
-}) => {
-  await page.goto("/");
-  const picker = page.locator(".lang-pick");
-  await picker.locator("summary").click();
-  await expect(picker).toHaveAttribute("open", "");
-  await page.locator("h1").click();
-  await expect(picker).not.toHaveAttribute("open", "");
-  await picker.locator("summary").click();
-  await page.keyboard.press("Escape");
-  await expect(picker).not.toHaveAttribute("open", "");
 });

@@ -1,82 +1,51 @@
-import { expect, test } from "@playwright/test";
-import {
-  GALLERY_WIDTHS,
-  PHOTO_WIDTHS,
-  gallerySizes,
-  photoSizes,
-} from "../src/lib/responsive-images";
-import { desktopSlots } from "../src/lib/gallery-layout";
+import { expect, test, type Locator } from "@playwright/test";
 
-const square = () => ({ aspect: 1, widthIn: 12, heightIn: 12 });
-
-/**
- * Each painting photo serves several webp widths so phones get smaller
- * files. The first gallery image loads eagerly at high priority for LCP and
- * the rest lazy-load. The manifest includes 192, 512 and maskable icons.
- */
-
-function widths(srcset: string | null): number[] {
-  return (
-    srcset
-      ?.split(",")
-      .map((part) => Number(part.trim().split(" ")[1]?.replace("w", "")))
-      .filter((n) => Number.isFinite(n)) ?? []
+async function checkResponsivePhoto(picture: Locator) {
+  const source = picture.locator('source[type="image/avif"]');
+  const image = picture.locator("img");
+  const avif = await source.getAttribute("srcset");
+  const webp = await image.getAttribute("srcset");
+  const widths = (srcset: string | null) => srcset?.match(/\d+w/g) ?? [];
+  expect(widths(avif).length).toBeGreaterThan(1);
+  expect(widths(webp)).toEqual(widths(avif));
+  expect(webp?.split(",").every((part) => /\.webp\s+\d+w/.test(part))).toBe(
+    true,
+  );
+  await expect(image).toHaveAttribute("sizes", /\S/);
+  await expect(source).toHaveAttribute(
+    "sizes",
+    (await image.getAttribute("sizes")) ?? "",
   );
 }
 
-test("gallery cards offer AVIF with one responsive WebP fallback", async ({
+test("gallery and detail pages offer responsive photos and prioritize the main painting", async ({
   page,
 }) => {
   await page.goto("/");
-  const cards = page.locator("#gallery-static .card img");
-  expect(await cards.count()).toBeGreaterThan(0);
-  const pictures = page.locator("main .card picture");
-  for (const picture of await pictures.all()) {
-    const source = picture.locator("source");
-    await expect(source).toHaveCount(1);
-    await expect(source).toHaveAttribute("type", "image/avif");
-    expect(widths(await source.getAttribute("srcset"))).toEqual(
-      widths(await picture.locator("img").getAttribute("srcset")),
-    );
-  }
-  for (let i = 0; i < (await cards.count()); i += 1) {
-    const img = cards.nth(i);
-    const srcset = await img.getAttribute("srcset");
-    expect(widths(srcset)).toEqual(GALLERY_WIDTHS);
-    for (const url of (srcset ?? "")
-      .split(",")
-      .map((p) => p.trim().split(" ")[0] ?? "")) {
-      expect(url.endsWith(".webp")).toBe(true);
-    }
-    // Every painting here is a normal tile, so its slot follows the
-    // stagger by position, with a short last row filling the width.
-    const tiles = Array.from({ length: await cards.count() }, () => square());
-    expect(await img.getAttribute("sizes")).toBe(
-      gallerySizes("normal", desktopSlots(tiles)[i]?.span ?? 0),
-    );
-    expect(await img.getAttribute("decoding")).toBe("async");
-    // The featured painting up top is the one loaded first.
-    expect(await img.getAttribute("loading")).toBe("lazy");
-    expect(await img.getAttribute("fetchpriority")).toBeNull();
-  }
   const hero = page.locator(".hero .feature img");
+  await checkResponsivePhoto(page.locator(".hero .feature picture"));
   await expect(hero).toHaveAttribute("loading", "eager");
   await expect(hero).toHaveAttribute("fetchpriority", "high");
-});
-
-test("painting photo offers AVIF with one responsive WebP fallback", async ({
-  page,
-}) => {
+  const cards = page.locator("#gallery-static .card picture");
+  await expect(cards.first()).toBeVisible();
+  for (const picture of await cards.all()) {
+    await checkResponsivePhoto(picture);
+    await expect(picture.locator("img")).toHaveAttribute("loading", "lazy");
+  }
   await page.goto("/paintings/night-reeds");
-  const source = page.locator("#photo-wrap picture source");
-  await expect(source).toHaveCount(1);
-  await expect(source).toHaveAttribute("type", "image/avif");
-  expect(widths(await source.getAttribute("srcset"))).toEqual(PHOTO_WIDTHS);
-  const photo = page.locator("#photo-wrap picture img");
-  expect(widths(await photo.getAttribute("srcset"))).toEqual(PHOTO_WIDTHS);
-  expect(await photo.getAttribute("sizes")).toBe(photoSizes());
-  expect(await photo.getAttribute("fetchpriority")).toBe("high");
-  expect(await photo.getAttribute("decoding")).toBe("async");
+  const painting = page.locator("#photo-wrap picture");
+  await checkResponsivePhoto(painting);
+  await expect(painting.locator("img")).toHaveAttribute(
+    "fetchpriority",
+    "high",
+  );
+  const selected = await painting.locator("img").evaluate(async (img) => {
+    if (!(img instanceof HTMLImageElement))
+      throw new Error("Missing painting photo");
+    await img.decode();
+    return img.currentSrc;
+  });
+  expect(selected).toMatch(/\.avif$/);
 });
 
 test("manifest icons exist at installable sizes", async ({ request }) => {
