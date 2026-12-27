@@ -105,6 +105,8 @@ export const fr: Strings = {
     payNote:
       "Carte, Apple Pay ou Google Pay. Vous préférez un virement Interac (Interac e-transfer), sans frais de carte ? Demandez ci-dessous et vous recevrez les détails par courriel.",
     interested: "Ça vous intéresse ?",
+    inquiryNeedsJs:
+      "Pour envoyer un message, activez JavaScript dans votre navigateur et rechargez cette page.",
     formTitle: "Se renseigner sur ce tableau",
     shipNote: "Expédition organisée avec l’artiste après l’achat.",
     name: "Nom",

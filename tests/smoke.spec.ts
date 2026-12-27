@@ -46,13 +46,26 @@ test("the inquiry form arrives folded, so a refresh never flashes it", async ({
   expect(html).not.toMatch(/<button[^>]*id="inquiry-reveal"[^>]*\shidden/);
 });
 
-test("without JS the inquiry form stays open (progressive enhancement)", async ({
+test("without JS, explain how to send and never put personal details in the URL", async ({
   browser,
 }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
-  await page.goto("/paintings/night-reeds");
-  await expect(page.locator("#inquiry-form")).toBeVisible();
+  for (const [path, message] of [
+    ["/paintings/night-reeds", "enable JavaScript"],
+    ["/fr/paintings/night-reeds#inquiry-form", "activez JavaScript"],
+  ] as const) {
+    await page.goto(path);
+    // Playwright's text selector skips noscript content.
+    const notice = page.locator(".info noscript p");
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(message, { useInnerText: true });
+    await expect(page.locator("#inquiry-reveal")).toBeHidden();
+    const form = page.locator("#inquiry-form");
+    await expect(form).toBeHidden();
+    await expect(form).toHaveAttribute("method", "post");
+    await expect(form).toHaveAttribute("action", "/api/inquiries");
+  }
   await context.close();
 });
 

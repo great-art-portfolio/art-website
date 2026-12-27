@@ -103,6 +103,8 @@ export const es: Strings = {
     payNote:
       "Tarjeta, Apple Pay o Google Pay. ¿Prefiere Interac e-transfer (transferencia bancaria canadiense), sin comisiones de tarjeta? Pregunte abajo y recibirá los datos por correo.",
     interested: "¿Le interesa?",
+    inquiryNeedsJs:
+      "Para enviar un mensaje, active JavaScript en su navegador y vuelva a cargar esta página.",
     formTitle: "Preguntar por esta pintura",
     shipNote: "El envío se coordina con la artista después de la compra.",
     name: "Nombre",

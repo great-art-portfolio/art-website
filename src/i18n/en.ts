@@ -108,6 +108,8 @@ export const en = {
     payNote:
       "Card, Apple Pay, or Google Pay. Prefer Interac e-transfer, with no card fees? Ask below and you'll get the details by email.",
     interested: "Interested?",
+    inquiryNeedsJs:
+      "To send a message, enable JavaScript in your browser and reload this page.",
     formTitle: "Ask about this painting",
     shipNote: "Shipping arranged with the artist after purchase.",
     name: "Name",

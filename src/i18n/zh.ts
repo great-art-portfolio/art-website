@@ -99,6 +99,8 @@ export const zh: Strings = {
     payNote:
       "可用银行卡、Apple Pay 或 Google Pay 付款。想用没有刷卡手续费的 Interac e-transfer？在下方询问，我们会通过邮件发送详情。",
     interested: "感兴趣？",
+    inquiryNeedsJs:
+      "要发送消息，请在浏览器中启用 JavaScript，然后重新加载此页面。",
     formTitle: "咨询这幅画",
     shipNote: "购买后与画家商定运送事宜。",
     name: "姓名",

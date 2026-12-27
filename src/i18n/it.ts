@@ -102,6 +102,8 @@ export const it: Strings = {
     payNote:
       "Carta, Apple Pay o Google Pay. Preferisci Interac e-transfer, senza commissioni sulla carta? Chiedi qui sotto e riceverai i dettagli via email.",
     interested: "Ti interessa?",
+    inquiryNeedsJs:
+      "Per inviare un messaggio, attiva JavaScript nel browser e ricarica questa pagina.",
     formTitle: "Chiedi di questo dipinto",
     shipNote: "Spedizione da concordare con l’artista dopo l’acquisto.",
     name: "Nome",

@@ -14,15 +14,16 @@ import { logEvent } from "./log";
  * optional.
  */
 
-export interface InquiryAlert {
-  paintingTitle: string;
-  priceCents: number;
+export type InquiryAlert = {
   buyerName: string;
   buyerEmail: string;
   message: string;
-  /** The language they read the painting page in. */
+  /** The language they read the site in. */
   locale?: Locale | undefined;
-}
+} & (
+  | { topic: "privacy" }
+  | { topic: "painting"; paintingTitle: string; priceCents: number }
+);
 
 export interface NotifyResult {
   emailed: boolean;
@@ -52,13 +53,17 @@ export function inquiryEmail(alert: InquiryAlert): {
   subject: string;
   text: string;
 } {
+  const privacy = alert.topic === "privacy";
+  const sender = `${alert.buyerName} (${alert.buyerEmail})`;
   return {
-    // A note can be any question, so it says "sent a message", never
-    // "wants".
-    subject: `New message about "${alert.paintingTitle}"`,
+    subject: privacy
+      ? "New privacy question"
+      : `New message about "${alert.paintingTitle}"`,
     text: [
-      `${alert.buyerName} (${alert.buyerEmail}) sent a message about "${alert.paintingTitle}".`,
-      ...(alert.priceCents > 0
+      privacy
+        ? `${sender} sent a question about privacy.`
+        : `${sender} sent a message about "${alert.paintingTitle}".`,
+      ...(!privacy && alert.priceCents > 0
         ? [`Price: ${formatPriceCAD(alert.priceCents)}`]
         : []),
       // So she can answer in their language, or knows to expect it.

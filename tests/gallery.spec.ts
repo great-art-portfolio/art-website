@@ -641,6 +641,36 @@ test("offline inquiry queues on the phone and sends on reconnect", async ({
   await expect.poll(() => attempts, { timeout: 10_000 }).toBe(2);
 });
 
+test("a blocked service worker cannot stall the saved confirmation or retry", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const notes: Record<string, unknown>[] = [];
+  await page.route("**/api/inquiries", async (route) => {
+    notes.push(route.request().postDataJSON());
+    if (notes.length === 1) return route.abort("failed");
+    return route.fulfill({ status: 201, json: { ok: true } });
+  });
+  await page.goto("/privacy");
+  await page.locator("main a").click();
+  const form = page.locator("#inquiry-form");
+  await form.locator('[name="name"]').fill("Camille");
+  await form.locator('[name="email"]').fill("camille@resend.dev");
+  await form.locator("textarea").fill("How long are messages kept?");
+  const button = form.locator('button[type="submit"]');
+  await button.click();
+  await expect(form.locator("#inquiry-status")).toContainText("Saved");
+  await expect(button).toBeEnabled();
+  expect(notes).toHaveLength(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => notes.length).toBe(2);
+  expect(notes[1]).toMatchObject({
+    topic: "privacy",
+    message: "How long are messages kept?",
+  });
+  await page.close();
+});
+
 test("a saved inquiry survives an expired spam check and sends later", async ({
   page,
 }) => {

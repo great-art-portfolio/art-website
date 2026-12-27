@@ -112,6 +112,30 @@ describe("logEvent", () => {
 });
 
 describe("inquiries are kept even when the email fails", () => {
+  it("backs up privacy separately without needing a painting catalog", async () => {
+    console.error = () => {};
+    const db = fakeDb();
+    const res = await postInquiry({
+      env: { DB: db },
+      request: new Request("http://localhost/api/inquiries", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "Ana",
+          email: "ana@resend.dev",
+          topic: "privacy",
+          message: "What is saved?",
+        }),
+      }),
+    });
+    assert.equal(res.status, 500);
+    const insert = db.runs.find((r) =>
+      r.sql.startsWith("INSERT INTO inquiries"),
+    );
+    assert.deepEqual(insert.values.slice(0, 2), ["/privacy", "Privacy"]);
+    assert.equal(insert.values[6], "/privacy");
+    assert.equal(logs(db)[0].detail.slug, "/privacy");
+  });
+
   it("records the inquiry, marks it failed, and logs why", async () => {
     console.error = () => {};
     const db = fakeDb();

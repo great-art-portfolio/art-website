@@ -64,6 +64,11 @@ test("the language menu goes to the same painting in another language", async ({
 test("privacy questions open the existing inquiry form in the reader's language", async ({
   page,
 }) => {
+  const notes: Record<string, unknown>[] = [];
+  await page.route("**/api/inquiries", async (route) => {
+    notes.push(route.request().postDataJSON());
+    await route.fulfill({ status: 201, json: { ok: true } });
+  });
   await page.goto("/fr/privacy");
   const privacy = page.locator("main");
   await expect(privacy.getByRole("heading", { level: 1 })).toHaveText(
@@ -84,7 +89,30 @@ test("privacy questions open the existing inquiry form in the reader's language"
   await expect(form.locator('input[name="name"]')).toBeInViewport();
   await expect(form.locator(".ship-note")).toHaveCount(0);
   await expect(form.locator("textarea")).not.toHaveAttribute("placeholder");
-  await expect(form.locator('button[type="submit"]')).toBeVisible();
+  const submit = async () => {
+    await form.locator('[name="name"]').fill("Camille");
+    await form.locator('[name="email"]').fill("camille@resend.dev");
+    await form.locator("textarea").fill("Bonjour");
+    await form.locator('button[type="submit"]').click();
+    await expect(form.locator("#inquiry-status")).toContainText("Merci");
+  };
+  await submit();
+  expect(notes[0]).toMatchObject({
+    topic: "privacy",
+    locale: "fr",
+    message: "Bonjour",
+  });
+  for (const field of ["slug", "paintingTitle", "priceCents"]) {
+    expect(notes[0]).not.toHaveProperty(field);
+  }
+
+  // A page swap reuses the script. The next form must be about the artwork.
+  await page.locator(".crumbs > a").click();
+  await page.locator('a.card[href="/fr/paintings/prairie-moon"]').click();
+  await page.locator("#inquiry-reveal").click();
+  await submit();
+  expect(notes[1]).toMatchObject({ slug: "prairie-moon", locale: "fr" });
+  expect(notes[1]?.["topic"]).not.toBe("privacy");
 });
 
 test.describe("a Spanish-speaking browser", () => {

@@ -9,6 +9,7 @@ import {
 describe("inquiryEmail", () => {
   it("keeps the artist-facing wording", () => {
     const { subject, text } = inquiryEmail({
+      topic: "painting",
       paintingTitle: "First Thaw",
       priceCents: 12500,
       buyerName: "Jo",
@@ -26,6 +27,7 @@ describe("inquiryEmail", () => {
 
   it("marks an empty message instead of leaving a hole", () => {
     const { text } = inquiryEmail({
+      topic: "painting",
       paintingTitle: "X",
       priceCents: 1,
       buyerName: "Jo",
@@ -57,6 +59,7 @@ describe("goodbyeEmail", () => {
 describe("emails in the visitor's language", () => {
   it("tells her which language a buyer read the site in", () => {
     const { text } = inquiryEmail({
+      topic: "painting",
       paintingTitle: "Prairie Moon",
       priceCents: 65000,
       buyerName: "Camille",
@@ -66,6 +69,7 @@ describe("emails in the visitor's language", () => {
     });
     assert.match(text, /They read your site in French\./);
     const en = inquiryEmail({
+      topic: "painting",
       paintingTitle: "Prairie Moon",
       priceCents: 65000,
       buyerName: "Ada",

@@ -102,6 +102,8 @@ export const hi: Strings = {
     payNote:
       "कार्ड, Apple Pay या Google Pay। बिना कार्ड शुल्क के Interac e-transfer चाहते हैं? नीचे पूछें, विवरण ईमेल से मिल जाएगा।",
     interested: "रुचि है?",
+    inquiryNeedsJs:
+      "संदेश भेजने के लिए अपने ब्राउज़र में JavaScript चालू करें और इस पेज को फिर से लोड करें।",
     formTitle: "इस पेंटिंग के बारे में पूछें",
     shipNote: "ख़रीद के बाद शिपिंग कलाकार के साथ तय होती है।",
     name: "नाम",

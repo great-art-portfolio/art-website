@@ -105,6 +105,8 @@ export const ja: Strings = {
     payNote:
       "カード、Apple Pay、Google Pay がご利用いただけます。カード手数料のかからない Interac e-transfer をご希望の場合は、下のフォームからお問い合わせください。詳細をメールでお送りします。",
     interested: "お問い合わせ",
+    inquiryNeedsJs:
+      "メッセージを送信するには、ブラウザで JavaScript を有効にして、このページを再読み込みしてください。",
     formTitle: "この作品についてのお問い合わせ",
     shipNote: "発送はご購入後、画家と相談のうえ手配します。",
     name: "お名前",

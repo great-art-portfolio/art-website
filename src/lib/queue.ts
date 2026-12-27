@@ -45,7 +45,12 @@ async function enqueue(path: string, body: string): Promise<void> {
   } finally {
     db.close();
   }
-  // Ask the service worker to replay soon.
+  // The note is saved once IndexedDB commits. A blocked service worker
+  // can leave ready pending forever, so don't hold up the confirmation.
+  void requestBackgroundSync();
+}
+
+async function requestBackgroundSync(): Promise<void> {
   try {
     const reg = (await navigator.serviceWorker
       .ready) as ServiceWorkerRegistration & {

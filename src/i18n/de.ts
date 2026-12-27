@@ -105,6 +105,8 @@ export const de: Strings = {
     payNote:
       "Karte, Apple Pay oder Google Pay. Lieber per Interac e-transfer (kanadische Banküberweisung), ohne Kartengebühren? Fragen Sie unten, und Sie erhalten die Details per E-Mail.",
     interested: "Interesse?",
+    inquiryNeedsJs:
+      "Um eine Nachricht zu senden, aktivieren Sie JavaScript in Ihrem Browser und laden Sie diese Seite neu.",
     formTitle: "Nach diesem Gemälde fragen",
     shipNote: "Der Versand wird nach dem Kauf mit der Künstlerin abgestimmt.",
     name: "Name",

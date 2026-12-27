@@ -101,6 +101,8 @@ export const ko: Strings = {
     payNote:
       "카드, Apple Pay, Google Pay로 결제할 수 있어요. 카드 수수료가 없는 Interac e-transfer를 원하시나요? 아래로 문의하시면 이메일로 자세한 방법을 보내 드려요.",
     interested: "관심 있으세요?",
+    inquiryNeedsJs:
+      "메시지를 보내려면 브라우저에서 JavaScript를 켜고 이 페이지를 새로고침하세요.",
     formTitle: "이 그림 문의하기",
     shipNote: "배송은 구매 후 작가와 함께 정해요.",
     name: "이름",

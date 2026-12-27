@@ -102,6 +102,8 @@ export const pa: Strings = {
     payNote:
       "ਕਾਰਡ, Apple Pay ਜਾਂ Google Pay। ਕਾਰਡ ਫ਼ੀਸ ਤੋਂ ਬਿਨਾਂ Interac e-transfer ਚਾਹੁੰਦੇ ਹੋ? ਹੇਠਾਂ ਪੁੱਛੋ, ਵੇਰਵੇ ਈਮੇਲ ਰਾਹੀਂ ਮਿਲ ਜਾਣਗੇ।",
     interested: "ਦਿਲਚਸਪੀ ਹੈ?",
+    inquiryNeedsJs:
+      "ਸੁਨੇਹਾ ਭੇਜਣ ਲਈ ਆਪਣੇ ਬ੍ਰਾਊਜ਼ਰ ਵਿੱਚ JavaScript ਚਾਲੂ ਕਰੋ ਅਤੇ ਇਸ ਪੰਨੇ ਨੂੰ ਮੁੜ ਲੋਡ ਕਰੋ।",
     formTitle: "ਇਸ ਪੇਂਟਿੰਗ ਬਾਰੇ ਪੁੱਛੋ",
     shipNote: "ਖ਼ਰੀਦ ਤੋਂ ਬਾਅਦ ਸ਼ਿਪਿੰਗ ਕਲਾਕਾਰ ਨਾਲ ਤੈਅ ਹੁੰਦੀ ਹੈ।",
     name: "ਨਾਂ",

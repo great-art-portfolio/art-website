@@ -103,6 +103,8 @@ export const nl: Strings = {
     payNote:
       "Kaart, Apple Pay of Google Pay. Liever Interac e-transfer, zonder kaartkosten? Vraag het hieronder en u krijgt de gegevens per e-mail.",
     interested: "Interesse?",
+    inquiryNeedsJs:
+      "Schakel JavaScript in uw browser in en laad deze pagina opnieuw om een bericht te sturen.",
     formTitle: "Vraag naar dit schilderij",
     shipNote: "De verzending regelt u na aankoop met de kunstenaar.",
     name: "Naam",

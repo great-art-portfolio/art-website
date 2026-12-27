@@ -140,6 +140,12 @@ describe("public forms with Turnstile on", async () => {
       email: "ada@example.com",
     });
     assert.equal(inquiry.status, 403);
+    const privacy = await post(inquire, "/api/inquiries", {
+      topic: "privacy",
+      name: "Ada",
+      email: "ada@resend.dev",
+    });
+    assert.equal(privacy.status, 403);
     const join = await post(collect, "/api/collectors", {
       email: "ada@example.com",
     });
@@ -181,7 +187,7 @@ describe("status hands out the site key", async () => {
   });
 });
 
-describe("inquiries name only real paintings", async () => {
+describe("inquiry subjects", async () => {
   const { onRequestPost: inquire } =
     await import("../../functions/api/inquiries.ts");
   const catalog = {
@@ -231,6 +237,26 @@ describe("inquiries name only real paintings", async () => {
     assert.equal(res.status, 201);
     assert.equal(mails[0].subject, 'New message about "First Thaw"');
     assert.match(mails[0].text, /\$125 CAD/);
+  });
+
+  it("labels privacy mail and ignores any painting or price", async () => {
+    const { res, mails } = await send({
+      topic: "privacy",
+      slug: "first-thaw",
+      paintingTitle: "First Thaw",
+      priceCents: 12500,
+      locale: "fr",
+      message: "Combien de temps gardez-vous mes données ?",
+    });
+    assert.equal(res.status, 201);
+    assert.equal(mails.length, 1);
+    const [mail] = mails;
+    assert.equal(mail.subject, "New privacy question");
+    assert.equal(mail.reply_to, "ada@resend.dev");
+    assert.match(mail.text, /Ada .*question about privacy/);
+    assert.match(mail.text, /French/);
+    assert.match(mail.text, /gardez-vous mes données/);
+    assert.doesNotMatch(mail.text, /First Thaw|Price|CAD/);
   });
 
   it("refuses a painting that isn't on the site", async () => {
