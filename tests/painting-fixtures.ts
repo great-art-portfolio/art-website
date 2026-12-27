@@ -31,11 +31,14 @@ const paintings = Object.values(paintingFiles).map((raw) => {
 export const published = paintings.filter((p) => !p.draft);
 export const drafts = paintings.filter((p) => p.draft);
 
-// Uploads still build the real model files. Only the dedicated preview tests
-// need to start the WebGL renderer as well.
+// Scrolling to a form can bring the preview into view. Keep WebGL off the
+// critical path for form tests. Uploads still build the real model files.
 export async function stubPreviewRenderer(page: Page) {
   await page.route("**/js/model-viewer.js*", (route) =>
-    route.fulfill({ contentType: "application/javascript", body: "" }),
+    route.fulfill({
+      contentType: "application/javascript",
+      body: 'customElements.define("model-viewer", class extends HTMLElement {});',
+    }),
   );
 }
 

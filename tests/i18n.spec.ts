@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { stubPreviewRenderer } from "./painting-fixtures";
 
 /** The site in other languages: each page has a copy per switched-on
  * language, search engines are told about every copy, visitors can switch,
@@ -49,6 +50,7 @@ test("a French privacy question stays separate from the next inquiry with its En
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await stubPreviewRenderer(page);
   const notes: Record<string, unknown>[] = [];
   await page.route("**/api/inquiries", async (route) => {
     notes.push(route.request().postDataJSON());

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { SHOW_PRICES } from "../src/lib/site";
-import { drafts, published } from "./painting-fixtures";
+import { drafts, published, stubPreviewRenderer } from "./painting-fixtures";
 
 const available = published.filter((p) => !p.sold);
 const sold = published.filter((p) => p.sold);
@@ -483,6 +483,7 @@ test("a blocked service worker cannot stall the saved confirmation or retry", as
   browser,
 }) => {
   const page = await browser.newPage({ serviceWorkers: "block" });
+  await stubPreviewRenderer(page);
   const notes: Record<string, unknown>[] = [];
   await page.route("**/api/inquiries", async (route) => {
     notes.push(route.request().postDataJSON());
@@ -514,6 +515,7 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
 }) => {
   expect(available.length).toBeGreaterThan(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  await stubPreviewRenderer(page);
   const bodies: string[] = [];
   await page.route("**/api/inquiries", async (route) => {
     bodies.push(route.request().postData() ?? "");
