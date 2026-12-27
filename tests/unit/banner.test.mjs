@@ -9,22 +9,14 @@ import {
   parseAnnouncement,
 } from "../../src/lib/banner.ts";
 
-describe("parseAnnouncement", () => {
-  it("reads text with no expiry line", () => {
-    assert.deepEqual(parseAnnouncement("Hello"), {
-      text: "Hello",
-      expires: null,
-    });
-  });
-
-  it("reads the expires line plus multi-word text", () => {
-    assert.deepEqual(
-      parseAnnouncement("expires: 2026-09-19\nFind me Sunday!"),
-      {
-        text: "Find me Sunday!",
-        expires: "2026-09-19",
-      },
-    );
+describe("announcement files", () => {
+  it("round-trips plain and dated notes, including legacy files", () => {
+    const text = "Find me Sunday!";
+    for (const expires of [null, "2026-09-19"]) {
+      const raw = formatAnnouncement(text, expires);
+      assert.equal(raw, expires ? `expires: ${expires}\n${text}` : text);
+      assert.deepEqual(parseAnnouncement(raw), { text, expires });
+    }
   });
 
   it("treats a malformed first line as banner text", () => {
@@ -34,26 +26,9 @@ describe("parseAnnouncement", () => {
     });
   });
 
-  it("empty file is an empty banner", () => {
+  it("clears the note and both dates for blank text", () => {
+    assert.equal(formatAnnouncement("   ", "2027-02-07", "2027-02-01"), "");
     assert.deepEqual(parseAnnouncement("  \n"), { text: "", expires: null });
-  });
-});
-
-describe("formatAnnouncement", () => {
-  it("round-trips through parse", () => {
-    const body = formatAnnouncement("Lilac Festival!", "2026-09-19");
-    assert.deepEqual(parseAnnouncement(body), {
-      text: "Lilac Festival!",
-      expires: "2026-09-19",
-    });
-  });
-
-  it("empty text clears, even with an expiry", () => {
-    assert.equal(formatAnnouncement("   ", "2026-09-19"), "");
-  });
-
-  it("no end date writes no expires line", () => {
-    assert.equal(formatAnnouncement("Hi", null), "Hi");
   });
 });
 
@@ -62,9 +37,6 @@ describe("expiry", () => {
     assert.equal(isExpired("2026-09-19", "2026-09-18"), false);
     assert.equal(isExpired("2026-09-19", "2026-09-19"), false);
     assert.equal(isExpired("2026-09-19", "2026-09-20"), true);
-  });
-
-  it("no end date never expires", () => {
     assert.equal(isExpired(null, "2030-01-01"), false);
   });
 
@@ -92,7 +64,6 @@ describe("expiry", () => {
         expires,
       });
     }
-    assert.equal(formatAnnouncement("", "2027-02-07", starts), "");
   });
 
   it("distinguishes scheduled, active and past notes in the studio", () => {

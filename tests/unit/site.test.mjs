@@ -10,13 +10,11 @@ import {
 } from "../../src/lib/site.ts";
 
 describe("metaDescription", () => {
-  it("uses the description as plain text", () => {
+  it("uses plain text with an alt-text fallback", () => {
     assert.equal(
       metaDescription("Deep *teal* and\ngreen.", "alt"),
       "Deep teal and green.",
     );
-  });
-  it("falls back to the alt text", () => {
     assert.equal(metaDescription("  ", "A teal painting"), "A teal painting");
   });
   it("cuts long text at a sentence end", () => {
@@ -35,96 +33,44 @@ describe("metaDescription", () => {
   });
 });
 
-describe("isPublished", () => {
-  it("treats missing or false draft as published", () => {
-    assert.equal(isPublished({}), true);
-    assert.equal(isPublished({ draft: false }), true);
-  });
-
-  it("hides drafts from buyers", () => {
-    assert.equal(isPublished({ draft: true }), false);
-  });
-
-  it("hides trashed paintings from buyers", () => {
-    assert.equal(isPublished({ trash: true }), false);
-    assert.equal(isPublished({ draft: false, trash: true }), false);
-  });
+it("buyers see published work, including sold paintings, but never drafts or trash", () => {
+  assert.equal(isPublished({}), true);
+  assert.equal(isPublished({ draft: false, sold: true }), true);
+  assert.equal(isPublished({ draft: true }), false);
+  assert.equal(isPublished({ draft: false, trash: true }), false);
 });
 
-describe("groupByAvailability", () => {
-  it("puts available first, sold after, keeping order", () => {
-    const rows = [
-      { title: "B", sold: true },
-      { title: "A", sold: false },
-      { title: "C", sold: false },
-      { title: "D", sold: true },
-    ];
-    assert.deepEqual(groupByAvailability(rows), {
-      available: [
-        { title: "A", sold: false },
-        { title: "C", sold: false },
-      ],
-      sold: [
-        { title: "B", sold: true },
-        { title: "D", sold: true },
-      ],
-    });
-  });
-
-  it("empty in, empty out", () => {
-    assert.deepEqual(groupByAvailability([]), { available: [], sold: [] });
-  });
+it("gallery order breaks ties by title and puts unordered work last", () => {
+  const rows = [
+    { title: "B", order: null },
+    { title: "E", order: 1 },
+    { title: "D", order: 0 },
+    { title: "A" },
+    { title: "C", order: 0 },
+  ];
+  assert.deepEqual(
+    rows.sort(compareGalleryOrder).map((r) => r.title),
+    ["C", "D", "E", "A", "B"],
+  );
 });
 
-describe("compareGalleryOrder", () => {
-  const byOrder = (rows) => [...rows].sort(compareGalleryOrder);
-
-  it("ordered works come first by number", () => {
-    assert.deepEqual(
-      byOrder([
-        { title: "B", order: 2 },
-        { title: "A", order: 0 },
-        { title: "C", order: 1 },
-      ]).map((r) => r.title),
-      ["A", "C", "B"],
-    );
-  });
-
-  it("unordered works trail alphabetically", () => {
-    assert.deepEqual(
-      byOrder([
-        { title: "B", order: null },
-        { title: "A" },
-        { title: "C", order: 0 },
-      ]).map((r) => r.title),
-      ["C", "A", "B"],
-    );
-  });
-
-  it("ties on the same number fall back to title", () => {
-    assert.deepEqual(
-      byOrder([
-        { title: "B", order: 0 },
-        { title: "A", order: 0 },
-      ]).map((r) => r.title),
-      ["A", "B"],
-    );
+it("splitting out sold work preserves the order within each group", () => {
+  const a = { title: "A", sold: true };
+  const b = { title: "B", sold: false };
+  const c = { title: "C", sold: true };
+  const d = { title: "D", sold: false };
+  assert.deepEqual(groupByAvailability([a, b, c, d]), {
+    available: [b, d],
+    sold: [a, c],
   });
 });
 
 describe("isTitleTaken", () => {
   const taken = ["Prairie Moon", "Night Reeds"];
 
-  it("spots an exact duplicate", () => {
-    assert.equal(isTitleTaken(taken, "Prairie Moon", null), true);
-  });
-
-  it("matches through case and punctuation", () => {
+  it("compares buyer links across punctuation and case", () => {
     assert.equal(isTitleTaken(taken, "prairie moon!", null), true);
     assert.equal(isTitleTaken(taken, "Night—Reeds", null), true);
-  });
-
-  it("lets an untouched title through", () => {
     assert.equal(isTitleTaken(taken, "First Thaw", null), false);
   });
 
@@ -132,20 +78,11 @@ describe("isTitleTaken", () => {
     assert.equal(isTitleTaken(taken, "Prairie Moon", "prairie-moon"), false);
     assert.equal(isTitleTaken(taken, "Night Reeds", "prairie-moon"), true);
   });
-
-  it("gives titles without plain letters their own links", () => {
-    assert.equal(isTitleTaken(["!!!"], "???", null), false);
-    assert.equal(isTitleTaken(["🌸"], "🌸", null), true);
-  });
 });
 
 describe("slugifyTitle", () => {
-  it("dashes plain titles", () => {
-    assert.equal(slugifyTitle("Night Reeds"), "night-reeds");
+  it("normalizes accents and reserves studio routes", () => {
     assert.equal(slugifyTitle("Café du Lac"), "cafe-du-lac");
-  });
-
-  it("never takes the old studio link addresses", () => {
     assert.equal(slugifyTitle("Create"), "create-painting");
     assert.equal(slugifyTitle("Edit"), "edit-painting");
   });
@@ -155,5 +92,7 @@ describe("slugifyTitle", () => {
     assert.match(a, /^painting-[0-9a-z]+$/);
     assert.equal(slugifyTitle("🌸"), a);
     assert.notEqual(slugifyTitle("夜"), a);
+    assert.equal(isTitleTaken(["!!!"], "???", null), false);
+    assert.equal(isTitleTaken(["🌸"], "🌸", null), true);
   });
 });

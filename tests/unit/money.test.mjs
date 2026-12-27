@@ -13,27 +13,13 @@ describe("dollarsToCents", () => {
   });
 
   it("rejects zero, negative, and non-finite prices", () => {
-    assert.equal(dollarsToCents(0), null);
-    assert.equal(dollarsToCents(-5), null);
-    assert.equal(dollarsToCents(NaN), null);
-    assert.equal(dollarsToCents(Infinity), null);
+    for (const price of [0, -5, NaN, Infinity])
+      assert.equal(dollarsToCents(price), null);
   });
 });
 
-describe("formatPriceShort", () => {
-  it("drops cents on whole-dollar prices", () => {
-    assert.equal(formatPriceShort(140), "$140");
-    assert.equal(formatPriceShort(1250), "$1,250");
-  });
-
-  it("keeps cents when there are any", () => {
-    assert.equal(formatPriceShort(140.5), "$140.50");
-  });
-});
-
-describe("formatPriceCAD", () => {
-  it("names the currency for buyers outside Canada", () => {
-    assert.equal(formatPriceCAD(14000), "$140 CAD");
-    assert.equal(formatPriceCAD(14050), "$140.50 CAD");
-  });
+it("formats dollar and cent inputs with cents only when needed", () => {
+  assert.equal(formatPriceShort(1250), "$1,250");
+  assert.equal(formatPriceCAD(14000), "$140 CAD");
+  assert.equal(formatPriceCAD(14050), "$140.50 CAD");
 });

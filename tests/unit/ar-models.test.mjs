@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parsePainting } from "../../src/lib/painting-edit.ts";
+import { modelGlbOrEmpty } from "../../src/lib/model-files.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const IN_TO_M = 0.0254;
@@ -33,6 +34,11 @@ it("artwork filenames are lowercase", () => {
   assert.deepEqual(invalid, []);
 });
 
+it("leaves the viewer off for dangling, empty or absent model references", () => {
+  for (const ref of ["/models/no-such-painting.glb", "/models/", "", undefined])
+    assert.equal(modelGlbOrEmpty(ref), "");
+});
+
 describe("committed paintings", () => {
   const paintings = files.filter((name) => name.endsWith(".md"));
   assert.ok(paintings.length > 0, "expected committed paintings");
@@ -47,6 +53,7 @@ describe("committed paintings", () => {
         fm.modelGlb.endsWith(".glb") && modelPaths.has(fm.modelGlb),
         `Missing GLB ${fm.modelGlb}`,
       );
+      assert.equal(modelGlbOrEmpty(fm.modelGlb), fm.modelGlb);
       if (fm.modelUsdz)
         assert.ok(
           fm.modelUsdz.endsWith(".usdz") && modelPaths.has(fm.modelUsdz),

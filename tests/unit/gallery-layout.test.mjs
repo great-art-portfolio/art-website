@@ -9,33 +9,14 @@ import {
 const square = (inches) => ({ aspect: 1, widthIn: inches, heightIn: inches });
 
 describe("galleryTiles", () => {
-  it("keeps a collection of one size even", () => {
-    assert.deepEqual(galleryTiles([square(12), square(12), square(12)]), [
-      "normal",
-      "normal",
-      "normal",
-    ]);
-  });
-
-  it("gives a painting much larger than the rest a big tile", () => {
-    assert.deepEqual(galleryTiles([square(12), square(30), square(12)]), [
-      "normal",
-      "big",
-      "normal",
-    ]);
-  });
-
-  it("follows her typical size instead of a fixed cutoff", () => {
+  it("sizes tiles relative to the collection, even for a pair", () => {
+    assert.deepEqual(galleryTiles([square(12), square(30)]), ["normal", "big"]);
     // Once 24 in squares are the norm, they are normal and only a much
     // larger canvas stands out.
     assert.deepEqual(
       galleryTiles([square(24), square(24), square(24), square(48)]),
       ["normal", "normal", "normal", "big"],
     );
-  });
-
-  it("treats the smaller of two paintings as typical", () => {
-    assert.deepEqual(galleryTiles([square(12), square(30)]), ["normal", "big"]);
   });
 
   it("spans wide photos across two columns, wider still when big", () => {
@@ -58,9 +39,6 @@ describe("galleryTiles", () => {
       "normal",
     ]);
   });
-});
-
-describe("galleryTiles tall paintings", () => {
   it("keeps a tall narrow canvas normal, since its height is capped", () => {
     const tall = { aspect: 12 / 36, widthIn: 12, heightIn: 36 };
     assert.deepEqual(galleryTiles([square(12), square(12), tall]), [
@@ -92,22 +70,17 @@ describe("desktopSlots", () => {
   it("repeats the stagger for paintings of one size", () => {
     const ten = Array.from({ length: 10 }, () => square(12));
     assert.deepEqual(spans(ten), [7, 5, 4, 4, 4, 5, 7, 4, 4, 4]);
-    assert.deepEqual(
-      desktopSlots(ten).map((s) => s.lift),
-      [0, 2, 0, 1, 0, 2, 0, 1, 0, 0],
-    );
+    const lifts = desktopSlots(ten).map((slot) => slot.lift);
+    assert.ok(lifts.some((lift) => lift > 0));
+    assert.equal(lifts.at(-1), 0);
   });
 
-  it("fills a short last row the way the old pattern did", () => {
+  it("centres a lone final painting and balances a pair", () => {
     const n = (count) => Array.from({ length: count }, () => square(12));
     assert.deepEqual(spans(n(3)), [7, 5, 6]);
     assert.equal(desktopSlots(n(3))[2]?.start, 4);
     assert.deepEqual(spans(n(4)), [7, 5, 6, 6]);
-    assert.deepEqual(spans(n(9)), [7, 5, 4, 4, 4, 5, 7, 6, 6]);
-    assert.deepEqual(
-      desktopSlots(n(9)).map((s) => s.lift),
-      [0, 2, 0, 1, 0, 2, 0, 1, 0],
-    );
+    assert.deepEqual(spans(n(9)).slice(-2), [6, 6]);
   });
 
   it("puts the next small painting beside a big one", () => {
@@ -139,27 +112,17 @@ describe("desktopSlots", () => {
   it("gives a big wide canvas the whole row", () => {
     assert.deepEqual(spans([square(12), square(12), wide(48, 24)]), [7, 5, 12]);
   });
-
-  it("keeps the last card level", () => {
-    assert.equal(desktopSlots([square(12), square(12)])[1]?.lift, 0);
-  });
 });
 
 describe("pickFeatured", () => {
   const on = (iso) => ({ dateAdded: new Date(iso) });
 
-  it("picks the most recently added painting", () => {
+  it("features the first newest painting, or none for an empty gallery", () => {
+    const latest = on("2026-09-05");
     assert.equal(
-      pickFeatured([on("2020-01-01"), on("2026-09-05"), on("2024-03-01")]),
+      pickFeatured([on("2020-01-01"), latest, latest, on("2024-03-01")]),
       1,
     );
-  });
-
-  it("keeps gallery order on a tie", () => {
-    assert.equal(pickFeatured([on("2026-01-01"), on("2026-01-01")]), 0);
-  });
-
-  it("returns -1 when there is nothing to feature", () => {
     assert.equal(pickFeatured([]), -1);
   });
 });

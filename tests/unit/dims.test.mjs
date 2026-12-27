@@ -3,13 +3,9 @@ import assert from "node:assert/strict";
 import { formatDimensions } from "../../src/lib/dims.ts";
 
 describe("formatDimensions", () => {
-  it("puts one unit at the end", () => {
-    assert.equal(formatDimensions(24, 36, null), "24 × 36 in");
-    assert.equal(formatDimensions(24, 36, 1.5), "24 × 36 × 1.5 in");
-  });
-
-  it("trims fractional inches to one decimal", () => {
+  it("rounds fractional inches and puts the unit after the last measurement", () => {
     assert.equal(formatDimensions(24.25, 36, null), "24.3 × 36 in");
+    assert.equal(formatDimensions(24, 36, 1.5), "24 × 36 × 1.5 in");
   });
 
   it("returns empty until width and height are measured", () => {

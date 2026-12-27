@@ -10,10 +10,6 @@ import {
 const env = { RESEND_API_KEY: "re_test" };
 
 describe("parseCollectorEmail", () => {
-  it("accepts a plain address", () => {
-    assert.equal(parseCollectorEmail("fan@example.com"), "fan@example.com");
-  });
-
   it("trims whitespace and lowercases", () => {
     assert.equal(
       parseCollectorEmail("  Fan@Example.COM \n"),
@@ -21,7 +17,7 @@ describe("parseCollectorEmail", () => {
     );
   });
 
-  it("rejects shapes that aren't an address", () => {
+  it("rejects malformed, non-string and overlong addresses", () => {
     for (const bad of [
       "",
       "   ",
@@ -30,17 +26,14 @@ describe("parseCollectorEmail", () => {
       "@no-local.com",
       "two@@signs.com",
       "space in@addr.com",
+      null,
+      undefined,
+      42,
+      { email: "a@b.com" },
+      `a@${"b".repeat(250)}.com`,
     ]) {
       assert.equal(parseCollectorEmail(bad), null, JSON.stringify(bad));
     }
-  });
-
-  it("rejects non-strings and over-long input", () => {
-    assert.equal(parseCollectorEmail(null), null);
-    assert.equal(parseCollectorEmail(undefined), null);
-    assert.equal(parseCollectorEmail(42), null);
-    assert.equal(parseCollectorEmail({ email: "a@b.com" }), null);
-    assert.equal(parseCollectorEmail(`a@${"b".repeat(250)}.com`), null);
   });
 });
 

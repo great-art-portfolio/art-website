@@ -1,17 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  INSTAGRAM_PATH,
   normalizeInstagramHandle,
   parseInstagram,
   readInstagram,
 } from "../../src/lib/instagram.ts";
 
 describe("parseInstagram", () => {
-  it("exposes the expected content path", () => {
-    assert.equal(INSTAGRAM_PATH, "src/content/instagram.txt");
-  });
-
   it("treats blank, invisible-mark, or @-only input as unset", () => {
     for (const empty of [
       "",
@@ -28,75 +23,15 @@ describe("parseInstagram", () => {
     }
   });
 
-  it("normalizes typed handles while preserving letter case and stripping invisible marks", () => {
-    assert.deepEqual(parseInstagram("barbarastraka"), {
-      ok: true,
-      value: {
-        username: "barbarastraka",
-        handle: "@barbarastraka",
-        url: "https://www.instagram.com/barbarastraka/",
-      },
-    });
-    assert.deepEqual(parseInstagram("@@Barbara.Straka_1"), {
-      ok: true,
-      value: {
-        username: "Barbara.Straka_1",
-        handle: "@Barbara.Straka_1",
-        url: "https://www.instagram.com/Barbara.Straka_1/",
-      },
-    });
-    assert.deepEqual(parseInstagram("@barbarastraka\u200E"), {
-      ok: true,
-      value: {
-        username: "barbarastraka",
-        handle: "@barbarastraka",
-        url: "https://www.instagram.com/barbarastraka/",
-      },
-    });
-    assert.deepEqual(parseInstagram("\u200Bbarbarastraka"), {
-      ok: true,
-      value: {
-        username: "barbarastraka",
-        handle: "@barbarastraka",
-        url: "https://www.instagram.com/barbarastraka/",
-      },
-    });
-    assert.deepEqual(parseInstagram("a"), {
-      ok: true,
-      value: {
-        username: "a",
-        handle: "@a",
-        url: "https://www.instagram.com/a/",
-      },
-    });
-    for (const u of [
-      "_barbarastraka",
-      "barbarastraka_",
-      "_barbara_art_",
-      "_",
-    ]) {
-      assert.deepEqual(parseInstagram(u), {
-        ok: true,
-        value: {
-          username: u,
-          handle: `@${u}`,
-          url: `https://www.instagram.com/${u}/`,
-        },
-      });
-    }
-    const thirty = "a".repeat(28) + "9z";
-    assert.deepEqual(parseInstagram(thirty), {
-      ok: true,
-      value: {
-        username: thirty,
-        handle: `@${thirty}`,
-        url: `https://www.instagram.com/${thirty}/`,
-      },
-    });
-  });
-
-  it("extracts profile usernames from Instagram URLs and strips query params", () => {
-    const urls = [
+  it("normalizes handles and profile URLs, preserving case and stripping invisible marks", () => {
+    const thirty = "a".repeat(30);
+    const profiles = [
+      ["barbarastraka", "barbarastraka"],
+      ["@@Barbara.Straka_1", "Barbara.Straka_1"],
+      ["\u200B@barbarastraka\u200E", "barbarastraka"],
+      ["_barbara_art_", "_barbara_art_"],
+      ["_", "_"],
+      [thirty, thirty],
       ["https://instagram.com/barbara_art", "barbara_art"],
       ["http://www.instagram.com/barbara_art/?hl=en", "barbara_art"],
       [
@@ -111,7 +46,7 @@ describe("parseInstagram", () => {
         "barbara_art",
       ],
     ];
-    for (const [input, username] of urls) {
+    for (const [input, username] of profiles) {
       const res = parseInstagram(input);
       assert.deepEqual(
         res,

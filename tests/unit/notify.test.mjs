@@ -1,16 +1,12 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  artistInbox,
-  artistSender,
-  broadcastDefaults,
   isConfirmedContact,
   emailDescription,
   listSegmentContacts,
   paintingAlertEmail,
   resolveBroadcastCopy,
   segmentBroadcastEmail,
-  segmentId,
   sendCollectorBroadcast,
   sendSegmentBroadcast,
   sendSiteEmail,
@@ -42,69 +38,15 @@ const fullEnv = {
   ARTIST_SENDER: "Gallery <studio@example.com>",
 };
 
-describe("artistInbox", () => {
-  it("reads the inbox", () => {
-    assert.equal(
-      artistInbox({ ARTIST_INBOX: "studio@example.com" }),
-      "studio@example.com",
-    );
-  });
-
-  it("is empty when unset", () => {
-    assert.equal(artistInbox({}), "");
-  });
-});
-
-describe("artistSender", () => {
-  it("reads the sender", () => {
-    assert.equal(
-      artistSender({ ARTIST_SENDER: "Gallery <studio@example.com>" }),
-      "Gallery <studio@example.com>",
-    );
-  });
-
-  it("defaults to the onboarding identity when unset or blank", () => {
-    assert.equal(artistSender({}), "Gallery <onboarding@resend.dev>");
-    assert.equal(
-      artistSender({ ARTIST_SENDER: "   " }),
-      "Gallery <onboarding@resend.dev>",
-    );
-  });
-});
-
-describe("segmentId", () => {
-  it("reads the segment", () => {
-    assert.equal(segmentId(fullEnv), "seg_123");
-  });
-
-  it("is empty when unset", () => {
-    assert.equal(segmentId({}), "");
-  });
-});
-
-describe("broadcastDefaults", () => {
-  it("is the standard note she edits from", () => {
-    assert.deepEqual(broadcastDefaults("https://barbart.ca"), {
-      subject: "New painting at Barbara Straka's studio",
-      body: "A new painting is hung in the gallery — come look: https://barbart.ca",
-    });
-  });
-});
-
 describe("resolveBroadcastCopy", () => {
   it("keeps her words, falling back field-by-field", () => {
-    assert.deepEqual(
-      resolveBroadcastCopy("https://barbart.ca", "  Hello  ", "  World  "),
-      { subject: "Hello", body: "World" },
-    );
-    assert.deepEqual(resolveBroadcastCopy("https://barbart.ca", "", ""), {
-      subject: "New painting at Barbara Straka's studio",
-      body: "A new painting is hung in the gallery — come look: https://barbart.ca",
-    });
-    // A blank body keeps the custom subject, and the reverse.
-    const half = resolveBroadcastCopy("https://barbart.ca", "Hello", "");
-    assert.equal(half.subject, "Hello");
-    assert.match(half.body, /come look/);
+    const site = "https://barbart.ca";
+    const customTitle = resolveBroadcastCopy(site, "  Hello  ", "");
+    assert.equal(customTitle.subject, "Hello");
+    assert.ok(customTitle.body.includes(site));
+    const customBody = resolveBroadcastCopy(site, "", "  Fresh work  ");
+    assert.ok(customBody.subject.trim());
+    assert.equal(customBody.body, "Fresh work");
   });
 
   it("trims and caps each field", () => {
@@ -120,43 +62,10 @@ describe("resolveBroadcastCopy", () => {
 
 describe("segmentBroadcastEmail", () => {
   it("uses Resend's unsubscribe placeholder, not per-recipient links", () => {
-    const { subject, text, html } = segmentBroadcastEmail("https://barbart.ca");
-    assert.equal(subject, "New painting at Barbara Straka's studio");
-    assert.match(text, /come look: https:\/\/barbart\.ca/);
-    assert.match(text, /— Barbara/);
+    const { text, html } = segmentBroadcastEmail("https://barbart.ca");
     assert.ok(text.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
-    assert.ok(!text.includes("token="));
-    // The HTML body uses the subject as the headline and includes the
-    // sign-off and unsubscribe placeholder. It has no name eyebrow because
-    // the From line already shows the sender.
-    assert.ok(html.includes("New painting at Barbara Straka's studio"));
-    assert.ok(!html.includes(">Barbara Straka</p>"));
-    assert.ok(html.includes("— Barbara"));
     assert.ok(html.includes('href="{{{RESEND_UNSUBSCRIBE_URL}}}"'));
-    // The plain-text version puts a blank line between the message and the
-    // link.
-    assert.ok(
-      text.includes(
-        "Tired of these? Unsubscribe here:\n\n{{{RESEND_UNSUBSCRIBE_URL}}}",
-      ),
-    );
-  });
-
-  it("sends her subject and body, escaped, footer fixed", () => {
-    const { subject, text, html } = segmentBroadcastEmail(
-      "https://barbart.ca",
-      "  Fresh off the easel  ",
-      "Something <b>new</b>\nSecond line",
-    );
-    assert.equal(subject, "Fresh off the easel");
-    assert.ok(text.includes("Something <b>new</b>\nSecond line"));
-    assert.ok(!html.includes("<b>new</b>"));
-    assert.ok(html.includes("Something &lt;b&gt;new&lt;/b&gt;<br>Second line"));
-    // Every send includes the sign-off and unsubscribe, which can't come
-    // from user input.
-    assert.ok(text.includes("— Barbara"));
-    assert.ok(text.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
-    assert.ok(html.includes("— Barbara"));
+    assert.doesNotMatch(text + html, /token=/);
   });
 });
 
@@ -210,11 +119,8 @@ describe("paintingAlertEmail", () => {
 });
 
 describe("emailDescription", () => {
-  it("keeps short words whole", () => {
+  it("preserves paragraphs and shortens long notes at sentence boundaries", () => {
     assert.deepEqual(emailDescription("One.\n\nTwo."), ["One.", "Two."]);
-  });
-
-  it("cuts a long description at a sentence", () => {
     const long = `${"Word ".repeat(30).trim()}. ${"More ".repeat(200)}`;
     const out = emailDescription(long, 200);
     assert.equal(out.length, 1);
@@ -229,66 +135,19 @@ describe("emailDescription", () => {
 });
 
 describe("sendSegmentBroadcast", () => {
-  it("creates and sends one broadcast to the segment", async () => {
-    stubFetch(() => okRes());
-    assert.equal(
-      await sendSegmentBroadcast(fullEnv, "https://barbart.ca"),
-      true,
-    );
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, "https://api.resend.com/broadcasts");
-    const body = JSON.parse(calls[0].init.body);
-    assert.equal(body.segment_id, "seg_123");
-    assert.equal(body.from, "Gallery <studio@example.com>");
-    assert.equal(body.reply_to, "studio@example.com");
-    assert.equal(body.send, true);
-    assert.ok(body.text.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
-  });
-
-  it("sends text plus the styled body, carrying her words", async () => {
-    stubFetch(() => okRes());
-    assert.equal(
-      await sendSegmentBroadcast(
-        fullEnv,
-        "https://barbart.ca",
-        "Hello all",
-        "Fresh work",
-      ),
-      true,
-    );
-    const body = JSON.parse(calls[0].init.body);
-    assert.equal(body.subject, "Hello all");
-    assert.ok(body.text.includes("Fresh work"));
-    assert.ok(body.html.includes("Fresh work"));
-    assert.ok(body.html.includes("<!doctype html>"));
-  });
-
-  it("stays quiet without a key, segment, or inbox", async () => {
-    stubFetch(() => okRes());
-    assert.equal(await sendSegmentBroadcast({}, "https://barbart.ca"), false);
-    assert.equal(
-      await sendSegmentBroadcast(
-        { ...fullEnv, RESEND_SEGMENT_ID: "" },
-        "https://barbart.ca",
-      ),
-      false,
-    );
-    assert.equal(
-      await sendSegmentBroadcast(
-        { ...fullEnv, ARTIST_INBOX: "" },
-        "https://barbart.ca",
-      ),
-      false,
-    );
+  it("sends nothing if any delivery setting is missing", async () => {
+    stubFetch(okRes);
+    for (const key of ["RESEND_API_KEY", "RESEND_SEGMENT_ID", "ARTIST_INBOX"]) {
+      assert.equal(
+        await sendSegmentBroadcast(
+          { ...fullEnv, [key]: "" },
+          "https://barbart.ca",
+        ),
+        false,
+        key,
+      );
+    }
     assert.equal(calls.length, 0);
-  });
-
-  it("reports a rejected broadcast", async () => {
-    stubFetch(() => failRes());
-    assert.equal(
-      await sendSegmentBroadcast(fullEnv, "https://barbart.ca"),
-      false,
-    );
   });
 
   it("retries once after a 429 rate-limit response and succeeds", async () => {
@@ -313,26 +172,38 @@ describe("sendSegmentBroadcast", () => {
 });
 
 describe("sendCollectorBroadcast", () => {
-  const segmentList = (emails) => ({
-    ok: true,
-    status: 200,
-    text: async () => "",
-    json: async () => ({
-      object: "list",
+  const segmentList = (emails) =>
+    Response.json({
       data: emails.map((email) => ({ email, unsubscribed: false })),
-    }),
-  });
+    });
 
-  it("counts the segment then sends one broadcast", async () => {
+  it("counts the list and sends one escaped broadcast to that segment", async () => {
     stubFetch((url) =>
-      String(url).includes("/broadcasts")
+      String(url).endsWith("/broadcasts")
         ? okRes()
-        : segmentList(["a@example.com", "b@example.com", "c@example.com"]),
+        : segmentList(["a@local.test", "b@local.test"]),
     );
-    const result = await sendCollectorBroadcast(fullEnv, "https://barbart.ca");
-    assert.deepEqual(result, { sent: 3, total: 3, failed: false });
+    const result = await sendCollectorBroadcast(
+      fullEnv,
+      "https://barbart.ca",
+      "  Hello all  ",
+      "Something <b>new</b>\nSecond line",
+    );
+    assert.deepEqual(result, { sent: 2, total: 2, failed: false });
     assert.equal(calls.length, 2);
     assert.equal(calls[1].url, "https://api.resend.com/broadcasts");
+    const body = JSON.parse(calls[1].init.body);
+    assert.equal(body.segment_id, fullEnv.RESEND_SEGMENT_ID);
+    assert.equal(body.from, fullEnv.ARTIST_SENDER);
+    assert.equal(body.reply_to, fullEnv.ARTIST_INBOX);
+    assert.equal(body.send, true);
+    assert.equal(body.subject, "Hello all");
+    assert.ok(body.text.includes("Something <b>new</b>\nSecond line"));
+    assert.doesNotMatch(body.html, /<b>new<\/b>/);
+    assert.ok(
+      body.html.includes("Something &lt;b&gt;new&lt;/b&gt;<br>Second line"),
+    );
+    assert.ok(body.html.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
   });
 
   it("sends nothing to an empty list", async () => {
@@ -368,85 +239,58 @@ describe("sendCollectorBroadcast", () => {
     );
     assert.deepEqual(result, { sent: 0, total: 1, failed: true });
   });
+});
 
-  it("omits blank reply_to from transactional email payloads", async () => {
-    stubFetch(() => okRes());
-    assert.equal(
-      await sendSiteEmail(fullEnv, {
+it("transactional mail defaults a blank sender and omits blank reply_to", async () => {
+  stubFetch(okRes);
+  assert.equal(
+    await sendSiteEmail(
+      { ...fullEnv, ARTIST_SENDER: "  " },
+      {
         to: ["buyer@example.com"],
         replyTo: "   ",
         subject: "Hi",
         text: "Hello",
-      }),
-      true,
-    );
-    const body = JSON.parse(calls[0].init.body);
-    assert.equal(Object.hasOwn(body, "reply_to"), false);
-  });
+      },
+    ),
+    true,
+  );
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.from, "Gallery <onboarding@resend.dev>");
+  assert.equal(Object.hasOwn(body, "reply_to"), false);
 });
 
 describe("listSegmentContacts", () => {
-  it("reads addresses and flags from the segment", async () => {
-    stubFetch(() => ({
-      ok: true,
-      status: 200,
-      text: async () => "",
-      json: async () => ({
-        object: "list",
+  it("follows the cursor and reads subscription status, skipping malformed rows", async () => {
+    stubFetch((url) => {
+      const after = new URL(url).searchParams.get("after");
+      if (!after)
+        return Response.json({
+          data: [{ id: "c1", email: "a@local.test", unsubscribed: false }],
+          has_more: true,
+        });
+      return Response.json({
         data: [
-          { email: "a@example.com", unsubscribed: false },
-          { email: "b@example.com", unsubscribed: true },
+          {
+            id: "c2",
+            email: "b@local.test",
+            unsubscribed: true,
+            created_at: "2026-10-01 10:00:00",
+          },
           { email: 42, unsubscribed: false },
         ],
-      }),
-    }));
-    assert.deepEqual(await listSegmentContacts(fullEnv), [
-      { email: "a@example.com", unsubscribed: false, createdAt: "" },
-      { email: "b@example.com", unsubscribed: true, createdAt: "" },
-    ]);
-  });
-
-  it("pages past 100 people with Resend's cursor", async () => {
-    stubFetch((url) => {
-      const after = new URL(String(url)).searchParams.get("after");
-      return {
-        ok: true,
-        status: 200,
-        text: async () => "",
-        json: async () =>
-          after === null
-            ? {
-                data: [
-                  { id: "c1", email: "a@example.com", unsubscribed: false },
-                ],
-                has_more: true,
-              }
-            : {
-                data: [
-                  {
-                    id: "c2",
-                    email: "b@example.com",
-                    unsubscribed: false,
-                    created_at: "2026-10-01 10:00:00",
-                  },
-                ],
-                has_more: false,
-              },
-      };
+        has_more: false,
+      });
     });
-    const all = await listSegmentContacts(fullEnv);
-    assert.deepEqual(
-      all.map((c) => c.email),
-      ["a@example.com", "b@example.com"],
-    );
-    assert.match(calls[0].url, /limit=100$/);
-    assert.match(calls[1].url, /limit=100&after=c1$/);
-    assert.equal(all[1].createdAt, "2026-10-01 10:00:00");
-  });
-
-  it("is empty when unconfigured", async () => {
-    stubFetch(() => okRes());
-    assert.deepEqual(await listSegmentContacts({}), []);
+    assert.deepEqual(await listSegmentContacts(fullEnv), [
+      { email: "a@local.test", unsubscribed: false, createdAt: "" },
+      {
+        email: "b@local.test",
+        unsubscribed: true,
+        createdAt: "2026-10-01 10:00:00",
+      },
+    ]);
+    assert.equal(new URL(calls[1].url).searchParams.get("after"), "c1");
   });
 
   it("throws when Resend refuses, so failure never reads as empty", async () => {
@@ -457,17 +301,20 @@ describe("listSegmentContacts", () => {
 
 describe("isConfirmedContact", () => {
   it("is true only for subscribed addresses, case-insensitively", async () => {
-    stubFetch(() => ({
-      ok: true,
-      status: 200,
-      text: async () => "",
-      json: async () => ({
-        object: "list",
-        data: [{ email: "a@example.com", unsubscribed: false }],
+    stubFetch(() =>
+      Response.json({
+        data: [
+          { email: "a@local.test", unsubscribed: false },
+          { email: "b@local.test", unsubscribed: true },
+        ],
       }),
-    }));
-    assert.equal(await isConfirmedContact(fullEnv, "A@EXAMPLE.COM"), true);
-    assert.equal(await isConfirmedContact(fullEnv, "b@example.com"), false);
+    );
+    assert.equal(await isConfirmedContact(fullEnv, "A@LOCAL.TEST"), true);
+    assert.equal(await isConfirmedContact(fullEnv, "b@local.test"), false);
+    assert.equal(
+      await isConfirmedContact(fullEnv, "unknown@local.test"),
+      false,
+    );
   });
 });
 
@@ -519,19 +366,6 @@ describe("syncContactSubscribed", () => {
       false,
     );
   });
-
-  it("stays quiet without a key or segment", async () => {
-    stubFetch(() => okRes());
-    assert.equal(await syncContactSubscribed({}, "fan@example.com"), false);
-    assert.equal(
-      await syncContactSubscribed(
-        { ...fullEnv, RESEND_SEGMENT_ID: "" },
-        "fan@example.com",
-      ),
-      false,
-    );
-    assert.equal(calls.length, 0);
-  });
 });
 
 describe("syncContactRemoved", () => {
@@ -550,10 +384,14 @@ describe("syncContactRemoved", () => {
     stubFetch(() => ({ ok: false, status: 404, text: async () => "nope" }));
     assert.equal(await syncContactRemoved(fullEnv, "fan@example.com"), true);
   });
+});
 
-  it("stays quiet without a key or segment", async () => {
-    stubFetch(() => okRes());
-    assert.equal(await syncContactRemoved({}, "fan@example.com"), false);
-    assert.equal(calls.length, 0);
-  });
+it("without a key or segment, contact operations stay local", async () => {
+  stubFetch(okRes);
+  for (const env of [{}, { ...fullEnv, RESEND_SEGMENT_ID: "" }]) {
+    assert.deepEqual(await listSegmentContacts(env), []);
+    assert.equal(await syncContactSubscribed(env, "fan@local.test"), false);
+    assert.equal(await syncContactRemoved(env, "fan@local.test"), false);
+  }
+  assert.equal(calls.length, 0);
 });

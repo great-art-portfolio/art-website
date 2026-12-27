@@ -8,19 +8,7 @@ import {
   sourceHash,
   translationPath,
 } from "../../src/i18n/painting-text.ts";
-import { en } from "../../src/i18n/en.ts";
-import { fr } from "../../src/i18n/fr.ts";
-import { es } from "../../src/i18n/es.ts";
-import { pt } from "../../src/i18n/pt.ts";
-import { de } from "../../src/i18n/de.ts";
-import { it as itStrings } from "../../src/i18n/it.ts";
-import { nl } from "../../src/i18n/nl.ts";
-import { pl } from "../../src/i18n/pl.ts";
-import { ja } from "../../src/i18n/ja.ts";
-import { ko } from "../../src/i18n/ko.ts";
-import { zh } from "../../src/i18n/zh.ts";
-import { hi } from "../../src/i18n/hi.ts";
-import { pa } from "../../src/i18n/pa.ts";
+import { t } from "../../src/i18n/strings.ts";
 import {
   parseTranslateInput,
   parseTranslation,
@@ -56,53 +44,36 @@ describe("language paths", () => {
 });
 
 describe("every language's words", () => {
-  const all = { fr, es, pt, de, it: itStrings, nl, pl, ja, ko, zh, hi, pa };
-
-  /** Same keys, same array lengths, functions where English has them. */
-  function sameShape(a, b, at) {
-    if (typeof a === "function") {
-      assert.equal(typeof b, "function", at);
-      return;
+  // Types cover keys and functions. Check the actual translations for blanks,
+  // missing list items and lost emphasis.
+  function checkWords(english, translated, path) {
+    if (typeof english === "string") {
+      assert.ok(translated.trim(), path);
+      assert.equal(
+        (translated.match(/<strong>/g) ?? []).length,
+        (english.match(/<strong>/g) ?? []).length,
+        path,
+      );
+    } else if (typeof english === "object") {
+      if (Array.isArray(english))
+        assert.equal(translated.length, english.length, path);
+      for (const [key, value] of Object.entries(english))
+        checkWords(value, translated[key], `${path}.${key}`);
     }
-    if (Array.isArray(a)) {
-      assert.ok(Array.isArray(b), at);
-      assert.equal(b.length, a.length, at);
-      a.forEach((x, i) => sameShape(x, b[i], `${at}[${i}]`));
-      return;
-    }
-    if (typeof a === "object") {
-      assert.deepEqual(Object.keys(b).sort(), Object.keys(a).sort(), at);
-      for (const k of Object.keys(a)) sameShape(a[k], b[k], `${at}.${k}`);
-      return;
-    }
-    assert.equal(typeof b, "string", at);
-    assert.notEqual(b.trim(), "", `${at} is empty`);
-    // Markup survives translation: the same number of <strong>s.
-    assert.equal(
-      (b.match(/<strong>/g) ?? []).length,
-      (a.match(/<strong>/g) ?? []).length,
-      `${at} lost its <strong>`,
-    );
   }
 
-  for (const [code, words] of Object.entries(all)) {
-    it(`${code} has every line English has`, () => {
-      sameShape(en, words, code);
-      assert.equal(typeof words.gallery.count(3), "string");
-      assert.match(words.painting.buyNow("$140 CAD"), /\$140 CAD/);
-    });
-  }
-
-  it("covers every offered language", () => {
-    assert.deepEqual(
-      Object.keys(all).sort(),
-      LOCALES.map((l) => l.code)
-        .filter((c) => c !== "en")
-        .sort(),
-    );
+  it("every offered language has complete text and keeps the buyer price", () => {
+    for (const { code } of LOCALES) {
+      const words = t(code);
+      checkWords(t("en"), words, code);
+      assert.match(words.painting.buyNow("$140 CAD"), /\$140 CAD/, code);
+      assert.match(words.gallery.count(1), /1/, code);
+      assert.match(words.gallery.count(3), /3/, code);
+    }
   });
 
   it("counts Polish works with the right plural", () => {
+    const pl = t("pl");
     assert.notEqual(pl.gallery.count(2), pl.gallery.count(5));
     assert.equal(
       pl.gallery.count(12).replace("12", ""),

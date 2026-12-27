@@ -3,9 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   checkoutParams,
-  findSellable,
   isPaidSale,
-  saleEmail,
   verifyStripeSignature,
 } from "../../functions/_lib/stripe.ts";
 import {
@@ -25,43 +23,20 @@ const item = {
 };
 const catalog = [item, { ...item, slug: "gone", title: "Gone", sold: true }];
 
-describe("findSellable", () => {
-  it("accepts the built title and price", () => {
-    const r = findSellable(catalog, {
-      slug: "night-reeds",
-      title: "Night Reeds",
-      priceCents: 14000,
-    });
-    assert.equal(r.ok, true);
+const purchase = {
+  slug: item.slug,
+  title: item.title,
+  priceCents: item.priceCents,
+};
+
+it("drops malformed catalog rows", () => {
+  const rows = parseCatalog({
+    paintings: [item, { slug: "bad", priceCents: -1 }],
   });
-  it("refuses a price the build doesn't have", () => {
-    const r = findSellable(catalog, {
-      slug: "night-reeds",
-      title: "Night Reeds",
-      priceCents: 100,
-    });
-    assert.deepEqual([r.ok, r.ok ? 0 : r.status], [false, 409]);
-  });
-  it("refuses sold and unknown paintings", () => {
-    const sold = findSellable(catalog, {
-      slug: "gone",
-      title: "Gone",
-      priceCents: 14000,
-    });
-    const unknown = findSellable(catalog, {
-      slug: "x",
-      title: "X",
-      priceCents: 1,
-    });
-    assert.equal(sold.ok ? 0 : sold.status, 409);
-    assert.equal(unknown.ok ? 0 : unknown.status, 404);
-  });
-  it("drops malformed catalog rows", () => {
-    const rows = parseCatalog({
-      paintings: [item, { slug: "bad", priceCents: -1 }],
-    });
-    assert.equal(rows.length, 1);
-  });
+  assert.deepEqual(
+    rows.map((row) => row.slug),
+    [item.slug],
+  );
 });
 
 describe("checkoutParams", () => {
@@ -218,34 +193,6 @@ describe("sale events", () => {
     };
     assert.equal(isPaidSale(parseStripeEvent(asyncOk)), true);
   });
-  it("emails who bought what and where to ship it", () => {
-    const { subject, text } = saleEmail(parseStripeEvent(paidEvent()), {
-      alreadySold: false,
-      marked: true,
-    });
-    assert.equal(subject, 'Sold: "Night Reeds"');
-    assert.match(text, /Ada Buyer \(ada@resend\.dev\) bought "Night Reeds"/);
-    assert.match(text, /Paid: \$147 CAD \(includes \$7 CAD tax\)/);
-    assert.match(text, /now marked sold/);
-    assert.match(text, /1 Main St\nCalgary AB T2P 1J9\nCA/);
-    assert.match(text, /test mode/);
-  });
-  it("warns when the painting was already sold", () => {
-    const { subject, text } = saleEmail(parseStripeEvent(paidEvent()), {
-      alreadySold: true,
-      marked: false,
-    });
-    assert.equal(subject, 'Check this sale: "Night Reeds"');
-    assert.match(text, /refund this buyer/);
-  });
-  it("tells her to mark it sold when the site couldn't", () => {
-    const { text } = saleEmail(parseStripeEvent(paidEvent()), {
-      alreadySold: false,
-      marked: false,
-    });
-    assert.match(text, /tick Sold/);
-    assert.doesNotMatch(text, /now marked sold/);
-  });
 });
 
 const realFetch = globalThis.fetch;
@@ -255,7 +202,7 @@ afterEach(() => {
 
 /** GitHub + Resend stub. Records commits and emails. */
 function stubServices(fileMd, opts = {}) {
-  const calls = { blobs: [], trees: [], emails: [], expired: [] };
+  const calls = { blobs: [], trees: [], emails: [], expired: [], order: [] };
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     const body = init.body ? JSON.parse(init.body) : null;
@@ -306,6 +253,7 @@ function stubServices(fileMd, opts = {}) {
       return ok({});
     }
     if (u === "https://api.resend.com/emails") {
+      calls.order.push("email");
       calls.emails.push(body);
       if (opts.emailDown === true)
         return { ...ok({}), ok: false, status: 500, text: async () => "down" };
@@ -340,6 +288,7 @@ function stubServices(fileMd, opts = {}) {
       });
     const expire = u.match(/checkout\/sessions\/([^/]+)\/expire$/);
     if (expire !== null) {
+      calls.order.push("expire");
       calls.expired.push(expire[1]);
       return ok({});
     }
@@ -392,8 +341,16 @@ describe("POST /api/stripe-webhook", () => {
     assert.match(written, /^sold: true$/m);
     assert.match(written, /^soldSession: "cs_test_1"$/m);
     assert.equal(calls.trees[0].tree[0].path, item.file);
-    assert.equal(calls.emails[0].to[0], "artist@resend.dev");
-    assert.equal(calls.emails[0].reply_to, "ada@resend.dev");
+    const [{ subject, text, to, reply_to }] = calls.emails;
+    assert.equal(to[0], "artist@resend.dev");
+    assert.equal(reply_to, "ada@resend.dev");
+    assert.equal(subject, 'Sold: "Night Reeds"');
+    assert.match(text, /Ada Buyer \(ada@resend\.dev\) bought "Night Reeds"/);
+    assert.match(text, /Paid: \$147 CAD \(includes \$7 CAD tax\)/);
+    assert.match(text, /now marked sold/);
+    assert.match(text, /1 Main St\nCalgary AB T2P 1J9\nCA/);
+    assert.match(text, /test mode/);
+    assert.deepEqual(calls.order, ["email", "expire"]);
     // Nobody else still on Stripe's page can pay for it now.
     assert.deepEqual(calls.expired, ["cs_other"]);
     assert.equal(background.length, 1);
@@ -430,6 +387,7 @@ describe("POST /api/stripe-webhook", () => {
     });
     assert.equal(res.status, 200);
     assert.match(calls.emails[0].text, /tick Sold/);
+    assert.doesNotMatch(calls.emails[0].text, /now marked sold/);
   });
   it("doesn't commit twice, and flags the double sale", async () => {
     const calls = stubServices(markSold(md));
@@ -437,6 +395,7 @@ describe("POST /api/stripe-webhook", () => {
     assert.deepEqual(await res.json(), { ok: true, alreadySold: true });
     assert.equal(calls.trees.length, 0);
     assert.match(calls.emails[0].subject, /^Check this sale/);
+    assert.match(calls.emails[0].text, /refund this buyer/);
   });
   it("answers a repeat delivery with the sale email, not a warning", async () => {
     // Stripe only repeats a delivery that got an error, like a failed email.
@@ -518,20 +477,6 @@ describe("POST /api/stripe-webhook", () => {
       console.warn = quiet;
     }
   });
-  it("emails the artist before closing competing checkouts on normal sales", async () => {
-    const calls = stubServices(md);
-    const order = [];
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, init) => {
-      if (String(url) === "https://api.resend.com/emails") order.push("email");
-      if (/\/expire$/.test(String(url))) order.push("expire");
-      return origFetch(url, init);
-    };
-    const res = await webhook({ request: webhookRequest(paidEvent()), env });
-    assert.equal(res.status, 200);
-    assert.deepEqual(order, ["email", "expire"]);
-    assert.deepEqual(calls.expired, ["cs_other"]);
-  });
   it("says it's unconfigured without a webhook secret", async () => {
     const calls = stubServices(md);
     const res = await webhook({
@@ -579,27 +524,13 @@ describe("POST /api/checkout", () => {
       },
     });
 
-  it("is off until Stripe is switched on", async () => {
-    const res = await checkout({
-      request: new Request("https://barbart.ca/api/checkout", {
-        method: "POST",
-        body: "{}",
-      }),
-      env: { ASSETS: assets },
-    });
-    assert.equal(res.status, 501);
-  });
   it("refuses cross-site or headerless checkout requests when active", async () => {
     for (const headers of [
       {},
       { "sec-fetch-site": "cross-site" },
       { origin: "https://evil.example" },
     ]) {
-      const res = await post(
-        { slug: "night-reeds", title: "Night Reeds", priceCents: 14000 },
-        {},
-        headers,
-      );
+      const res = await post(purchase, {}, headers);
       assert.equal(res.status, 403);
     }
   });
@@ -612,68 +543,53 @@ describe("POST /api/checkout", () => {
         JSON.stringify({ url: "https://checkout.stripe.com/c/pay/x" }),
       );
     };
-    const res = await post({
-      slug: "night-reeds",
-      title: "Night Reeds",
-      priceCents: 14000,
-    });
+    const res = await post(purchase);
     assert.deepEqual(await res.json(), {
       url: "https://checkout.stripe.com/c/pay/x",
     });
     assert.equal(sent.get("line_items[0][price_data][unit_amount]"), "14000");
   });
-  it("refuses a browser-made price before calling Stripe", async () => {
-    globalThis.fetch = async () => {
-      throw new Error("Stripe must not be called");
+  it("rejects mismatched, sold and unknown listings before contacting Stripe", async () => {
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      calls.push(url);
+      return new Response(null, { status: 500 });
     };
-    const res = await post({
-      slug: "night-reeds",
-      title: "Night Reeds",
-      priceCents: 1,
-    });
-    assert.equal(res.status, 409);
-  });
-  it("refuses a painting taken down or repriced since the build", async () => {
-    stubServices(md.replace("price: 140", "price: 160"));
-    const repriced = await post(
-      { slug: "night-reeds", title: "Night Reeds", priceCents: 14000 },
-      { GITHUB_TOKEN: "t", GITHUB_REPO: "o/r" },
-    );
-    assert.equal(repriced.status, 409);
-    stubServices(md.replace("sold: false", "sold: false\ndraft: true"));
-    const drafted = await post(
-      { slug: "night-reeds", title: "Night Reeds", priceCents: 14000 },
-      { GITHUB_TOKEN: "t", GITHUB_REPO: "o/r" },
-    );
-    assert.equal(drafted.status, 404);
-  });
-  it("stays off without the webhook secret or the sale email", async () => {
-    for (const off of [
-      { STRIPE_WEBHOOK_SECRET: "" },
-      { RESEND_API_KEY: "" },
-      { ARTIST_INBOX: "" },
+    for (const [changes, status] of [
+      [{ priceCents: 1 }, 409],
+      [{ title: "Another painting" }, 409],
+      [{ slug: "gone", title: "Gone" }, 409],
+      [{ slug: "unknown" }, 404],
     ]) {
-      const res = await post(
-        { slug: "night-reeds", title: "Night Reeds", priceCents: 14000 },
-        off,
-      );
-      assert.equal(res.status, 501);
+      const res = await post({ ...purchase, ...changes });
+      assert.equal(res.status, status, JSON.stringify(changes));
+    }
+    assert.deepEqual(calls, []);
+  });
+
+  it("checks git for repriced, hidden, deleted or sold work before payment", async () => {
+    const git = { GITHUB_TOKEN: "t", GITHUB_REPO: "o/r" };
+    for (const [reason, file, status] of [
+      ["repriced", md.replace("price: 140", "price: 160"), 409],
+      ["draft", md.replace("sold: false", "sold: false\ndraft: true"), 404],
+      ["trash", md.replace("sold: false", "sold: false\ntrash: true"), 404],
+      ["deleted", null, 404],
+      ["sold", markSold(md), 409],
+    ]) {
+      stubServices(file);
+      assert.equal((await post(purchase, git)).status, status, reason);
     }
   });
-  it("refuses a painting deleted since the build", async () => {
-    stubServices(null);
-    const res = await post(
-      { slug: "night-reeds", title: "Night Reeds", priceCents: 14000 },
-      { GITHUB_TOKEN: "t", GITHUB_REPO: "o/r" },
-    );
-    assert.equal(res.status, 404);
-  });
-  it("refuses a painting git already marks sold", async () => {
-    stubServices(markSold(md));
-    const res = await post(
-      { slug: "night-reeds", title: "Night Reeds", priceCents: 14000 },
-      { GITHUB_TOKEN: "t", GITHUB_REPO: "o/r" },
-    );
-    assert.equal(res.status, 409);
+
+  it("stays off unless checkout, sale recording and email are configured", async () => {
+    for (const key of [
+      "ENABLE_STRIPE",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET",
+      "RESEND_API_KEY",
+      "ARTIST_INBOX",
+    ]) {
+      assert.equal((await post(purchase, { [key]: "" })).status, 501, key);
+    }
   });
 });

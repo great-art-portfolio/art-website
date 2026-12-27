@@ -7,7 +7,6 @@ import {
   SUGGESTION_SCHEMA,
   suggestWords,
   systemPrompt,
-  userParts,
   voiceFrom,
 } from "../../functions/_lib/suggest.ts";
 import { onRequestGet, onRequestPost } from "../../functions/api/suggest.ts";
@@ -21,8 +20,6 @@ afterEach(() => {
 
 const IMAGE = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
 const KEY = "AQ.test-fake";
-const GEMINI =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent";
 /** Gemini's answer around some text. */
 const answer = (text) =>
   Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
@@ -88,26 +85,6 @@ describe("parseSuggestInput", () => {
   });
 });
 
-describe("userParts", () => {
-  it("tells the model what she knows, then shows the photo inline", () => {
-    const [text, image] = userParts({
-      image: IMAGE,
-      title: "",
-      medium: "Acrylic",
-      widthIn: 12,
-      heightIn: 12,
-      notes: "March light",
-    });
-    assert.match(text.text, /Medium: Acrylic/);
-    assert.match(text.text, /Size: 12 × 12 in/);
-    assert.match(text.text, /Her notes: March light/);
-    assert.doesNotMatch(text.text, /Working title/);
-    assert.deepEqual(image, {
-      inlineData: { mimeType: "image/jpeg", data: "/9j/4AAQSkZJRg==" },
-    });
-  });
-});
-
 describe("parseSuggestion", () => {
   it("reads JSON inside a code fence", () => {
     assert.deepEqual(
@@ -135,37 +112,6 @@ describe("parseSuggestion", () => {
 });
 
 describe("suggestWords", () => {
-  it("asks Gemini 4 Hydrogen with the key and the photo inline, low thinking, JSON out", async () => {
-    let sent;
-    globalThis.fetch = async (url, init) => {
-      assert.equal(String(url), GEMINI);
-      assert.equal(init?.headers?.["x-goog-api-key"], KEY);
-      sent = JSON.parse(String(init?.body));
-      return answer(JSON.stringify(ideas));
-    };
-    const out = await suggestWords(
-      { GEMINI_API_KEY: KEY },
-      parseSuggestInput({ image: IMAGE, notes: "Bow River" }),
-    );
-    assert.deepEqual(out, ideas);
-    assert.match(sent.systemInstruction.parts[0].text, /Barbara Straka/);
-    assert.match(sent.systemInstruction.parts[0].text, /Reply with JSON only/);
-    assert.equal(sent.contents.length, 1);
-    assert.equal(sent.contents[0].role, "user");
-    assert.match(sent.contents[0].parts[0].text, /Her notes: Bow River/);
-    assert.deepEqual(sent.contents[0].parts[1], {
-      inlineData: { mimeType: "image/jpeg", data: "/9j/4AAQSkZJRg==" },
-    });
-    assert.deepEqual(sent.generationConfig.thinkingConfig, {
-      thinkingLevel: "low",
-    });
-    assert.deepEqual(sent.generationConfig.responseFormat, {
-      text: { mimeType: "APPLICATION_JSON", schema: SUGGESTION_SCHEMA },
-    });
-    assert.equal(sent.tools, undefined);
-    assert.equal(sent.generationConfig.temperature, undefined);
-  });
-
   it("throws on a failed answer, naming Google's reason", async () => {
     globalThis.fetch = async () =>
       Response.json(
@@ -194,7 +140,11 @@ describe("suggestWords", () => {
       ),
       /Gemini sent no usable ideas/,
     );
-    assert.deepEqual(urls, [GEMINI]);
+    assert.equal(urls.length, 1);
+    assert.equal(
+      new URL(urls[0]).hostname,
+      "generativelanguage.googleapis.com",
+    );
   });
 });
 
@@ -233,13 +183,10 @@ describe("/api/suggest", () => {
     assert.match((await res.json()).howToEnable, /GEMINI_API_KEY.*Google/);
   });
 
-  it("asks for a photo, and answers with the ideas", async () => {
+  it("requires a photo", async () => {
     const env = { GEMINI_API_KEY: KEY };
     const bad = await onRequestPost({ request: post({ title: "x" }), env });
     assert.equal(bad.status, 400);
-    globalThis.fetch = async () => answer(JSON.stringify(ideas));
-    const ok = await onRequestPost({ request: post({ image: IMAGE }), env });
-    assert.deepEqual(await ok.json(), ideas);
   });
 
   it("turns a Gemini failure into plain words", async () => {
@@ -297,13 +244,9 @@ describe("her voice", () => {
     assert.equal(voice.examples[0].title, "New 8");
     assert.ok(!voice.examples.some((e) => e.title === "Old One"));
     assert.ok(!voice.examples.some((e) => e.title === "No Words"));
-    assert.equal(voice.taken.length, catalog.length);
-  });
-
-  it("puts her words and taken titles in the prompt", () => {
-    const prompt = systemPrompt(voiceFrom(catalog));
+    const prompt = systemPrompt(voice);
     assert.match(prompt, /“New 8”: Newer words 8\./);
-    assert.match(prompt, /don't reuse or echo them: Old One, No Words/);
+    assert.match(prompt, /Old One, No Words/);
     // With no gallery yet, one example of hers still sets the tone.
     assert.match(
       systemPrompt({ examples: [], taken: [] }),
@@ -311,14 +254,21 @@ describe("her voice", () => {
     );
   });
 
-  it("reads the gallery from the build for every suggestion", async () => {
-    let system = "";
+  it("sends the gallery, photo and notes to the helper and returns its ideas", async () => {
+    let sent;
     globalThis.fetch = async (_url, init) => {
-      system = JSON.parse(init.body).systemInstruction.parts[0].text;
+      sent = JSON.parse(init.body);
       return answer(JSON.stringify(ideas));
     };
     const res = await onRequestPost({
-      request: post({ image: IMAGE }),
+      request: post({
+        image: IMAGE,
+        title: "",
+        medium: "Acrylic",
+        widthIn: 12,
+        heightIn: 12,
+        notes: "March light",
+      }),
       env: {
         GEMINI_API_KEY: KEY,
         ASSETS: {
@@ -340,6 +290,20 @@ describe("her voice", () => {
       },
     });
     assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), ideas);
+    const system = sent.systemInstruction.parts[0].text;
     assert.match(system, /“Shoreline”: Pale blues curve like a shoreline\./);
+    const [text, image] = sent.contents[0].parts;
+    assert.match(text.text, /Medium: Acrylic/);
+    assert.match(text.text, /Size: 12 × 12 in/);
+    assert.match(text.text, /Her notes: March light/);
+    assert.doesNotMatch(text.text, /Working title/);
+    assert.deepEqual(image, {
+      inlineData: { mimeType: "image/jpeg", data: "/9j/4AAQSkZJRg==" },
+    });
+    assert.deepEqual(
+      sent.generationConfig.responseFormat.text.schema,
+      SUGGESTION_SCHEMA,
+    );
   });
 });

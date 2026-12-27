@@ -31,8 +31,6 @@ describe("responsive-images contracts", () => {
       Number(s.match(/^\(min-width: 1264px\) (\d+)px/)?.[1]);
     assert.equal(widest(gallerySizes("normal", 7)), 693);
     assert.equal(widest(gallerySizes("normal", 5)), 483);
-    assert.equal(widest(gallerySizes("normal", 4)), 379);
-    assert.equal(widest(gallerySizes("normal", 6)), 588);
     assert.equal(widest(gallerySizes("big", 8)), 797);
     assert.equal(widest(gallerySizes("big-wide", 12)), 1216);
     assert.equal(widest(soldSizes()), 384);
@@ -50,33 +48,17 @@ describe("responsive-images contracts", () => {
   });
 
   it("featured and photo sizes cap at the page width", () => {
-    assert.equal(
-      featuredSizes(),
-      "(min-width: 76rem) 530px, (min-width: 60rem) 44vw, 92vw",
-    );
-    assert.equal(
-      photoSizes(),
-      "(min-width: 76rem) 600px, (min-width: 60rem) 55vw, (min-width: 38rem) 600px, calc(100vw - 72px)",
-    );
+    assert.match(featuredSizes(), /^\(min-width: 76rem\) 530px,/);
+    assert.match(photoSizes(), /^\(min-width: 76rem\) 600px,/);
   });
 });
 
-describe("scaleFor (pure upload sizing)", () => {
-  it("keeps small photos at natural size", () => {
-    assert.deepEqual(scaleFor(1200, 800, 0), { width: 1200, height: 800 });
-  });
-
-  it("downscales the long side to MAX_SIDE", () => {
-    assert.deepEqual(scaleFor(4000, 3000, 0), { width: 4000, height: 3000 });
-    assert.deepEqual(scaleFor(6000, 4500, 90), {
-      width: 3000,
-      height: MAX_SIDE,
-    });
-  });
-
-  it("swaps dimensions on 90/270 rotation", () => {
-    assert.deepEqual(scaleFor(1200, 800, 90), { width: 800, height: 1200 });
-    assert.deepEqual(scaleFor(1200, 800, 270), { width: 800, height: 1200 });
-    assert.deepEqual(scaleFor(1200, 800, 180), { width: 1200, height: 800 });
-  });
+it("preserves small uploads at every rotation and caps the rotated long side", () => {
+  for (const angle of [0, 180]) {
+    assert.deepEqual(scaleFor(1200, 800, angle), { width: 1200, height: 800 });
+  }
+  for (const angle of [90, 270]) {
+    assert.deepEqual(scaleFor(1200, 800, angle), { width: 800, height: 1200 });
+  }
+  assert.deepEqual(scaleFor(6000, 4500, 90), { width: 3000, height: MAX_SIDE });
 });

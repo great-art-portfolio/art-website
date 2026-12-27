@@ -27,49 +27,28 @@ const row = {
   views: 0,
 };
 
-describe("parseBakedCollection", () => {
-  it("accepts the shape admin.astro bakes", () => {
-    const rows = parseBakedCollection(JSON.stringify([row]));
-    assert.equal(rows?.length, 1);
-    assert.equal(rows?.[0]?.slug, "night-reeds");
-  });
+const seed = {
+  slug: "first-thaw",
+  title: "First Thaw",
+  sold: false,
+  draft: false,
+  image: "/img.jpg",
+};
 
-  it("drops bad rows instead of blanking the list", () => {
-    const rows = parseBakedCollection(JSON.stringify([{ nope: true }, row]));
-    assert.equal(rows?.length, 1);
+for (const [name, parse, valid] of [
+  ["collection", parseBakedCollection, row],
+  ["metrics", parseStatsSeed, seed],
+]) {
+  it(`${name} data keeps valid rows and rejects a malformed list`, () => {
+    const rows = parse(JSON.stringify([{ nope: true }, valid]));
+    assert.deepEqual(
+      rows?.map(({ slug, title }) => [slug, title]),
+      [[valid.slug, valid.title]],
+    );
+    assert.equal(parse("{}"), null);
+    assert.equal(parse("nope"), null);
   });
-
-  it("reads a non-list as absent", () => {
-    assert.equal(parseBakedCollection(JSON.stringify({})), null);
-    assert.equal(parseBakedCollection("nope"), null);
-  });
-});
-
-describe("parseStatsSeed", () => {
-  const seed = {
-    slug: "first-thaw",
-    title: "First Thaw",
-    sold: false,
-    draft: false,
-    image: "/img.jpg",
-  };
-
-  it("accepts the shape views.astro bakes", () => {
-    const rows = parseStatsSeed(JSON.stringify([seed]));
-    assert.equal(rows?.length, 1);
-    assert.equal(rows?.[0]?.title, "First Thaw");
-  });
-
-  it("drops bad rows instead of blanking the table", () => {
-    const rows = parseStatsSeed(JSON.stringify([{ nope: true }, seed]));
-    assert.equal(rows?.length, 1);
-  });
-
-  it("reads a non-list as absent", () => {
-    assert.equal(parseStatsSeed(JSON.stringify({})), null);
-    assert.equal(parseStatsSeed("nope"), null);
-  });
-});
+}
 
 describe("parsePracticeOverlay", () => {
   it("accepts a practiced painting", () => {
@@ -102,16 +81,17 @@ describe("parsePracticeOverlay", () => {
   });
 });
 
-describe("parseBannerPreview", () => {
-  it("accepts text with no expiry", () => {
-    assert.deepEqual(parseBannerPreview({ text: "Hi", expires: null }), {
-      text: "Hi",
-      expires: null,
-    });
+it("the banner preview requires text but no expiry", () => {
+  assert.deepEqual(parseBannerPreview({ text: "Hi", expires: null }), {
+    text: "Hi",
+    expires: null,
   });
-
-  it("rejects empty text", () => {
-    assert.equal(parseBannerPreview({ text: "" }), null);
-    assert.equal(parseBannerPreview({}), null);
-  });
+  const scheduled = {
+    text: "Open",
+    starts: "2026-10-01",
+    expires: "2026-10-03",
+  };
+  assert.deepEqual(parseBannerPreview(scheduled), scheduled);
+  assert.equal(parseBannerPreview({ text: "" }), null);
+  assert.equal(parseBannerPreview({}), null);
 });

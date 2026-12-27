@@ -105,19 +105,6 @@ describe("subscribe", () => {
     assert.equal(calls.length, 0);
   });
 
-  it("emails a confirmation link to a new address", async () => {
-    stubEmptyList();
-    const res = await onRequestPost(postContext({ email: "fan@example.com" }));
-    assert.equal(res.status, 201);
-    assert.deepEqual(await res.json(), {
-      ok: true,
-      emailed: true,
-    });
-    const { email, token } = confirmLinkOf("fan@example.com");
-    assert.equal(email, "fan@example.com");
-    assert.ok(token);
-  });
-
   it("answers an address already on the list like a new one", async () => {
     stubFetch((url) => {
       if (url.includes("/segments/")) {
@@ -142,22 +129,16 @@ describe("subscribe", () => {
   });
 });
 
-describe("addresses beyond plain ASCII", () => {
-  it("sends a working confirm link to an address with ł or ü", async () => {
-    stubEmptyList();
-    const res = await onRequestPost(postContext({ email: "jan@łódź.pl" }));
-    assert.equal(res.status, 201);
-    const link = confirmLinkOf("jan@łódź.pl");
-    assert.equal(link.email, "jan@łódź.pl");
-  });
-});
-
 describe("confirm", () => {
-  it("joins the segment on a full round trip", async () => {
+  it("confirms the emailed link and joins the segment even with a non-ASCII domain", async () => {
     stubEmptyList();
-    const sub = await onRequestPost(postContext({ email: "fan@example.com" }));
+    const address = "jan@łódź.pl";
+    const sub = await onRequestPost(postContext({ email: address }));
     assert.equal(sub.status, 201);
-    const { email, token } = confirmLinkOf("fan@example.com");
+    assert.deepEqual(await sub.json(), { ok: true, emailed: true });
+    const { email, token } = confirmLinkOf(address);
+    assert.equal(email, address);
+    assert.ok(token);
     const res = await onRequestPost(
       postContext({ action: "confirm", email, token }),
     );
@@ -268,22 +249,7 @@ describe("unsubscribe", () => {
     );
   });
 
-  it("removes by address from the modal button", async () => {
-    stubEmptyList();
-    const res = await onRequestPost(
-      postContext({ action: "unsubscribe", email: "fan@example.com" }),
-    );
-    assert.equal(res.status, 200);
-    assert.ok(
-      calls.some(
-        (c) =>
-          c.url === "https://api.resend.com/contacts/fan%40example.com" &&
-          c.init.method === "DELETE",
-      ),
-    );
-  });
-
-  it("says goodbye from the modal button to a real member", async () => {
+  it("removes a member by address from the modal and says goodbye", async () => {
     stubFetch((url) => {
       if (url.includes("/segments/")) {
         return okJson({
@@ -299,6 +265,14 @@ describe("unsubscribe", () => {
       postContext({ action: "unsubscribe", email: "fan@example.com" }),
     );
     assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true });
+    assert.ok(
+      calls.some(
+        (c) =>
+          c.url === "https://api.resend.com/contacts/fan%40example.com" &&
+          c.init.method === "DELETE",
+      ),
+    );
     const goodbye = sentEmails().find((m) => m.to.includes("fan@example.com"));
     assert.ok(goodbye);
   });
@@ -395,26 +369,7 @@ describe("dev mock list", () => {
     };
   }
 
-  it("rides the real API for resend.dev test addresses", async () => {
-    stubFetch(() => okRes());
-    const res = await onRequestPost(
-      mockPostContext({ email: "delivered+join@resend.dev" }),
-    );
-    assert.equal(res.status, 201);
-    // The confirmation email went out through Resend,
-    const mail = sentEmails().find((m) =>
-      m.to.includes("delivered+join@resend.dev"),
-    );
-    assert.ok(mail, "no real confirm sent to the test address");
-    // and the local confirm flow still completes from the same click.
-    const data = await res.json();
-    assert.match(
-      data.devConfirmUrl,
-      /^http:\/\/127\.0\.0\.1:4331\/email\/confirmed\?/,
-    );
-  });
-
-  it("writes to a French visitor in French, linking the French page", async () => {
+  it("sends through Resend for a test address, with the same French link available locally", async () => {
     stubFetch(() => okRes());
     const res = await onRequestPost(
       mockPostContext(
@@ -435,22 +390,17 @@ describe("dev mock list", () => {
     assert.equal(mail.subject, "Confirmez vos alertes de l’atelier");
     assert.match(mail.text, /\/fr\/email\/confirmed\?/);
     const data = await res.json();
-    assert.match(data.devConfirmUrl, /\/fr\/email\/confirmed\?/);
+    assert.match(
+      data.devConfirmUrl,
+      /^http:\/\/127\.0\.0\.1:4331\/fr\/email\/confirmed\?/,
+    );
+    assert.ok(mail.text.includes(data.devConfirmUrl));
   });
 
-  it("ignores a language it doesn't offer", async () => {
+  it("keeps ordinary addresses local and falls back to English for an unknown language", async () => {
     stubFetch(() => okRes());
     const res = await onRequestPost(
       mockPostContext({ email: "fan@example.com", locale: "xx" }),
-    );
-    const data = await res.json();
-    assert.match(data.devConfirmUrl, /4331\/email\/confirmed\?/);
-  });
-
-  it("sends nothing real for ordinary addresses", async () => {
-    stubFetch(() => okRes());
-    const res = await onRequestPost(
-      mockPostContext({ email: "fan@example.com" }),
     );
     assert.equal(res.status, 201);
     assert.equal(sentEmails().length, 0);

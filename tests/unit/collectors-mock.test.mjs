@@ -1,12 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  mockConfirm,
-  mockCount,
-  mockList,
-  mockSubscribe,
-  mockUnsubscribe,
-} from "../../functions/_lib/collectors-mock.ts";
+import { mockList } from "../../functions/_lib/collectors-mock.ts";
 import { onRequestGet, onRequestPost } from "../../functions/api/collectors.ts";
 
 /** Dev mock list: localhost only, backed by D1, without Resend. */
@@ -83,66 +77,48 @@ describe("mockList rail", () => {
   });
 });
 
-describe("mock join-confirm-leave", () => {
-  it("round-trips through the table", async () => {
-    const env = { ...FLAG, DB: stubDb() };
-    const first = await mockSubscribe(env, "fan@example.com");
-    assert.equal(first?.already, false);
-    assert.ok(first?.token);
-    assert.equal(await mockCount(env), 0);
-    assert.equal(await mockConfirm(env, "fan@example.com", first.token), true);
-    assert.equal(await mockCount(env), 1);
-    const again = await mockSubscribe(env, "fan@example.com");
-    assert.equal(again?.already, true);
-    await mockUnsubscribe(env, "fan@example.com");
-    assert.equal(await mockCount(env), 0);
-  });
-
-  it("rejects a forged token", async () => {
-    const env = { ...FLAG, DB: stubDb() };
-    await mockSubscribe(env, "fan@example.com");
-    assert.equal(await mockConfirm(env, "fan@example.com", "forged"), false);
-  });
-});
-
 describe("mock endpoint", () => {
-  it("joins with a confirm link and confirms it, no Resend", async () => {
-    const db = stubDb();
-    const env = { ...FLAG, DB: db };
-    const join = await onRequestPost({
-      request: req("http://127.0.0.1/api/collectors", {
-        email: "fan@example.com",
-      }),
-      env,
-    });
+  const endpoint = "http://127.0.0.1/api/collectors";
+  const email = "fan@example.com";
+  const post = (env, body) =>
+    onRequestPost({ request: req(endpoint, { email, ...body }), env });
+  async function count(env) {
+    const res = await onRequestGet({ request: new Request(endpoint), env });
+    return (await res.json()).total;
+  }
+
+  it("rejects a forged token without adding a subscriber", async () => {
+    const env = { ...FLAG, DB: stubDb() };
+    await post(env);
+    const res = await post(env, { action: "confirm", token: "forged" });
+    assert.equal(res.status, 400);
+    assert.equal(await count(env), 0);
+  });
+
+  it("counts only confirmed subscribers, once each, until they leave", async () => {
+    const env = { ...FLAG, DB: stubDb() };
+    const join = await post(env);
     assert.equal(join.status, 201);
     const data = await join.json();
     assert.equal(data.ok, true);
     const url = new URL(data.devConfirmUrl);
     assert.ok(url.hostname === "127.0.0.1" || url.hostname === "localhost");
-    const confirm = await onRequestPost({
-      request: req("http://127.0.0.1/api/collectors", {
-        action: "confirm",
-        email: url.searchParams.get("email"),
-        token: url.searchParams.get("token"),
-      }),
-      env,
+    assert.equal(url.searchParams.get("email"), email);
+    assert.equal(await count(env), 0);
+    const confirm = await post(env, {
+      action: "confirm",
+      token: url.searchParams.get("token"),
     });
     assert.equal(confirm.status, 200);
-    const count = await onRequestGet({
-      request: new Request("http://127.0.0.1/api/collectors"),
-      env,
-    });
-    assert.deepEqual(await count.json(), { total: 1 });
-    const leave = await onRequestPost({
-      request: req("http://127.0.0.1/api/collectors", {
-        action: "unsubscribe",
-        email: "fan@example.com",
-      }),
-      env,
-    });
+    assert.equal(await count(env), 1);
+
+    const again = await post(env);
+    assert.equal(again.status, 201);
+    assert.deepEqual(await again.json(), { ok: true, emailed: true });
+    assert.equal(await count(env), 1);
+    const leave = await post(env, { action: "unsubscribe" });
     assert.equal(leave.status, 200);
-    assert.equal(db.rows.size, 0);
+    assert.equal(await count(env), 0);
   });
 
   it("refuses the mock off localhost even with the flag", async () => {
