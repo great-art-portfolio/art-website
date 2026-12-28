@@ -1,0 +1,225 @@
+.hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+#inquiry-reveal {
+  margin-top: 1.75rem;
+  width: 100%;
+}
+#buy-box {
+  margin-top: 1.75rem;
+}
+#buy-now {
+  width: 100%;
+}
+.pay-note {
+  margin: 0.7rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+#buy-status {
+  margin: 0.5rem 0 0;
+  font-weight: 600;
+}
+#buy-status:empty {
+  display: none;
+}
+#buy-box + #inquiry-reveal {
+  margin-top: 1rem;
+}
+/* With card checkout on, the question button steps back to an outline. */
+#inquiry-reveal.is-quiet {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+#inquiry-reveal.is-quiet:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+/* .btn-primary sets display: inline-flex, which overrides the UA [hidden]
+   rule, so re-hide or the button shows alongside the form. */
+#inquiry-reveal[hidden] {
+  display: none;
+}
+form {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+form[hidden] {
+  display: none;
+}
+.machine-note {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0.5rem 0 0;
+}
+#inquiry-form {
+  scroll-margin-top: var(--header-h, 4.5rem);
+}
+/* Fade in when "Interested?" reveals the form. */
+#inquiry-form.revealed {
+  animation: form-in 0.3s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  #inquiry-form.revealed {
+    animation: none;
+  }
+}
+@keyframes form-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+form h2 {
+  font-size: 1.25rem;
+  font-weight: 500;
+  margin: 0 0 0.25rem;
+}
+.ship-note {
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin: 0 0 0.5rem;
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+input,
+textarea {
+  font: inherit;
+  font-weight: 400;
+  font-size: 0.95rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  width: 100%;
+  box-sizing: border-box;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+/* Textareas grow with their content where field-sizing is supported,
+   with rows= as the fallback. The lh-based min-height keeps an empty box
+   at its rows height instead of collapsing to one line. */
+textarea {
+  field-sizing: content;
+  min-height: calc(3lh + 1.2rem);
+}
+#de-desc {
+  min-height: calc(4lh + 1.2rem);
+}
+/* Studio text fields have no hover style. Browsers forward label hover
+   to the wrapped field, so a :hover tint would also fire when hovering
+   the label text. Fields respond to focus instead. The buyer inquiry
+   form is the exception and gets a soft hover ring below. */
+/* Focus shows the outline only, with no border change. */
+input:focus,
+textarea:focus,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Buyer form only: a faint ring fades in on hover, and focus takes it to
+   full accent. Scoped to #inquiry-form so studio fields stay unaffected. */
+#inquiry-form input,
+#inquiry-form textarea {
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  transition:
+    outline-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+#inquiry-form input:hover,
+#inquiry-form textarea:hover {
+  /* --accent at 55%. Plain rgb rather than color-mix so the computed
+     value serializes predictably for the hover test. */
+  outline-color: rgb(164 74 36 / 0.55);
+}
+#inquiry-form input:focus,
+#inquiry-form textarea:focus,
+#inquiry-form input:focus-visible,
+#inquiry-form textarea:focus-visible {
+  outline-color: var(--accent);
+}
+.hp {
+  position: absolute;
+  left: -9999px;
+}
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  border-radius: 0.75rem;
+  border: 0;
+  background: var(--primary);
+  color: var(--primary-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.7rem 1.5rem;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    transform 0.2s ease;
+}
+.btn-primary:hover {
+  background: var(--primary-hover);
+  color: var(--primary-ink);
+}
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.btn-primary:disabled:hover {
+  background: var(--primary);
+  color: var(--primary-ink);
+  transform: none;
+}
+@media (hover: hover) {
+  .btn-primary:hover {
+    transform: translateY(-1px);
+  }
+}
+/* Reduced motion removes the hover lift. This comes after the lift rule
+   so it wins when both match. Color fades still run. */
+@media (hover: hover) and (prefers-reduced-motion: reduce) {
+  .btn-primary:hover {
+    transform: none;
+  }
+}
+.btn-primary:active {
+  transform: none;
+}
+.btn-primary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#message-count {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.82rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+textarea:invalid + #message-count {
+  color: var(--ink);
+  font-weight: 600;
+}
+#inquiry-status {
+  font-size: 0.92rem;
+  color: var(--muted);
+  margin: 0.25rem 0 0;
+  min-height: 1.2em;
+}

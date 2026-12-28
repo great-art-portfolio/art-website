@@ -1,0 +1,401 @@
+/* Studio rooms: the fields form a second section under the preview, and
+   the toolbar holds the save actions and a status line. */
+.studio-fields {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+.studio-fields h2 {
+  font-size: 1.25rem;
+  font-weight: 500;
+  margin: 0 0 0.25rem;
+}
+/* Writing helper, above the title. Whitespace sets it apart. */
+.de-suggest {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  margin-bottom: 1rem;
+}
+.de-suggest[hidden],
+.de-suggest-out[hidden] {
+  display: none;
+}
+.de-suggest > label {
+  justify-self: stretch;
+}
+.de-suggest-lede {
+  margin: 0;
+  max-width: 34rem;
+}
+.de-suggest-out {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  animation: suggest-in 0.3s ease both;
+}
+.de-suggest-label {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.de-suggest-titles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+/* Title chips are built by script, so they carry no scope attribute. */
+.de-suggest .de-suggest-titles :global(button) {
+  border-radius: 999px;
+  font-family: var(--serif);
+  font-size: 1.02rem;
+  font-weight: 400;
+}
+.de-suggest button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.de-suggest .de-suggest-titles :global(button[aria-pressed="true"]) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.de-suggest-desc {
+  margin: 0;
+  max-width: 34rem;
+}
+@keyframes suggest-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.de-row {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.de-row label {
+  flex: 1 1 8rem;
+}
+/* Separates the description from the short fields above. */
+.de-desc-label {
+  margin-top: 0.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+/* Custom checkbox beside the save buttons, sized for touch. The studio
+   doesn't use browser-default checkboxes. */
+.de-check {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  min-height: 3rem;
+  margin: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* Checkboxes only. The date field rendered as a clipped "m–" when it
+   inherited the custom box. */
+.de-check input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: 0.35rem;
+  background: var(--paper);
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+.de-check input[type="checkbox"]:hover {
+  border-color: var(--accent);
+}
+/* Hovering the label text highlights the box too. */
+.de-check:hover input[type="checkbox"] {
+  border-color: var(--accent);
+}
+.de-check input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.de-check input[type="checkbox"]:checked::before {
+  content: "✓";
+  color: var(--accent-ink);
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.de-check input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Show the focus ring for keyboard focus only. */
+.de-check input[type="checkbox"]:focus:not(:focus-visible) {
+  outline: none;
+}
+/* The publish date keeps the native field and picker, wide enough that
+   the placeholder doesn't clip. */
+.de-check input[type="date"] {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.8rem;
+  min-height: 3rem;
+  min-width: 9rem;
+  box-sizing: border-box;
+  /* Tints the native picker icon. The custom checkboxes use
+     appearance: none, so accent-color doesn't affect them. */
+  accent-color: var(--accent);
+}
+.de-check input[type="date"]:hover {
+  border-color: var(--muted);
+}
+.de-check input[type="date"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* In forced-colors mode, use the system checkbox. */
+@media (forced-colors: active) {
+  .de-check input[type="checkbox"] {
+    appearance: auto;
+    -webkit-appearance: auto;
+    width: auto;
+    height: auto;
+    display: inline-block;
+  }
+  .de-check input[type="checkbox"]::before {
+    content: none;
+  }
+}
+.studio-toolbar,
+.share-actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 1rem;
+}
+/* Publish notification checkboxes, laid out to read as one sentence. They
+   only take effect on publish. */
+.de-notify-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  align-items: center;
+}
+.de-notify-label {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.studio-toolbar button:not(.btn-primary),
+.studio-toolbar a.de-preview,
+.share-actions button:not(.btn-primary),
+.de-suggest button,
+.de-suggest-titles :global(button) {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  min-height: 3rem;
+  padding: 0.7rem 1.2rem;
+  border-radius: 0.75rem;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  transition:
+    border-color 0.25s ease,
+    background-color 0.25s ease,
+    color 0.25s ease;
+}
+.studio-toolbar button:not(.btn-primary):hover,
+.studio-toolbar a.de-preview:hover,
+.share-actions button:not(.btn-primary):hover,
+.de-suggest button:hover,
+.de-suggest-titles :global(button:hover) {
+  border-color: var(--ink);
+}
+.studio-toolbar button:focus-visible,
+.studio-toolbar a.de-preview:focus-visible,
+.share-actions button:focus-visible,
+.de-suggest button:focus-visible,
+.de-suggest-titles :global(button:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A save answers the tap at once: the button reads "Saving…" and a slim
+   bar slides along its foot, like a level being drawn, until the studio
+   comes back. Reduced motion keeps the bar still and lets it breathe. */
+.studio-toolbar button[data-busy],
+#de-suggest-go[data-busy] {
+  position: relative;
+  overflow: hidden;
+  cursor: progress;
+}
+.studio-toolbar button[data-busy]::after,
+#de-suggest-go[data-busy]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 40%;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.55;
+  animation: de-busy-slide 1.1s ease-in-out infinite alternate;
+}
+@keyframes de-busy-slide {
+  from {
+    transform: translateX(-10%);
+  }
+  to {
+    transform: translateX(160%);
+  }
+}
+@keyframes de-busy-breathe {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-toolbar button[data-busy]::after,
+  #de-suggest-go[data-busy]::after {
+    width: 100%;
+    transform: none;
+    animation: de-busy-breathe 1.1s ease-in-out infinite alternate;
+  }
+}
+#de-status {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+#de-status:empty {
+  display: none;
+}
+/* Social share section. It reuses the toolbar button styles, and the
+   status line reserves its height so messages don't shift the page. */
+.share {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+/* The author display rule overrides the UA [hidden] rule, so re-hide.
+   The section stays hidden until its script runs. */
+.share[hidden] {
+  display: none;
+}
+.share h2 {
+  font-size: 1.25rem;
+  font-weight: 500;
+  margin: 0 0 0.25rem;
+}
+.share .hint {
+  margin: 0;
+}
+/* Collapse the fallback hint while it's empty so it leaves no gap. */
+#de-share-hint:empty {
+  display: none;
+}
+.share-actions {
+  margin-top: 0.35rem;
+}
+/* .btn-primary sets display: inline-flex, which overrides the UA [hidden]
+   rule. Re-hide for browsers without a share sheet. */
+#de-share-send[hidden] {
+  display: none;
+}
+#de-share-status {
+  margin: 0.25rem 0 0;
+  min-height: 1.2em;
+}
+/* The saved-photo confirmation shows as a top toast like the room's
+   error toast, with a softer border. */
+#de-share-status[data-tone="toast"] {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(
+    calc(var(--header-h, 4.5rem) + 0.75rem),
+    env(safe-area-inset-top, 1rem)
+  );
+  z-index: 40;
+  width: min(36rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.8rem 1.1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+#de-share-status.toast-in {
+  animation: de-toast-in 0.25s ease;
+}
+#de-share-status.toast-out {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+/* Errors show as a top toast like the admin toast, so they're visible
+   at any scroll position. Other messages stay inline. */
+#de-status[data-tone="error"] {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(
+    calc(var(--header-h, 4.5rem) + 0.75rem),
+    env(safe-area-inset-top, 1rem)
+  );
+  z-index: 40;
+  width: min(36rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.8rem 1.1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--danger);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 0.95rem;
+  color: inherit;
+}
+/* Toast text fades in and out with opacity only, so reduced motion keeps
+   it. */
+#de-status.toast-in {
+  animation: de-toast-in 0.25s ease;
+}
+@keyframes de-toast-in {
+  from {
+    opacity: 0;
+  }
+}
+#de-status.toast-out {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}

@@ -1,0 +1,258 @@
+/* Collector signup modal. */
+#notify-dialog {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--card);
+  color: var(--ink);
+  padding: 1.5rem;
+  width: min(26rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  box-shadow: var(--shadow);
+}
+#notify-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+#notify-dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.45rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+#notify-dialog p {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+/* Shared status line for email and push signup, in the accent color so
+   it reads as a response. The wrapper unfolds with a grid-rows animation
+   and the text fades in after it. Reduced motion skips the unfold but
+   keeps the fade. */
+#notify-dialog .status-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  transition:
+    grid-template-rows 0.25s ease,
+    margin-top 0.25s ease;
+}
+#notify-dialog .status-wrap.open {
+  grid-template-rows: 1fr;
+  margin-top: 0.8rem;
+}
+#notify-dialog .status-wrap > .hint {
+  overflow: hidden;
+  min-height: 0;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  #notify-dialog .status-wrap {
+    transition: none;
+  }
+}
+/* Tapping the status line copies it, so it gets the copy cursor. The
+   toast overlays the bottom of the card and ignores clicks. */
+#notify-dialog #notify-status {
+  cursor: copy;
+}
+/* The dev confirm link. It's built by script and lacks Astro's scope
+   attribute, so the whole selector is global. */
+:global(#notify-dialog #notify-status a) {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+#notify-dialog .toast {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.4rem 0.9rem;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.85rem;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  box-sizing: border-box;
+  white-space: normal;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+#notify-dialog .toast.show {
+  opacity: 1;
+}
+/* The close button sits in the top-right corner instead of its own row.
+   The heading keeps a matching right gutter so long titles don't run
+   under it. */
+#notify-dialog {
+  position: relative;
+}
+.notify-close-row {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  margin: 0;
+}
+#notify-dialog h2 {
+  padding-right: 2.5rem;
+}
+.notify-close-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+.notify-close-row button:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.notify-close-row button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#notify-dialog .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 3rem;
+  border-radius: 0.75rem;
+  padding: 0.75rem 1.7rem;
+  font-weight: 600;
+  font-size: 1rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease;
+}
+#notify-dialog .btn-primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border: 1px solid var(--primary);
+}
+#notify-dialog .btn-primary:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+  color: var(--primary-ink);
+}
+#notify-dialog .btn-primary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The email field and Join take full rows. Under them, browser alerts
+   and Leave are quiet text buttons sharing one line, since email is the
+   way most people sign up. */
+#notify-dialog .email-capture {
+  display: grid;
+  gap: 1rem;
+}
+/* Empty, the Turnstile mount would still take a gap's worth of space,
+   so hide it until the widget loads. */
+#notify-dialog #notify-turnstile-mount:empty {
+  display: none;
+}
+#notify-dialog .email-capture label {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+#notify-dialog .email-capture .btn-primary {
+  /* Fixed height, not min-height. The emoji makes the line box taller
+     than 3rem, which would leave the button taller than the field. */
+  height: 3rem;
+  gap: 0.4rem;
+}
+#notify-dialog .notify-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-top: -0.25rem;
+}
+#notify-dialog .text-btn {
+  /* Tall enough to tap; the text itself stays small. */
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    text-decoration-color 0.2s ease;
+}
+#notify-dialog .text-btn:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+#notify-dialog .text-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* Leave keeps the right end even when the alerts line is hidden. */
+#notify-dialog #notify-email-leave {
+  margin-left: auto;
+}
+#notify-dialog .text-btn[hidden] {
+  display: none;
+}
+#notify-dialog .email-capture input {
+  font: inherit;
+  font-weight: 400;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  width: 100%;
+  box-sizing: border-box;
+  /* Matches the 3rem height of the button beside it. */
+  min-height: 3rem;
+  transition: border-color 0.2s ease;
+}
+#notify-dialog .email-capture input:hover {
+  border-color: var(--muted);
+}
+#notify-dialog .email-capture input:focus,
+#notify-dialog .email-capture input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .nav-links a:not(.nav-cta) {
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+  }
+  .notify-close-row button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}

@@ -94,3 +94,12 @@ export function readBackup(raw: string | null, now: number): RoomBackup | null {
   if (typeof rec["email"] === "boolean") backup.email = rec["email"];
   return backup;
 }
+
+/** A successful save may arrive after a reload or after a newer edit in
+ * another tab. Compare each store with the submitted bytes independently. */
+export function removeSavedBackup(
+  store: Pick<Storage, "getItem" | "removeItem">,
+  saved: { key: string; raw: string },
+): void {
+  if (store.getItem(saved.key) === saved.raw) store.removeItem(saved.key);
+}

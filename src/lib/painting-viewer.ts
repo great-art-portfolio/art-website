@@ -1,3 +1,4 @@
+import type { Strings } from "../i18n/en";
 // This module is fetched only after the visitor reaches the 3D stage.
 import { arModes, loadModelViewer, wireWallAr } from "./vendor-loader";
 import { reportError } from "./report";
@@ -39,7 +40,7 @@ export async function mountViewer(
   usdz: string,
   alt: string,
   title: string,
-  pageMsg: (key: string) => string,
+  pageMsg: (key: keyof Strings["paintingClient"]) => string,
 ) {
   await loadModelViewer();
   // If the studio has already started rebuilding, its new preview wins.

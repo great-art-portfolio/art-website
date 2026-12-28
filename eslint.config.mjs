@@ -40,6 +40,24 @@ export default tseslint.config(
     files: ["tests/*.spec.ts", "scripts/ar-backfill/run.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
+  // Save decisions must work without a page, storage, or a live backend.
+  {
+    files: ["src/lib/painting-save.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        "window",
+        "document",
+        "fetch",
+        "localStorage",
+        "sessionStorage",
+      ],
+      "no-restricted-imports": [
+        "error",
+        { patterns: ["**/components/**", "./api", "./dom"] },
+      ],
+    },
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...astro.configs["flat/recommended"],

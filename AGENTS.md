@@ -70,7 +70,39 @@ Never test publish flows in prod.
 touched. The sidecar never ships; the static build and 4331 are
 unaffected, and with it stopped the client falls back to practice mode.
 
+## Finding the right workflow
+
+The paths below start at `src/`. Run `pnpm check:editor` for TypeScript
+and focused tests of merges, retries, publication and backups. For the UI,
+build with `pnpm build:e2e`, then run `pnpm test:e2e tests/studio-painting.spec.ts`.
+
+- `components/StudioPainting.ts` connects the editor to each new page.
+  Each room owns its form, preview, suggestions, photos and save session
+  under `components/editor/`. Keep mutable editor state inside these
+  factories. A late response belongs to the room that started the work.
+- `lib/painting-save.ts` decides what to merge, retry, reject or announce.
+  Keep it independent of browser APIs. Add decision cases to
+  `tests/unit/painting-save.test.mjs`. The backing file format lives in
+  `lib/painting-edit.ts`.
+- In `components/editor/`, `form.ts` owns field baselines and backups,
+  `session.ts` guards in-flight work and completion, `upload.ts` handles
+  new paintings, `edit.ts` handles saves and visibility changes, and
+  `commit.ts` prepares files shared by edits and recovered uploads.
+  Only a confirmed missing destination can retry a create.
+- Each dashboard page loads its own entry in `components/studio/`.
+  `collection.ts` loads and renders the dashboard. Ordering, trash,
+  scheduled publishing, translation catch-up and search have separate files.
+  Start with `tests/admin-studio.spec.ts` for collection changes.
+- `components/PaintingDetail.astro` owns the shared markup.
+  `components/painting/index.ts` connects the viewer, inquiry, room,
+  lightbox and buyer actions. `layouts/client.ts` loads signup, offline,
+  language and header behavior. The Astro style blocks import CSS in
+  cascade order to preserve component scoping.
+
 ## Page scripts: plain JS discipline
+
+Put substantial browser behavior in bundled TypeScript, loaded with
+`<script src="./path.ts"></script>`. Inline blocks follow the rules below.
 
 Inline `<script>` blocks are plain JavaScript, no TypeScript, no
 `define:vars` (it emits raw — dynamic `import()` becomes a 404ing

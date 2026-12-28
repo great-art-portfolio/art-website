@@ -1,0 +1,148 @@
+/* The painting at true size in a rendered room. Every position is a
+   percentage from src/lib/room.ts, so it needs no script. */
+/* The room fills the photo's place inside the mat, cropped to the
+   photo's shape, and fades in over it: nothing on the page moves. */
+.room-layer {
+  position: absolute;
+  background: var(--card);
+  inset: var(--mat);
+  overflow: hidden;
+  border-radius: 0.25rem;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.45s ease,
+    visibility 0s linear 0.45s;
+}
+.in-room .room-layer {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.45s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-layer,
+  .in-room .room-layer {
+    transition: none;
+  }
+}
+#room-close {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(30 26 22 / 0.66);
+  color: white;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+#room-close:hover {
+  background: rgb(30 26 22 / 0.83);
+}
+#room-close:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+.room-true {
+  position: absolute;
+  left: 0.6rem;
+  bottom: 0.6rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: rgb(30 26 22 / 0.55);
+  color: #f4efe6;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+/* A quiet text button on the size line, where size is on the buyer's
+   mind. */
+/* The dot wraps with the button, never alone at a line's end. */
+.room-cue {
+  white-space: nowrap;
+}
+#room-error:not([hidden]) {
+  display: block;
+  color: var(--ink);
+  margin-top: 0.5rem;
+}
+.room-toggle:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+.room-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.room-toggle:hover {
+  color: var(--ink);
+}
+.room-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+@media (pointer: coarse) {
+  .room-toggle {
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+.room-stage {
+  position: absolute;
+  /* cqw below are hundredths of the whole render's width. */
+  container-type: inline-size;
+}
+.room-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+/* A 1.5 in canvas standing off the wall, lit from the window on the
+   right: its shadow falls left and down. */
+.room-art {
+  position: absolute;
+  overflow: hidden;
+  box-shadow: -0.33cqw 0.45cqw 0.75cqw rgb(58 52 46 / 0.55);
+}
+.room-painting {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+}
+/* The wall's light, multiplied over the painting. */
+.room-light {
+  position: absolute;
+  max-width: none;
+  mix-blend-mode: multiply;
+}
+#ar-mount {
+  scroll-margin-top: var(--header-h, 4.5rem);
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+#ar-mount h2 {
+  font-size: 1.25rem;
+  font-weight: 500;
+  margin: 0 0 1.25rem;
+}
+#ar-mount .hint {
+  margin: 0 0 0.75rem;
+}

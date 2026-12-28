@@ -24,6 +24,7 @@
     "ar:backfill": "node scripts/ar-backfill/run.mjs",
     "icons": "node scripts/icons.mjs",
     "vendor": "node scripts/vendor/build.mjs",
+    "check:editor": "pnpm typecheck && node --test --import ./tests/unit/register-loader.mjs tests/unit/painting-save.test.mjs tests/unit/painting-edit.test.mjs tests/unit/autosave.test.mjs",
     "typecheck": "tsc --noEmit",
     "gen": "wrangler types --path='./functions/types.d.ts'",
     "down": "pnpm wrangler pages download config --project-name=art-website",

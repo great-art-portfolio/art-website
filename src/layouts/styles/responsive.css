@@ -1,0 +1,283 @@
+@media (max-width: 38rem) {
+  /* .keep links, such as the studio home link, stay visible. */
+  .nav-links a:not(.nav-cta):not(.keep) {
+    display: none;
+  }
+  .site-nav {
+    padding: 0.7rem 0.75rem;
+    gap: 0.4rem;
+    /* Wrap instead of scrolling sideways. Wide fallback fonts such as
+       DejaVu in CI overflow a 390px row by about 13px. */
+    flex-wrap: wrap;
+  }
+  #signature {
+    min-width: 0;
+  }
+  .nav-links {
+    gap: 0.5rem;
+    /* Five sections plus the CTA don't fit a 390px row, so wrap. */
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+  }
+  /* Studio sections get their own row below the wordmark, with smaller
+     text and the CTA at the end. The row wraps because wide fallback
+     fonts overflow 390px. */
+  .nav-links a.sec {
+    font-size: 0.8rem;
+    /* Small text, but a finger-sized target. */
+    padding-block: 0.45rem;
+  }
+  #leave-admin {
+    padding: 0.45rem 0.6rem;
+  }
+  #leave-admin .leave-full {
+    display: none;
+  }
+  #leave-admin .leave-short {
+    display: inline;
+  }
+  .nav-links .nav-cta {
+    padding: 0.32rem 0.8rem;
+    font-size: 0.85rem;
+  }
+}
+
+#background {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  height: 100lvh;
+  z-index: -1;
+  overflow: hidden;
+  opacity: 0.35;
+  pointer-events: none;
+  /* Slow ambient drift. Transform-only to avoid repaints. Reduced motion
+     turns it off below. */
+  animation: blob-drift 42s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes blob-drift {
+  from {
+    transform: scale(1) translate(0, 0);
+  }
+  to {
+    transform: scale(1.08) translate(-1.5%, 2%);
+  }
+}
+
+#outbox-pending,
+#outbox-result {
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 0 1.25rem 1.5rem;
+  text-align: center;
+  font-size: 0.9rem;
+}
+.site-footer {
+  text-align: center;
+  padding: 3.5rem 1.5rem 3rem;
+  border-top: 1px solid var(--line);
+  margin-top: 2rem;
+}
+.footer-mark {
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  margin: 0 0 0.4rem;
+}
+.footer-sub {
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin: 0.25rem 0;
+}
+.footer-sub a {
+  color: var(--accent);
+  text-decoration: underline transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.12s ease;
+}
+.footer-sub a:hover {
+  text-decoration-color: currentColor;
+}
+.footer-sub a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+:global(.sr-only) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.footer-lang {
+  margin-top: 0.75rem;
+}
+/* "Lire ce site en français": offered once to a visitor whose browser
+   prefers another of her languages. A quiet card at the foot of the
+   screen that fades in. */
+#lang-offer {
+  position: fixed;
+  z-index: 40;
+  inset-inline: 0;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card, var(--bg));
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
+  font-size: 0.95rem;
+  animation: lang-offer-in 0.35s ease both;
+}
+#lang-offer[hidden] {
+  display: none;
+}
+@keyframes lang-offer-in {
+  from {
+    opacity: 0;
+  }
+}
+#lang-offer-go {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  /* The site's primary button: orange with white in light, cream with
+     ink in dark, and a step darker or brighter on hover. */
+  background: var(--primary);
+  color: var(--primary-ink);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+#lang-offer-go:hover {
+  background: var(--primary-hover);
+}
+#lang-offer-no {
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+#lang-offer-go:focus-visible,
+#lang-offer-no:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Install option styled as footer text. The "· " sits outside the
+   underline span so the hover underline starts at the I. compressHTML
+   drops the space before the button, so the margin supplies it. */
+#install-app {
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-inline-start: 0.3em;
+  cursor: pointer;
+}
+#install-app::before {
+  content: "· ";
+  color: var(--muted);
+}
+#install-app span {
+  text-decoration: underline transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.12s ease;
+}
+#install-app:hover span {
+  text-decoration-color: currentColor;
+}
+#install-app:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+#install-app[hidden] {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171512;
+    --ink: #ece5d8;
+    --muted: #a89e8e;
+    --line: #35302a;
+    --accent: #d08159;
+    --accent: color(display-p3 0.795 0.506 0.342);
+    --primary: #ece5d8;
+    --primary-ink: #171512;
+    --primary-hover: #fbf6ee;
+    /* White on the lighter dark-mode accent is 3:1; dark ink is 6:1. */
+    --accent-ink: #171512;
+    --danger: #e07b6b;
+    --card: #211c16;
+    --wash: radial-gradient(120% 60% at 50% -10%, #2a241d 0%, transparent 60%);
+    --shadow: 0 24px 60px -30px rgb(0 0 0 / 0.8);
+  }
+  #background {
+    opacity: 0.22;
+  }
+}
+/* Higher contrast on request: secondary text uses full ink and hairlines
+   darken. */
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--ink);
+    --line: #8a7f6f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --line: #6b6259;
+    }
+  }
+}
+/* Disable the default root crossfade. #main runs its own 220ms fade,
+   and the two together cause a visible dip that also fades the header
+   and backdrop. */
+:global(::view-transition-old(root)),
+:global(::view-transition-new(root)) {
+  animation: none;
+}
+/* A painting tapped in the gallery grows into its page (and shrinks
+   back). The browser's 0.25s default reads as a jump at this distance,
+   so it slows and settles. Astro's reduced-motion rule turns it off. */
+:global(::view-transition-group(*)) {
+  animation-duration: 0.45s;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+/* Reduced motion stops the background drift and hover lifts. Color and
+   underline transitions still run. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  #background {
+    animation: none;
+  }
+  .skip {
+    transition: none;
+  }
+  /* Matches the .nav-links ancestor so it beats the hover rule. */
+  .nav-links .nav-cta:hover {
+    transform: none;
+  }
+}

@@ -1,0 +1,201 @@
+.detail {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 2rem clamp(1.5rem, 4vw, 3rem) 4rem;
+}
+.crumbs {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+  font-size: 0.92rem;
+}
+.crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--muted);
+  text-decoration: underline transparent;
+  text-underline-offset: 4px;
+  transition:
+    color 0.2s ease,
+    text-decoration-color 0.12s ease;
+}
+.crumbs a:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+.browse-tools {
+  display: inline-flex;
+  align-items: center;
+}
+.browse-tools a {
+  width: 2.75rem;
+  justify-content: center;
+}
+.frame[data-swipe]:not(.in-room) {
+  touch-action: pan-y pinch-zoom;
+}
+#detail-strip {
+  display: flex;
+  gap: 0.6rem;
+  overflow-x: auto;
+  padding: 0.4rem;
+  margin: 0.5rem -0.4rem 0;
+}
+#detail-strip button {
+  border: 0;
+  padding: 0.25rem;
+  background: var(--card);
+  border-radius: 0.4rem;
+  cursor: zoom-in;
+}
+#detail-strip img:not([src]) {
+  opacity: 0;
+}
+#detail-strip img,
+#de-detail-list :global(img) {
+  display: block;
+  object-fit: cover;
+  border-radius: 0.25rem;
+}
+#detail-strip button:is(:hover, :focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.in-room + #detail-strip {
+  display: none;
+}
+.info {
+  min-width: 0;
+}
+#room-options {
+  margin-bottom: 1.5rem;
+}
+/* The original painting's inquiry, checkout and wall model always belong
+   together. Keep any form draft intact while comparing another work. */
+#room-options[data-comparing] ~ * {
+  display: none !important;
+}
+#main:has(#room-options[data-comparing])
+  :is([data-neighbour], #pg-share, #admin-bar) {
+  visibility: hidden;
+}
+#compare-title {
+  font: 500 clamp(1.7rem, 3.5vw, 2.8rem)/1.15 var(--serif);
+  margin: 1.25rem 0 0.55rem;
+}
+#compare-back {
+  display: block;
+  min-height: 2.75rem;
+  padding: 0;
+  font: inherit;
+  color: var(--muted);
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+#compare-back:hover {
+  text-decoration: underline;
+}
+#room-options label {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+#room-select {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  font: inherit;
+  margin-top: 0.35rem;
+  padding: 0.7rem;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+}
+#compare-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent);
+  text-underline-offset: 4px;
+}
+#comparison[hidden] {
+  display: none;
+}
+.crumbs a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+/* Buyer share link, styled like the back link at the other end of the
+   row. */
+.crumbs-share {
+  display: inline-flex;
+  align-items: center;
+  font: inherit;
+  /* Enlarge the hit area. The negative margin offsets the padding so the
+     row doesn't move. */
+  padding: 0.4rem;
+  margin: -0.4rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--muted);
+  text-decoration: underline transparent;
+  text-underline-offset: 4px;
+  transition:
+    color 0.2s ease,
+    text-decoration-color 0.12s ease;
+}
+.crumbs-share svg {
+  width: 0.95em;
+  height: 0.95em;
+  flex-shrink: 0;
+}
+.crumbs-share:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+.crumbs-share:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+/* The author display rule overrides the UA [hidden] rule, so re-hide.
+   Otherwise no-JS visitors would see a button that does nothing. */
+.crumbs-share[hidden] {
+  display: none;
+}
+.crumbs-share svg.is-parked {
+  display: none;
+}
+/* Admin toolbar, with the same link styling as the header. */
+#admin-bar {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 0 1.5rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+  font-size: 0.88rem;
+}
+#admin-bar[hidden] {
+  display: none;
+}
+#admin-bar span {
+  font-weight: 600;
+}
+#admin-bar a {
+  color: var(--muted);
+}
+.detail-grid {
+  display: grid;
+  gap: 2.5rem;
+  align-items: start;
+}

@@ -1,0 +1,229 @@
+/* Sticky gallery-style header */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+/* Public pages: the bar fills in with the scroll (--bar 0 to 1, set by
+   the script), so it tracks the page instead of playing on a timer.
+   Without the script --bar stays 1: the plain always-on bar. Keep the
+   blur constant on ::before and fade its opacity instead of recalculating
+   backdrop-filter radius on every mobile scroll frame. Put -webkit-
+   before backdrop-filter so LightningCSS preserves the unprefixed rule. */
+.site-header[data-scroll-bar] {
+  background-color: color-mix(
+    in srgb,
+    var(--paper) calc(82% * var(--bar, 1)),
+    transparent
+  );
+  border-bottom-color: color-mix(
+    in srgb,
+    var(--line) calc(100% * var(--bar, 1)),
+    transparent
+  );
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.site-header[data-scroll-bar]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--bar, 1);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.site-header[data-scroll-bar]:not([data-scrolled]) {
+  background-color: transparent;
+  border-bottom-color: transparent;
+}
+.site-header[data-scroll-bar]:not([data-scrolled])::before {
+  opacity: 0;
+  visibility: hidden;
+}
+.site-nav {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0.8rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+/* Optical alignment. The signature's thin lead-in starts about 5px inside
+   the SVG edge, so shift it left to line the heavy stroke up with the
+   content edge. */
+#signature {
+  display: inline-flex;
+  color: var(--ink);
+  margin-left: -0.25rem;
+}
+/* A full finger's height on touch screens; the logo itself is unchanged. */
+@media (pointer: coarse) {
+  #signature {
+    min-height: 2.75rem;
+    align-items: center;
+  }
+}
+#signature:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 0.25rem;
+}
+/* Logo sizing is in Signature.astro, since scoped CSS here can't reach it. */
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  font-size: 0.92rem;
+}
+.nav-links a {
+  color: var(--ink);
+  white-space: nowrap;
+  opacity: 0.78;
+  text-decoration: underline transparent;
+  text-underline-offset: 4px;
+  transition:
+    opacity 0.2s ease,
+    background-color 0.25s ease,
+    color 0.25s ease,
+    text-decoration-color 0.12s ease,
+    border-color 0.25s ease,
+    transform 0.2s ease;
+}
+.nav-links a:not(.nav-cta):hover {
+  opacity: 1;
+  text-decoration-color: currentColor;
+}
+.nav-links a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 0.35rem;
+}
+.nav-links .nav-cta {
+  opacity: 1;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  padding: 0.35rem 1rem;
+  font-weight: 600;
+}
+.nav-links .nav-cta:hover {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  text-decoration-color: transparent;
+  opacity: 1;
+}
+@media (hover: hover) {
+  .nav-links .nav-cta:hover {
+    transform: translateY(-1px);
+  }
+}
+.nav-links .nav-cta:active {
+  transform: none;
+}
+.nav-links .nav-cta {
+  white-space: nowrap;
+  flex-shrink: 0;
+  position: relative;
+}
+/* The pill draws about 36px tall. On touch screens an invisible margin
+   around it makes the tap target 44px without changing how it looks. */
+@media (pointer: coarse) {
+  .nav-links .nav-cta::after {
+    content: "";
+    position: absolute;
+    inset: -4px -2px;
+  }
+}
+/* "Notify me" is a button styled as a link because it opens the signup
+   modal. It needs the links' transitions so its hover fades too. */
+.nav-links button.nav-cta {
+  font: inherit;
+  background: transparent;
+  cursor: pointer;
+  color: var(--ink);
+  transition:
+    opacity 0.2s ease,
+    background-color 0.25s ease,
+    color 0.25s ease,
+    text-decoration-color 0.12s ease,
+    border-color 0.25s ease,
+    transform 0.2s ease;
+}
+.nav-links button.nav-cta:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 0.35rem;
+}
+/* Current studio section: full strength with the underline shown. */
+.nav-links a[aria-current="page"] {
+  opacity: 1;
+  text-decoration-color: currentColor;
+}
+/* Seven studio sections plus Leave and the CTA need about 55rem, so
+   narrower screens (iPad portrait) give them their own row under the
+   wordmark instead of running off the edge. */
+@media (max-width: 60rem) {
+  .site-nav.studio {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+  .site-nav.studio .nav-links {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+  }
+}
+/* The home link shows only its arrow on phones. */
+#leave-admin .leave-short {
+  display: none;
+}
+/* Studio toast, fixed under the sticky header so it's visible at any
+   scroll position. Hidden while empty. */
+#admin-status {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(
+    calc(var(--header-h, 4.5rem) + 0.75rem),
+    env(safe-area-inset-top, 1rem)
+  );
+  width: min(36rem, calc(100% - 2rem));
+  box-sizing: border-box;
+  z-index: 40;
+  margin: 0;
+  padding: 0.8rem 1.1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  /* Inverted and opaque so page content doesn't show through. */
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.95rem;
+  box-shadow: var(--shadow);
+}
+/* Opacity-only fades in and out, so they run under reduced motion. The
+   panel re-triggers the fade-in for each new message. */
+#admin-status.toast-in {
+  animation: toast-in 0.25s ease;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+  }
+}
+#admin-status.toast-out {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+#admin-status[data-tone="error"] {
+  border-color: var(--danger);
+}
+#admin-status:empty {
+  display: none;
+}

@@ -1,0 +1,231 @@
+/* Reserve space for the model. Leave the feedback visible during
+   both the viewer download and the painting download. */
+#ar-stage[data-state] {
+  --preview-height: 22.5rem;
+}
+.ar-skeleton,
+:global(#ar-stage model-viewer) {
+  height: var(--preview-height, 20rem);
+}
+.ar-skeleton {
+  width: 100%;
+  border-radius: 1rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.7rem;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  padding: 1rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+#ar-stage[data-state="loading"] .ar-skeleton {
+  animation: ar-pulse 1.6s ease-in-out infinite;
+}
+#ar-stage:not([data-state="loading"]) .ar-loading,
+#ar-stage:not([data-state="error"]) :is(.ar-error, #ar-retry),
+#ar-stage[data-state="ready"] .ar-skeleton {
+  display: none;
+}
+#ar-stage[data-state="loading"] :global(model-viewer) {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ar-controls {
+  display: flex;
+  gap: 0.3rem 1rem;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#ar-stage:not([data-state="ready"]) + .ar-controls {
+  visibility: hidden;
+}
+.ar-controls button,
+#ar-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.4rem;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.92rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-decoration: underline transparent;
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color 0.16s;
+}
+.ar-controls button:hover,
+#ar-retry:hover {
+  text-decoration-color: currentColor;
+}
+.ar-controls button:focus-visible,
+#ar-retry:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 0.4rem;
+}
+@keyframes ar-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+/* Draft AR slot: the same box, with a waiting message in a narrow
+   centered column. */
+.ar-waiting {
+  width: 100%;
+  max-width: 26rem;
+  min-height: 20rem;
+  box-sizing: border-box;
+  border-radius: 1rem;
+  background: var(--card);
+  border: 1px dashed var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.92rem;
+  padding: 1.5rem;
+  margin-inline: auto;
+}
+/* The viewer hangs on a soft wall, lit from above. */
+#ar-stage {
+  position: relative;
+  border-radius: 1rem;
+  background: radial-gradient(
+    90% 70% at 50% 30%,
+    color-mix(in srgb, var(--card) 70%, var(--paper)) 0%,
+    color-mix(in srgb, var(--line) 60%, var(--paper)) 100%
+  );
+}
+#ar-stage .ar-skeleton {
+  background: transparent;
+}
+:global(#ar-stage model-viewer) {
+  --poster-color: transparent;
+  filter: drop-shadow(14px 18px 16px rgb(70 45 20 / 0.32));
+}
+:global(#ar-stage .ar-button) {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Said when the wall view fails to open; fades in and out (opacity only,
+   so reduced motion keeps it). Full ink: the buyer needs to read it. */
+.ar-status {
+  margin: 0.75rem 0 0;
+  min-height: 1.5em;
+  color: var(--ink);
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ar-status.show {
+  opacity: 1;
+}
+/* Only suggest the wall button on a device that can actually show
+   it. A desktop can send the visitor to a phone via the QR code. */
+.ar-scan,
+.ar-chrome,
+.ar-quick-look,
+.ar-intro-touch,
+.ar-wall {
+  display: none;
+}
+#ar-mount[data-wall="chrome"] .ar-chrome {
+  display: block;
+}
+a.ar-chrome {
+  z-index: 1;
+}
+#ar-mount[data-wall="quick-look"] .ar-quick-look {
+  display: inline;
+}
+#ar-mount[data-wall] .ar-preview {
+  display: none;
+}
+#ar-mount[data-wall] .ar-wall,
+#ar-mount:is([data-wall="quick-look"], [data-wall="android"]) .ar-intro-touch {
+  display: block;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ar-preview {
+    display: none;
+  }
+  .ar-wall {
+    display: block;
+  }
+  #ar-mount:not([data-wall]) .ar-scan {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+  .ar-scan .hint {
+    margin: 0;
+  }
+}
+/* 7rem keeps a long title's code readable on a 1x screen, now that it
+   carries the standard four-module white margin. */
+.ar-qr {
+  flex: none;
+  width: 7rem;
+  line-height: 0;
+}
+.ar-qr :global(svg) {
+  width: 100%;
+  height: auto;
+  border-radius: 0.35rem;
+  border: 1px solid var(--line);
+  box-sizing: border-box;
+}
+#ar-stage[hidden] {
+  display: none;
+}
+/* The author display rule overrides the UA [hidden] rule, so re-hide. */
+.ar-waiting[hidden] {
+  display: none;
+}
+/* Reduced motion stops the skeleton. The lightbox fade still runs. Button
+   lifts and the form reveal slide are handled right after their rules below. */
+@media (prefers-reduced-motion: reduce) {
+  #ar-stage[data-state="loading"] .ar-skeleton {
+    animation: none;
+  }
+}
+/* The viewer is focusable for keyboard orbit. Show the accent ring for
+   keyboard focus only. Script-built, so it needs :global(): scoped,
+   these never matched and the browser's blue ring showed on a click. */
+:global(#ar-stage model-viewer:focus) {
+  outline: none;
+}
+/* Focus lands inside the viewer's own shadow DOM, where the browser drew
+   its blue ring, so the script turns that off and the accent ring goes
+   on the viewer itself, for keyboard focus only. */
+:global(#ar-stage model-viewer[data-kbd-focus]) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
