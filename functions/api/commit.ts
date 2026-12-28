@@ -21,7 +21,11 @@ import type { AppEnv } from "../_lib/env";
 import { badRequest, githubFailure, json, requireAdmin } from "../_lib/http";
 import { parseCommitBody } from "../_lib/validation";
 
-import { BANNER_CONFLICT, BANNER_PATH } from "../../src/lib/banner";
+import {
+  BANNER_PATH,
+  isSetting,
+  settingConflict,
+} from "../../src/lib/studio-settings";
 import { GALLERY_PATH, isReadableFile } from "../_lib/gallery-paths";
 
 /** Text files go inline in the commit; everything else is one upload each,
@@ -144,13 +148,16 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   const removals = deletePaths.filter((path) => /\.md$/i.test(path));
   const paintings = files.filter((f) => "text" in f && /\.md$/i.test(f.path));
   const uploads = files.filter((f) => "base64" in f);
-  const banner = files.some((file) => file.path === BANNER_PATH);
-  const guarded = banner || paintings.length > 0 || removals.length > 0;
-  const changed = () =>
+  const settings = files.map((f) => f.path).filter(isSetting);
+  if (deletePaths.some(isSetting))
+    return badRequest("Save the setting instead of deleting its file.");
+  const guarded =
+    settings.length > 0 || paintings.length > 0 || removals.length > 0;
+  const changed = (path = settings[0]) =>
     json(
       {
-        error: banner
-          ? BANNER_CONFLICT
+        error: path
+          ? settingConflict(path)
           : removals.length
             ? "The trash has changed. Refresh the collection and try again."
             : "The collection changed while you were saving. Your changes weren’t saved. Check the latest painting before trying again.",
@@ -162,13 +169,10 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     // revision. A missing expectation (including an old open tab) must fail.
     // null means create only. Never rebase a stale painting over a later sale.
     const parent = guarded ? await headSha(config) : undefined;
-    if (banner) {
-      // The GET returns an empty string until the first note is written.
-      // Clearing writes the empty file, which the static build imports.
-      if (deletePaths.includes(BANNER_PATH))
-        return badRequest("Clear the banner with an empty note.");
-      const current = (await readTextFile(config, BANNER_PATH, parent)) ?? "";
-      if (body.expected[BANNER_PATH] !== current) return changed();
+    for (const path of settings) {
+      const current = await readTextFile(config, path, parent);
+      const before = path === BANNER_PATH ? (current ?? "") : current;
+      if (body.expected[path] !== before) return changed(path);
     }
     const changes = [];
     for (const item of paintings) {

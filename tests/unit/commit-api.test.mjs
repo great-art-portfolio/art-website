@@ -88,6 +88,33 @@ describe("POST /api/commit", () => {
       assert.equal(calls.updates, moved || status === 201 ? 1 : 0);
     }
   });
+  it("protects languages and Instagram against stale tabs and branch races", async () => {
+    for (const path of [
+      "src/content/instagram.txt",
+      "src/content/languages.json",
+    ]) {
+      for (const [expected, moved, status] of [
+        ["old", false, 409],
+        [undefined, false, 409],
+        ["fresh", true, 409],
+        ["fresh", false, 201],
+      ]) {
+        const calls = stubGitHub({ content: "fresh", moved });
+        const res = await post({
+          message: "Setting",
+          expected: { [path]: expected },
+          files: [{ path, contentBase64: b64("") }],
+        });
+        assert.equal(res.status, status);
+        assert.deepEqual(calls.refs, ["base"]);
+        assert.equal(calls.updates, expected === "fresh" ? 1 : 0);
+      }
+      assert.equal(
+        (await post({ message: "Delete", delete: [path], files: [] })).status,
+        400,
+      );
+    }
+  });
   it("requires a fresh photo version when replacing the main image in place", async () => {
     const path = "src/content/paintings/lake.md";
     const md = (version) =>

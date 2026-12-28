@@ -39,7 +39,10 @@ export function buildQuery(opts) {
   const limit = Math.max(1, Math.min(1000, Number(opts.limit) || 50));
   const at = `at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '${since}')`;
   if (opts.inquiries) {
-    const failed = opts.failed ? " AND status != 'sent'" : "";
+    // A claim less than a minute old may still be delivering.
+    const failed = opts.failed
+      ? " AND status != 'sent' AND (status != 'received' OR at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute'))"
+      : "";
     return `SELECT id, at, status, error, slug, buyer_name, buyer_email, locale, message FROM inquiries WHERE ${at}${failed} ORDER BY id DESC LIMIT ${limit}`;
   }
   const where = [at];

@@ -19,7 +19,11 @@ import {
 } from "../src/lib/painting-edit.ts";
 import { dirname, resolve, sep } from "node:path";
 
-import { BANNER_CONFLICT, BANNER_PATH } from "../src/lib/banner.ts";
+import {
+  BANNER_PATH,
+  isSetting,
+  settingConflict,
+} from "../src/lib/studio-settings.ts";
 const PAINTINGS_DIR = "src/content/paintings";
 
 /** Translation files, Instagram handle, and language setting read back like paintings. */
@@ -81,17 +85,17 @@ export function createStudioDevApi(root) {
       return json({ content });
     }
     try {
-      return json({ announcement: await readBanner() });
+      return json({ announcement: await readSetting(BANNER_PATH) });
     } catch {
       return json({ error: "Couldn’t load the banner." }, { status: 500 });
     }
   }
 
-  async function readBanner() {
+  async function readSetting(path) {
     try {
-      return await readFile(resolve(root, BANNER_PATH), "utf8");
+      return await readFile(resolve(root, path), "utf8");
     } catch (err) {
-      if (err.code === "ENOENT") return "";
+      if (err.code === "ENOENT") return path === BANNER_PATH ? "" : null;
       throw err;
     }
   }
@@ -191,13 +195,16 @@ export function createStudioDevApi(root) {
           { status: 400 },
         );
       }
-      if (input.path === BANNER_PATH) {
+      if (isSetting(input.path)) {
         try {
-          if ((await readBanner()) !== body.expected?.[BANNER_PATH])
-            return json({ error: BANNER_CONFLICT }, { status: 409 });
+          if ((await readSetting(input.path)) !== body.expected?.[input.path])
+            return json(
+              { error: settingConflict(input.path) },
+              { status: 409 },
+            );
         } catch {
           return json(
-            { error: "Couldn’t check the saved banner." },
+            { error: "Couldn’t check the saved setting." },
             { status: 500 },
           );
         }
@@ -235,9 +242,9 @@ export function createStudioDevApi(root) {
       writes.push({ abs, bytes });
     }
     for (const d of deletePaths) {
-      if (d === BANNER_PATH)
+      if (isSetting(d))
         return json(
-          { error: "Clear the banner with an empty note." },
+          { error: "Save the setting instead of deleting its file." },
           { status: 400 },
         );
       const abs = withinRoot(root, d);

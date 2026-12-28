@@ -113,7 +113,7 @@ const offered = LOCALES.filter((l) => l.code !== "en");
         its words are translated into each of these automatically. You never
         write anything twice, and your English stays exactly as you wrote it.
       </p>
-      <fieldset class="langs" id="lang-choices">
+      <fieldset class="langs" id="lang-choices" disabled>
         <legend>Languages besides English</legend>
         {offered.map((l) => (
           <label>
@@ -128,7 +128,7 @@ const offered = LOCALES.filter((l) => l.code !== "en");
         ))}
       </fieldset>
       <p>
-        <button type="button" id="lang-save">
+        <button type="button" id="lang-save" disabled>
           Save languages
         </button>
       </p>

@@ -9,6 +9,14 @@ import { parseCatalog, type CatalogItem } from "../_lib/validation";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+type Attempt = { id: number; at: string };
+
+// A retry may arrive long after the ordinary double-submit window. Match
+// its queue id only within the same buyer, work and message. Older clients
+// can still retry by content for 15 minutes.
+const MATCH_INQUIRY = `work_key = ? AND buyer_email = ? AND message = ?
+  AND (submission_id = ? OR at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 minutes'))`;
+
 /** Saves the inquiry before anything is sent, so a failed email never
  * loses it. "repeat" when the same note from the same buyer about the same
  * painting was sent in the last 15 minutes. "pending" means another copy
@@ -21,23 +29,34 @@ async function recordInquiry(
   request: Request,
   row: {
     slug: string;
+    workKey: string;
+    submissionId: string | null;
     paintingTitle: string;
     buyerName: string;
     buyerEmail: string;
     message: string;
     locale: string;
   },
-): Promise<number | "repeat" | "pending" | null> {
+): Promise<Attempt | "repeat" | "pending" | null> {
   if (env.DB?.prepare === undefined) return null;
   let duplicate = false;
   try {
-    const res = await env.DB.prepare(
-      "INSERT INTO inquiries (slug, painting_title, buyer_name, buyer_email, message, locale) " +
-        "SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (" +
-        "SELECT 1 FROM inquiries WHERE slug = ? AND buyer_email = ? AND message = ? AND (" +
-        "(status = 'sent' AND at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 minutes')) OR " +
-        "(status = 'received' AND at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minutes')))" +
-        ") RETURNING id",
+    const match = [row.workKey, row.buyerEmail, row.message, row.submissionId];
+    // Select and reclaim the same backup atomically. A NULL id allocates a
+    // new row. A delivered or in-flight row cannot be reclaimed.
+    const attempt = await env.DB.prepare(
+      `INSERT INTO inquiries (slug, painting_title, buyer_name, buyer_email, message, locale, work_key, submission_id, id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, (
+         SELECT id FROM inquiries WHERE ${MATCH_INQUIRY} ORDER BY at DESC, id DESC LIMIT 1
+       ))
+       ON CONFLICT(id) DO UPDATE SET
+         status = 'received', error = '', at = excluded.at,
+         slug = excluded.slug, painting_title = excluded.painting_title,
+         buyer_name = excluded.buyer_name, locale = excluded.locale,
+         submission_id = COALESCE(excluded.submission_id, inquiries.submission_id)
+       WHERE status = 'failed' OR
+         (status = 'received' AND at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute'))
+       RETURNING id, at`,
     )
       .bind(
         row.slug,
@@ -46,20 +65,18 @@ async function recordInquiry(
         row.buyerEmail,
         row.message,
         row.locale,
-        row.slug,
-        row.buyerEmail,
-        row.message,
+        row.workKey,
+        row.submissionId,
+        ...match,
       )
-      .first<{ id: number }>();
-    if (res != null) return res.id;
-    // The other sender may finish between statements. Only a recorded
-    // delivery lets us acknowledge a duplicate and discard its local copy.
+      .first<Attempt>();
+    if (attempt != null) return attempt;
+    // Only a recorded delivery lets the outbox discard its copy.
     duplicate = true;
     const sent = await env.DB.prepare(
-      "SELECT id FROM inquiries WHERE slug = ? AND buyer_email = ? AND message = ? " +
-        "AND status = 'sent' AND at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 minutes') LIMIT 1",
+      `SELECT id FROM inquiries WHERE ${MATCH_INQUIRY} AND status = 'sent' LIMIT 1`,
     )
-      .bind(row.slug, row.buyerEmail, row.message)
+      .bind(...match)
       .first<{ id: number }>();
     return sent == null ? "pending" : "repeat";
   } catch (err) {
@@ -80,17 +97,26 @@ async function recordInquiry(
 
 async function markInquiry(
   env: AppEnv,
-  id: number | null,
+  attempt: Attempt | null,
   status: "sent" | "failed",
   error = "",
 ): Promise<void> {
-  if (id === null || env.DB?.prepare === undefined) return;
-  await env.DB.prepare(
-    "UPDATE inquiries SET status = ?, error = ? WHERE id = ?",
-  )
-    .bind(status, error.slice(0, 500), id)
-    .run()
-    .catch(() => undefined);
+  if (attempt === null || env.DB?.prepare === undefined) return;
+  // A late failure from an expired attempt must never undo a newer send.
+  try {
+    await env.DB.prepare(
+      "UPDATE inquiries SET status = ?, error = ? WHERE id = ? AND status != 'sent' AND (at = ? OR ? = 'sent')",
+    )
+      .bind(status, error.slice(0, 500), attempt.id, attempt.at, status)
+      .run();
+  } catch (err) {
+    await logEvent(env, {
+      event: "inquiry.status_failed",
+      message: "Couldn't record the inquiry outcome",
+      err,
+      detail: { inquiryId: attempt.id, status },
+    });
+  }
 }
 
 /** Drops sent delivery backups after 24 hours and failed ones after 30 days.
@@ -175,6 +201,12 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   const recorded = await recordInquiry(context.env, context.request, {
     ...note,
     slug,
+    workKey: painting?.workKey ?? "/privacy",
+    submissionId:
+      typeof body["submissionId"] === "string" &&
+      /^[a-f0-9-]{36}$/i.test(body["submissionId"])
+        ? body["submissionId"]
+        : null,
     paintingTitle: painting?.title ?? "Privacy",
   });
   if (recorded === "repeat")
@@ -186,7 +218,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
       { pending: true },
       { status: 503, headers: { "Retry-After": "60" } },
     );
-  const id = recorded;
+  const id = recorded?.id ?? null;
   try {
     // Awaited rather than waitUntil, so the buyer only sees "thanks" once a
     // channel delivered. A 5xx makes the offline outbox keep it for retry.
@@ -202,7 +234,12 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
           },
     );
     if (!result.emailed && !result.pushed) {
-      await markInquiry(context.env, id, "failed", "no channel delivered");
+      await markInquiry(
+        context.env,
+        recorded,
+        "failed",
+        "no channel delivered",
+      );
       await logEvent(context.env, {
         event: "inquiry.not_delivered",
         message:
@@ -212,10 +249,10 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
       });
       return serverError("Notifications are not configured — try again later.");
     }
-    await markInquiry(context.env, id, "sent");
+    await markInquiry(context.env, recorded, "sent");
     return json({ ok: true }, { status: 201 });
   } catch (err) {
-    await markInquiry(context.env, id, "failed", String(err));
+    await markInquiry(context.env, recorded, "failed", String(err));
     await logEvent(context.env, {
       event: "inquiry.send_threw",
       message: "Sending an inquiry threw",
@@ -232,7 +269,10 @@ async function inquiryPainting(
   env: AppEnv,
   request: Request,
   body: Record<string, unknown>,
-): Promise<Pick<CatalogItem, "slug" | "title" | "priceCents"> | Response> {
+): Promise<
+  | (Pick<CatalogItem, "slug" | "title" | "priceCents"> & { workKey: string })
+  | Response
+> {
   let catalog: CatalogItem[] | null = null;
   try {
     const res = await env.ASSETS.fetch(
@@ -252,6 +292,9 @@ async function inquiryPainting(
     // Don't lose a genuine older message or guess which work it concerns.
     // A separate key keeps it from suppressing an unambiguous inquiry.
     return {
+      workKey:
+        "/uncertain/" +
+        JSON.stringify(matches.map((p) => p.file || p.slug).sort()),
       slug:
         "/uncertain/" +
         matches
@@ -263,6 +306,7 @@ async function inquiryPainting(
     };
   }
   return {
+    workKey: painting.file || "/slug/" + painting.slug,
     slug: painting.slug,
     title: painting.title,
     priceCents: painting.sold ? 0 : painting.priceCents,

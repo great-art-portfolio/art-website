@@ -10,11 +10,26 @@ import {
   segmentBroadcastEmail,
   sendCollectorBroadcast,
   type BroadcastOptions,
+  type BroadcastResult,
   type PaintingAlert,
 } from "../_lib/notify";
 import { parseCatalog } from "../_lib/validation";
 import { parsePainting } from "../../src/lib/painting-edit";
 import { slugifyTitle } from "../../src/lib/site";
+
+// A new delivery outcome must explicitly choose what happens to the
+// reservation. Only a failure before contacting the sender can auto-retry.
+const deliveryPolicy = {
+  lookupFailed: "retry",
+  changed: "release",
+  refused: "release",
+  uncertain: "hold",
+  empty: "empty",
+  sent: "sent",
+} as const satisfies Record<
+  BroadcastResult["kind"],
+  "retry" | "release" | "hold" | "empty" | "sent"
+>;
 
 const uncertainMailing = () =>
   json(
@@ -224,44 +239,40 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         err,
         request: context.request,
       });
-      return {
-        sent: 0,
-        total: 0,
-        failed: true,
-        uncertain: true,
-        changed: false,
-      };
+      return { kind: "uncertain" as const, total: 0 };
     });
+    const policy = deliveryPolicy[result.kind];
     if (emailCopy === null) {
-      const state =
-        result.sent > 0
-          ? "sent"
-          : result.failed ||
-              !context.env.RESEND_API_KEY ||
-              !context.env.RESEND_SEGMENT_ID
-            ? "failed"
-            : "empty";
-      await context.env.DB.prepare(
-        "UPDATE painting_announcements SET status = ? WHERE id = ?",
-      )
-        .bind(state, id)
-        .run();
-      if (state === "failed") result.failed = true;
-    } else if (result.uncertain) {
+      if (policy === "retry" || policy === "release") {
+        // No delivery took place. Release only this attempt's reservation.
+        await context.env.DB.prepare(
+          "DELETE FROM painting_announcements WHERE id = ? AND status = 'sending'",
+        )
+          .bind(id)
+          .run();
+      } else {
+        const state = policy === "hold" ? "failed" : policy;
+        await context.env.DB.prepare(
+          "UPDATE painting_announcements SET status = ? WHERE id = ?",
+        )
+          .bind(state, id)
+          .run();
+      }
+    } else if (policy === "hold") {
       // Keep the reservation if the provider may have accepted the send.
       return uncertainMailing();
-    } else if (result.sent > 0) {
+    } else if (policy === "sent") {
       await context.env.DB.prepare(
         "UPDATE newsletter_sends SET total = ? WHERE id = ?",
       )
-        .bind(result.sent, id)
+        .bind(result.total, id)
         .run();
     } else {
       // A count failure, changed audience or explicit refusal is safe to retry.
       await context.env.DB.prepare("DELETE FROM newsletter_sends WHERE id = ?")
         .bind(id)
         .run();
-      if (result.changed)
+      if (result.kind === "changed")
         return json(
           {
             error:
@@ -271,10 +282,10 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         );
     }
     return json({
-      emailed: result.sent > 0,
+      emailed: policy === "sent",
       emailTotal: result.total,
-      // The send was tried and didn't go out (logged as broadcast.*).
-      failed: result.failed,
+      failed: policy !== "sent" && policy !== "empty",
+      ...(policy === "retry" ? { retryable: true } : {}),
     });
   } catch (err) {
     await logEvent(context.env, {

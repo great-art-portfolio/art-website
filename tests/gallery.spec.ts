@@ -604,6 +604,46 @@ test("without background sync the homepage retries a pending inquiry with a fres
   await page.close();
 });
 
+test("a dropped inquiry retries while the browser stays online without background sync", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    await stubPreviewRenderer(page);
+    const ids: string[] = [];
+    await page.route("**/api/inquiries", (r) => {
+      ids.push(r.request().postDataJSON().submissionId);
+      return ids.length < 3
+        ? r.abort()
+        : r.fulfill({ status: 201, json: { ok: true } });
+    });
+    await page.goto("/paintings/first-thaw");
+    await page.locator("#inquiry-reveal").click();
+    const form = page.locator("#inquiry-form");
+    await form.locator('[name="name"]').fill("Ada");
+    await form.locator('[name="email"]').fill("ada@resend.dev");
+    await form.locator("textarea").fill("Can I pick this up?");
+    await page.clock.install();
+    await form.locator('[type="submit"]').click();
+    await expect(form.locator("#inquiry-status")).toContainText("Saved");
+    for (const count of [2, 3]) {
+      await page.waitForLoadState("networkidle");
+      await page.clock.fastForward(62000);
+      await expect.poll(() => ids.length).toBe(count);
+      await expect(
+        page.locator(count === 2 ? "#outbox-pending" : "#inquiry-status"),
+      ).toBeVisible();
+    }
+    await expect(form.locator("#inquiry-status")).toContainText(
+      "sent to the artist",
+    );
+    expect(ids[0]).toMatch(/^[a-f0-9-]{36}$/);
+    expect(new Set(ids).size).toBe(1);
+  } finally {
+    await page.close();
+  }
+});
+
 test("losing signal before opening Interested still saves and retries the note", async ({
   browser,
 }) => {

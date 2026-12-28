@@ -1579,6 +1579,7 @@ const comparisons = room
               "/api/inquiries",
               {
                 ...subject,
+                submissionId: queueId,
                 name: String(data.get("name") ?? ""),
                 email: String(data.get("email") ?? ""),
                 message: String(data.get("message") ?? ""),

@@ -104,7 +104,10 @@ describe("studio dev api", () => {
         [],
         "Update banner",
         undefined,
-        { [path]: before },
+        {
+          [path]: before,
+          [instagram]: before === "" ? null : "@barbarastraka",
+        },
       );
       assert.equal(result.status, 201);
       const stale = await commit({ [path]: before }, [], "Old tab", undefined, {
@@ -112,6 +115,19 @@ describe("studio dev api", () => {
       });
       assert.equal(stale.status, 409);
       assert.equal((await banner()).announcement, note);
+      const oldHandle = handle === "" ? "@barbarastraka" : "";
+      assert.equal(
+        (
+          await commit(
+            { [instagram]: oldHandle },
+            [],
+            "Stale handle",
+            undefined,
+            { [instagram]: oldHandle },
+          )
+        ).status,
+        409,
+      );
       const saved = await read(instagram);
       assert.equal((await saved.json()).content, handle);
     }

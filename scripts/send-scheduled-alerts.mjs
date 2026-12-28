@@ -42,6 +42,7 @@ export async function sendAlerts(
   pollMs = 30_000,
 ) {
   const until = Date.now() + waitMs;
+  let lookupRetries = 3;
   for (;;) {
     const res = await fetch(site + "/api/notify", {
       method: "POST",
@@ -61,6 +62,18 @@ export async function sendAlerts(
         "notify answered " + res.status + ": " + (await res.text()),
       );
     const result = await res.json();
+    // Retry only when the server confirmed the lookup failed before sending.
+    if (
+      result.retryable === true &&
+      result.failed &&
+      !result.emailed &&
+      lookupRetries > 0 &&
+      Date.now() + pollMs <= until
+    ) {
+      lookupRetries--;
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      continue;
+    }
     if (
       result.failed ||
       (!result.emailed && !result.repeat && result.emailTotal !== 0)

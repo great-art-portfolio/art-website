@@ -197,6 +197,7 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
   t.after(() => sql.close());
   const schema = readFileSync("migrations/0009_gallery.sql", "utf8");
   sql.exec(schema);
+  sql.exec(readFileSync("migrations/0012_inquiry_retries.sql", "utf8"));
   const DB = {
     prepare(query) {
       const statement = sql.prepare(query);
@@ -215,11 +216,12 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
       };
     },
   };
-  const request = (message) =>
+  let works = catalog;
+  const request = (message, extra = {}) =>
     postInquiry({
       env: {
         DB,
-        ASSETS: assets,
+        ASSETS: { fetch: async () => Response.json({ paintings: works }) },
         ARTIST_INBOX: "delivered@resend.dev",
         RESEND_API_KEY: "local-test",
       },
@@ -230,6 +232,7 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
           email: "ana@resend.dev",
           slug: "night-reeds",
           message,
+          ...extra,
         }),
       }),
     });
@@ -249,7 +252,8 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
   const note = "x".repeat(1999) + "🌊";
   assert.equal((await request(note + "!")).status, 400);
   assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM inquiries").get().n, 0);
-  const first = request(note);
+  const submissionId = crypto.randomUUID();
+  const first = request(note, { submissionId });
   await started.promise;
   const pending = await request(note);
   assert.equal(pending.status, 503);
@@ -261,11 +265,43 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
   const backup = sql.prepare("SELECT message,status FROM inquiries").get();
   assert.equal(backup.message, note);
   assert.equal(backup.status, "failed");
-  assert.equal((await request(note)).status, 201);
+  // A delayed queued retry updates the failed backup in place.
+  sql.exec(
+    "UPDATE inquiries SET at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours')",
+  );
+  assert.equal((await request(note, { submissionId })).status, 201);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM inquiries").get().n, 1);
+  assert.deepEqual(
+    sql
+      .prepare(
+        buildQuery({ since: "7d", limit: 50, inquiries: true, failed: true }),
+      )
+      .all(),
+    [],
+  );
   const repeat = await request(note);
   assert.equal(repeat.status, 201);
   assert.deepEqual(await repeat.json(), { ok: true, repeat: true });
   assert.equal(attempts, 2);
+
+  // The old address goes to a different work between submission and retry.
+  const firstFile = catalog[0].file;
+  const otherFile = "src/content/paintings/new.md";
+  works = [
+    {
+      ...catalog[0],
+      slug: "renamed",
+      title: "Renamed",
+      reusedSlugs: ["night-reeds"],
+    },
+    { ...catalog[0], file: otherFile },
+  ];
+  const replay = await request(note, { paintingFile: firstFile });
+  assert.equal((await replay.json()).repeat, true);
+  assert.equal(attempts, 2);
+  const other = await request(note, { paintingFile: otherFile });
+  assert.deepEqual(await other.json(), { ok: true });
+  assert.equal(attempts, 3);
 });
 
 describe("POST /api/log", () => {

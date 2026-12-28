@@ -249,6 +249,8 @@ function wireComparison() {
     options.toggleAttribute("data-comparing", shown !== home);
   };
   const reset = () => {
+    // A failed comparison already reverted the selection to the original.
+    error.hidden = true;
     if (choices.value !== home || shown !== home) {
       choices.value = home;
       void compare();

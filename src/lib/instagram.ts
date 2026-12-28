@@ -1,9 +1,6 @@
 /** Instagram handle parsing and validation, shared by the studio and
  * build-time public pages. Pure module with no DOM or Node dependencies. */
 
-/** Repo path of the artist's Instagram handle. An empty file hides it. */
-export const INSTAGRAM_PATH = "src/content/instagram.txt";
-
 export interface ParsedInstagram {
   /** Username without leading @ (1–30 valid characters). */
   username: string;

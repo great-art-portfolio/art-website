@@ -82,6 +82,7 @@ describe("POST /api/notify with a mailing list", () => {
   };
   const mailEnv = (catalog = [entry], pageStatus = 200) => {
     const db = new DatabaseSync(":memory:");
+    db.exec(readFileSync("migrations/0009_gallery.sql", "utf8"));
     db.exec(readFileSync("migrations/0010_painting_announcements.sql", "utf8"));
     db.exec(readFileSync("migrations/0011_newsletter_sends.sql", "utf8"));
     return {
@@ -221,6 +222,23 @@ describe("POST /api/notify with a mailing list", () => {
     assert.match(sent[0].html, /api\/painting-image\?slug=prairie-moon/);
     assert.match(sent[0].html, /\$140 CAD/);
     assert.match(sent[0].text, /barbart\.ca\/paintings\/prairie-moon/);
+  });
+
+  it("releases a painting claim only after a definite failure and delivers once on retry", async () => {
+    const { sent } = stub();
+    const healthy = globalThis.fetch;
+    const e = mailEnv();
+    globalThis.fetch = (url, init) =>
+      String(url).includes("/segments/")
+        ? Promise.resolve(new Response("outage", { status: 503 }))
+        : healthy(url, init);
+    const failed = await (await post(e, release)).json();
+    assert.equal(failed.retryable, true);
+    assert.equal(sent.length, 0);
+    globalThis.fetch = healthy;
+    assert.equal((await (await post(e, release)).json()).emailed, true);
+    assert.equal((await (await post(e, release)).json()).repeat, true);
+    assert.equal(sent.length, 1);
   });
 
   it("holds an ambiguous provider failure for review instead of sending twice", async () => {

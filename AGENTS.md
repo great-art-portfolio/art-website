@@ -175,6 +175,23 @@ how-to, and the site's languages). Prices change one painting at a time
 in its edit room; there is no batch price edit. Before telling the owner
 a feature doesn't exist, `ls src/pages/admin` and grep for it.
 
+## Where to check a save or delivery
+
+- The studio can be newer than the static pages. `src/components/StudioSettings.ts`
+  loads the current language choices and Instagram handle. Their saves and
+  the banner send the exact text that was loaded in `expected[path]`.
+  `src/lib/studio-settings.ts` lists those files. Both `functions/api/commit.ts`
+  and `scripts/studio-dev-api.mjs` check them before writing.
+- A painting can change names and another can take its old URL. In
+  `functions/api/inquiries.ts`, `work_key` identifies the work and
+  `submission_id` follows a queued note across retries. The note's D1 row
+  is updated in place. See `tests/unit/logging.test.mjs` for the rename
+  and recovery cases, and `tests/gallery.spec.ts` for dropped connections.
+- `deliveryPolicy` in `functions/api/notify.ts` maps each broadcast outcome
+  to what happens next. A failed list read can retry automatically. A lost
+  reply after sending keeps the reservation to prevent duplicates. See
+  `tests/unit/notify-api.test.mjs` and `tests/unit/scheduled-alerts.test.mjs`.
+
 ## Logs and errors (for agents)
 
 This site is built and kept by agents, so errors are logged for agents
@@ -183,8 +200,9 @@ to read, and what people see is written for people, separately.
 - Read first when anything is reported broken: `pnpm logs` (errors and
   warnings, last 7 days, newest first). Narrow with `--since 2h`,
   `--event sale`, `--level error`, `--source client`, `--limit 100`.
-  `pnpm logs --inquiries --failed` lists buyer inquiries that never
-  reached her (resend them). `--local` reads the dev/e2e D1.
+  `pnpm logs --inquiries --failed` shows unresolved inquiries. A stale
+  "received" row can mean a lost delivery receipt, so verify the outcome
+  before resending. `--local` reads the dev/e2e D1.
 - Server: log with `logEvent(env, { event, message, err, detail, request })`
   from `functions/_lib/log.ts`, never bare `console.error`. It writes the
   D1 `logs` table and one JSON console line (`wrangler pages deployment

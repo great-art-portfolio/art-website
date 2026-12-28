@@ -65,6 +65,19 @@ test("a broken room preload retries and a persistent outage keeps the painting v
   await toggle.click();
   await expect(room).toBeVisible();
   await expect(art).toHaveJSProperty("naturalWidth", 800);
+  const choices = page.locator("#room-select");
+  const alt = choices.locator('option[value="/paintings/prairie-moon"]');
+  const other = await alt.evaluate(
+    (o) => new URL(o.getAttribute("data-src") ?? "", location.href).href,
+  );
+  await page.route(other, (r) => r.abort(), { times: 1 });
+  await choices.selectOption("/paintings/prairie-moon");
+  const error = page.locator("#room-options [role=status]");
+  await expect(error).toBeVisible();
+  await page.locator("#room-close").click();
+  await toggle.click();
+  await expect(choices).toBeVisible();
+  await expect(error).toBeHidden();
   await page.route("**/rooms/living-room-*.webp*", (route) => route.abort());
   await page.reload();
   await toggle.click();

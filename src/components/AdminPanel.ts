@@ -1,5 +1,10 @@
+import { BANNER_PATH, INSTAGRAM_PATH } from "../lib/studio-settings";
 import {
-  BANNER_PATH,
+  openSetting,
+  wireLanguageChoices,
+  type OpenSetting,
+} from "./StudioSettings";
+import {
   bannerStatus,
   expiryForDuration,
   formatAnnouncement,
@@ -24,7 +29,6 @@ import {
 import { translationFor, type TranslationFile } from "../lib/translations";
 import { parseTranslationFile, translationPath } from "../i18n/painting-text";
 import {
-  INSTAGRAM_PATH,
   parseInstagram,
   readInstagram,
   type ParsedInstagram,
@@ -1425,60 +1429,6 @@ async function refreshCollection(cleanup = true): Promise<void> {
   void catchUpTranslations(live);
 }
 
-/** The Guide's language ticks: saving commits the list the next build
- * makes pages for. New languages are translated on her next visit to the
- * Collection page (catchUpTranslations). */
-function wireLanguageChoices(): void {
-  const box = document.getElementById("lang-choices");
-  const save = maybeButton("lang-save");
-  if (
-    !(box instanceof HTMLFieldSetElement) ||
-    !save ||
-    save.dataset.wired === "1"
-  )
-    return;
-  save.dataset.wired = "1";
-  box.addEventListener("change", () => setStatus(""));
-  save.addEventListener("click", async () => {
-    const codes = [
-      ...box.querySelectorAll<HTMLInputElement>(
-        'input[type="checkbox"]:checked',
-      ),
-    ].map((i) => i.value);
-    const n = codes.length;
-    box.disabled = save.disabled = true;
-    setStatus("Saving languages…");
-    try {
-      if (await useOverlayMode()) {
-        if (save.isConnected)
-          setStatus("Practice mode: languages only save on the live site.");
-        return;
-      }
-      await api.commitFiles(
-        n === 0
-          ? "Site languages: English only"
-          : `Site languages: English and ${n} more`,
-        [
-          {
-            path: "src/content/languages.json",
-            blob: `${JSON.stringify({ languages: codes }, null, 2)}\n`,
-          },
-        ],
-      );
-      if (save.isConnected)
-        setStatus(
-          n === 0
-            ? "Saved — the site goes back to English only in a few minutes."
-            : "Saved — the language pages update in a few minutes. Open the Collection page afterwards and any new language gets its translations.",
-        );
-    } catch (err) {
-      if (save.isConnected) setStatus(errorMessage(err), true);
-    } finally {
-      box.disabled = save.disabled = false;
-    }
-  });
-}
-
 /** Done this session, so a dashboard revisit before the rebuild lands
  * doesn't translate the same words again. */
 const CAUGHT_UP_KEY = "studio-translated-v1";
@@ -1827,7 +1777,7 @@ function init(): void {
       let savedIg: ParsedInstagram | null = bakedIg;
       let previewIg: ParsedInstagram | null = bakedIg;
       let editing = false;
-      let dirty = false;
+      let instagram: OpenSetting | undefined;
       let saving = false;
       let qrTimer = 0;
       let renderedQrUrl =
@@ -1968,30 +1918,31 @@ function init(): void {
         syncQrCard(preview, debounceQr);
       };
 
-      if (isLocalPreview() && getApiToken() === "") {
-        const localOverride = readLocalIg();
-        if (localOverride.hasOverride) {
-          savedIg = localOverride.value;
-          previewIg = localOverride.value;
-        }
-      }
-      applyUi(savedIg, previewIg, false);
-
       void (async () => {
-        if (await useOverlayMode()) return;
         try {
-          const raw = await api.getPaintingFile(INSTAGRAM_PATH);
-          if (raw === null) return;
-          clearLocalIg();
-          if (!secPlaque.isConnected || dirty || editing) return;
-          const parsed = parseInstagram(raw);
-          if (!parsed.ok) return;
-          if ((parsed.value?.handle ?? "") !== (savedIg?.handle ?? "")) {
+          const setting = await openSetting(INSTAGRAM_PATH, useOverlayMode);
+          if (!secPlaque.isConnected) return;
+          if (setting.mode === "practice") {
+            const localOverride = readLocalIg();
+            if (localOverride.hasOverride) savedIg = localOverride.value;
+          } else {
+            const parsed = parseInstagram(setting.text);
+            if (!parsed.ok) throw new Error(parsed.error);
+            clearLocalIg();
             savedIg = parsed.value;
-            previewIg = parsed.value;
-            applyUi(savedIg, previewIg, false);
+          }
+          instagram = setting;
+          previewIg = savedIg;
+          applyUi(savedIg, previewIg, false);
+          for (const button of [igAdd, igEdit, igRemove]) {
+            if (button instanceof HTMLButtonElement) button.disabled = false;
           }
         } catch (err: unknown) {
+          if (secPlaque.isConnected)
+            setStatus(
+              "Couldn't load Instagram. Reload before editing the handle.",
+              true,
+            );
           reportError("studio.instagram_load_failed", err);
         }
       })();
@@ -2044,12 +1995,11 @@ function init(): void {
       const persistInstagram = async (
         next: ParsedInstagram | null,
       ): Promise<boolean> => {
-        if (saving) return false;
+        if (saving || !instagram) return false;
         saving = true;
-        dirty = true;
         setBusy(true);
         try {
-          if (await useOverlayMode()) {
+          if (instagram.mode === "practice") {
             return applyLocalSave(next);
           }
           setStatus(
@@ -2057,16 +2007,11 @@ function init(): void {
               ? "Removing Instagram… (live in a few minutes)"
               : `Saving ${next.handle}… (live in a few minutes)`,
           );
-          await api.commitFiles(
+          await instagram.save(
             next === null
               ? "Remove Instagram handle"
               : "Update Instagram handle",
-            [
-              {
-                path: INSTAGRAM_PATH,
-                blob: next === null ? "" : `${next.handle}\n`,
-              },
-            ],
+            next === null ? "" : `${next.handle}\n`,
           );
           clearLocalIg();
           savedIg = next;
@@ -2082,9 +2027,6 @@ function init(): void {
           );
           return true;
         } catch (err: unknown) {
-          if (await useOverlayMode()) {
-            return applyLocalSave(next);
-          }
           if (secPlaque.isConnected) {
             setStatus(errorMessage(err), true);
           }
@@ -2469,7 +2411,7 @@ function init(): void {
 
   // Guide page: API token, backend status, and browser capabilities.
   if (onGuide) {
-    wireLanguageChoices();
+    wireLanguageChoices(useOverlayMode, setStatus);
     // Animate the Advanced drawer in script for consistent easing.
     wireDrawers(document, "#sec-info details");
     const tokenInput = $("admin-token");
@@ -2622,6 +2564,11 @@ function wireList(): void {
 
   let emptySearchShown = false;
   const draw = (): void => {
+    if (searchWrap !== null) searchWrap.hidden = all.length < SEARCH_FROM;
+    if (all.length < SEARCH_FROM && search?.value) {
+      search.value = "";
+      page = 0;
+    }
     const q = search?.value ?? "";
     const matches = all.filter((c) => matchesSearch(c.email, q));
     const pages = Math.max(1, Math.ceil(matches.length / PAGE));
@@ -2674,7 +2621,6 @@ function wireList(): void {
     all = [...data.contacts].sort((x, y) =>
       y.createdAt.localeCompare(x.createdAt),
     );
-    if (searchWrap !== null) searchWrap.hidden = all.length < SEARCH_FROM;
     draw();
   };
 

@@ -274,7 +274,7 @@ export async function listSegmentContacts(
         }>;
         has_more?: unknown;
       };
-      if (!Array.isArray(body.data)) return out;
+      if (!Array.isArray(body.data)) throw new Error("Missing subscriber list");
       for (const c of body.data) {
         if (typeof c.email !== "string") continue;
         out.push({
@@ -284,10 +284,12 @@ export async function listSegmentContacts(
         });
       }
       const last = body.data.at(-1);
-      if (body.has_more !== true || typeof last?.id !== "string") return out;
+      if (body.has_more !== true) return out;
+      if (!last?.id || typeof last.id !== "string" || last.id === after)
+        throw new Error("Incomplete subscriber page");
       after = last.id;
     }
-    return out;
+    throw new Error("Incomplete subscriber list");
   } catch (err) {
     if (!(err instanceof Error && err.message.startsWith("The email list")))
       await logEvent(env, {
@@ -668,22 +670,22 @@ export async function syncContactRemoved(
   }
 }
 
+// Only a list lookup failure is safe for an automatic workflow retry.
+// An uncertain broadcast must keep its claim even if the provider was slow.
+export type BroadcastResult = {
+  kind: "lookupFailed" | "changed" | "refused" | "uncertain" | "empty" | "sent";
+  total: number;
+};
+
 export async function sendCollectorBroadcast(
   env: AppEnv,
   site: string,
   subject: unknown = "",
   body: unknown = "",
   opts: BroadcastOptions = {},
-): Promise<{
-  sent: number;
-  total: number;
-  failed: boolean;
-  uncertain?: boolean;
-  changed?: boolean;
-}> {
-  if (env.RESEND_API_KEY === undefined || env.RESEND_API_KEY === "") {
-    return { sent: 0, total: 0, failed: false };
-  }
+): Promise<BroadcastResult> {
+  if (!env.RESEND_API_KEY || !segmentId(env))
+    return { kind: "refused", total: 0 };
   let total: number;
   try {
     total = await countSegmentContacts(env);
@@ -694,11 +696,11 @@ export async function sendCollectorBroadcast(
       message: "Couldn't read the email list before a broadcast",
       err,
     });
-    return { sent: 0, total: 0, failed: true };
+    return { kind: "lookupFailed", total: 0 };
   }
   if (opts.confirmedCount !== undefined && total !== opts.confirmedCount)
-    return { sent: 0, total, failed: true, changed: true };
-  if (total === 0) return { sent: 0, total: 0, failed: false };
+    return { kind: "changed", total };
+  if (total === 0) return { kind: "empty", total: 0 };
   const inbox = artistInbox(env);
   if (inbox === "") {
     await logEvent(env, {
@@ -706,13 +708,13 @@ export async function sendCollectorBroadcast(
       message: "Skipped collector broadcast because ARTIST_INBOX is not set",
       detail: { total },
     });
-    return { sent: 0, total, failed: true };
+    return { kind: "refused", total };
   }
   const ok = await sendSegmentBroadcast(env, site, subject, body, opts).catch(
     () => null,
   );
-  if (ok === null) return { sent: 0, total, failed: true, uncertain: true };
-  return { sent: ok ? total : 0, total, failed: !ok };
+  if (ok === null) return { kind: "uncertain", total };
+  return { kind: ok ? "sent" : "refused", total };
 }
 
 /** Pushover's message limit, in characters. */

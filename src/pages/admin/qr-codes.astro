@@ -68,6 +68,7 @@ const codes = cards.map((p) => {
         <button
           type="button"
           id="plaque-ig-add"
+          disabled
           hidden={bakedInstagram !== null}
         >
           Add Instagram
@@ -106,10 +107,20 @@ const codes = cards.map((p) => {
           <span class="sr-only"> (opens in a new tab)</span>
         </a>
         <div class="ig-saved-btns">
-          <button type="button" id="plaque-ig-edit" class="ig-quiet-btn">
+          <button
+            type="button"
+            id="plaque-ig-edit"
+            disabled
+            class="ig-quiet-btn"
+          >
             Edit
           </button>
-          <button type="button" id="plaque-ig-remove" class="ig-quiet-btn">
+          <button
+            type="button"
+            id="plaque-ig-remove"
+            disabled
+            class="ig-quiet-btn"
+          >
             Remove
           </button>
         </div>

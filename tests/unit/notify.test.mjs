@@ -158,7 +158,7 @@ describe("sendCollectorBroadcast", () => {
       "  Hello all  ",
       "Something <b>new</b>\nSecond line",
     );
-    assert.deepEqual(result, { sent: 2, total: 2, failed: false });
+    assert.deepEqual(result, { kind: "sent", total: 2 });
     assert.equal(calls.length, 2);
     assert.equal(calls[1].url, "https://api.resend.com/broadcasts");
     const body = JSON.parse(calls[1].init.body);
@@ -184,7 +184,10 @@ describe("sendCollectorBroadcast", () => {
         fullEnv,
         "https://barbart.ca",
       );
-      assert.deepEqual(result, { sent: 0, total: 0, failed });
+      assert.deepEqual(result, {
+        kind: failed ? "lookupFailed" : "empty",
+        total: 0,
+      });
     }
     assert.ok(!calls.some(({ url }) => url.includes("/broadcasts")));
   });
@@ -195,7 +198,7 @@ describe("sendCollectorBroadcast", () => {
     );
     for (const env of [fullEnv, { ...fullEnv, ARTIST_INBOX: "" }]) {
       const result = await sendCollectorBroadcast(env, "https://barbart.ca");
-      assert.deepEqual(result, { sent: 0, total: 1, failed: true });
+      assert.deepEqual(result, { kind: "refused", total: 1 });
     }
     assert.equal(
       calls.filter(({ url }) => url.endsWith("/broadcasts")).length,

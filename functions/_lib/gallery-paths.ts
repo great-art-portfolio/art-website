@@ -1,6 +1,12 @@
+import {
+  LANGUAGES_PATH as LANGUAGES_FILE,
+  INSTAGRAM_PATH as INSTAGRAM_FILE,
+} from "../../src/lib/studio-settings";
+export { LANGUAGES_FILE, INSTAGRAM_FILE };
+
 /**
  * Gallery path allowlists, shared by the commit and photo endpoints and
- * their tests. The module has no imports so node can load it directly.
+ * their tests.
  * Names with spaces ("1 copy 2.md") are allowed. Path escapes and other
  * folders are not.
  */
@@ -12,12 +18,6 @@ export const PAINTING_FILE =
 /** A painting's (or the banner's) words in other languages. */
 export const TRANSLATION_FILE =
   /^src\/content\/translations\/[A-Za-z0-9][A-Za-z0-9 _.-]*\.json$/;
-
-/** The languages she has switched on. */
-export const LANGUAGES_FILE = "src/content/languages.json";
-
-/** Her Instagram handle, or empty when hidden. */
-export const INSTAGRAM_FILE = "src/content/instagram.txt";
 
 /** Files the studio may read back (?path=). */
 export function isReadableFile(path: string): boolean {

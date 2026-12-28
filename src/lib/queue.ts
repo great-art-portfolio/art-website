@@ -71,9 +71,16 @@ function rejected(status: number): boolean {
   return status >= 400 && status < 500 && ![408, 425, 429].includes(status);
 }
 
-function retryPending(res: Response): void {
-  if (retryTimer !== undefined || rejected(res.status)) return;
-  const header = res.headers.get("Retry-After");
+// A dropped request need not produce an offline/online event. Give a
+// saved inquiry three further chances in this page, even without SyncManager.
+let connectionRetries = 0;
+function retryPending(res?: Response): void {
+  if (retryTimer !== undefined || (res && rejected(res.status))) return;
+  if (!res) {
+    if (!navigator.onLine || connectionRetries >= 3) return;
+    connectionRetries++;
+  }
+  const header = res?.headers.get("Retry-After") ?? null;
   const seconds =
     header === null
       ? 60
@@ -84,7 +91,8 @@ function retryPending(res: Response): void {
   retryTimer = window.setTimeout(
     () => {
       retryTimer = undefined;
-      flushOnPublicPage?.();
+      if (flushing) retryPending(res);
+      else flushOnPublicPage?.();
     },
     Math.min((delay + 1) * 1000, 2147483647),
   );
@@ -217,7 +225,9 @@ export async function flushOutbox(
           continue; // Server error. Keep it for a later retry.
         }
       } catch {
-        break; // Still offline. Try again next time.
+        // A failed view count can precede a queued inquiry.
+        if (pendingIds.size) retryPending();
+        break;
       }
       await drop(post, true);
     }
@@ -234,6 +244,7 @@ export async function queuePost(
   id = crypto.randomUUID(),
 ): Promise<"sent" | "queued" | "check" | "rejected" | "failed"> {
   const body = JSON.stringify(payload);
+  let dropped = false;
   try {
     const res = await fetch(path, {
       method: "POST",
@@ -249,13 +260,17 @@ export async function queuePost(
     // painting, so don't queue it.
     if (rejected(res.status)) return "rejected";
   } catch {
-    // Offline, or the request failed on the way: keep it, below.
+    dropped = true;
   }
   // The server failed or the network did: keep it to retry, if the browser
   // lets us. Private mode and blocked storage don't, and then the buyer
   // must hear it didn't go, not "saved".
   try {
     await enqueue(path, body, id);
+    if (dropped && path === "/api/inquiries") {
+      connectionRetries = 0;
+      retryPending();
+    }
     return "queued";
   } catch {
     return "failed";
@@ -280,9 +295,13 @@ export function armOutboxFlush(freshToken: () => Promise<string>): void {
     const mount = document.getElementById("outbox-turnstile");
     if (mount === previous) return;
     previous = mount;
+    connectionRetries = 0;
     flush();
   };
-  window.addEventListener("online", flush);
+  window.addEventListener("online", () => {
+    connectionRetries = 0;
+    flush();
+  });
   document.addEventListener("astro:page-load", visit);
   visit();
 }

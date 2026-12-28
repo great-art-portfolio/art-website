@@ -104,6 +104,20 @@ describe("send-scheduled-alerts", () => {
     calls = 0;
     await assert.rejects(send(0), /404/);
   });
+  it("bounds retries for a subscriber lookup outage", async () => {
+    for (const recover of [true, false]) {
+      let attempts = 0;
+      globalThis.fetch = async () =>
+        Response.json(
+          ++attempts > 1 && recover
+            ? { emailed: true, emailTotal: 1 }
+            : { emailed: false, failed: true, retryable: true },
+        );
+      if (recover) assert.equal((await send()).emailed, true);
+      else await assert.rejects(send(), /failed/);
+      assert.equal(attempts, recover ? 2 : 4);
+    }
+  });
   it("never retries an uncertain send or a cancelled publication", async () => {
     for (const status of [401, 409, 500, 200]) {
       let calls = 0;

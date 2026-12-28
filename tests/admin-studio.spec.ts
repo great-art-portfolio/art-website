@@ -584,17 +584,27 @@ test("language choices stay in sync with the save in progress", async ({
   await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
+  const path = "src/content/languages.json";
+  const reads: Route[] = [];
   const saves: Route[] = [];
   await page.route("**/api/commit*", (route) => {
-    saves.push(route);
+    if (route.request().method() === "GET") reads.push(route);
+    else saves.push(route);
   });
   await page.goto("/admin/guide");
   const french = page.locator("#lang-choices input[value=fr]");
   const spanish = page.locator("#lang-choices input[value=es]");
+  await expect.poll(() => reads.length).toBe(1);
+  await expect(french).toBeDisabled();
+  const initial = JSON.stringify({ languages: ["fr", "es"] });
+  await reads[0]?.fulfill({ json: { content: initial } });
   await french.uncheck();
   await page.locator("#lang-save").click();
   await expect.poll(() => saves.length).toBe(1);
   await expect(spanish).toBeDisabled();
+  expect(saves[0]?.request().postDataJSON().expected).toEqual({
+    [path]: initial,
+  });
   const file = saves[0]?.request().postDataJSON().files[0];
   const codes = JSON.parse(
     Buffer.from(file.contentBase64, "base64").toString(),
@@ -604,8 +614,32 @@ test("language choices stay in sync with the save in progress", async ({
   await saves[0]?.fulfill({ status: 201, json: { ok: true, commit: "test" } });
   await expect(page.locator("#admin-status")).toContainText("Saved");
   await expect(spanish).toBeEnabled();
+  const saved = Buffer.from(file.contentBase64, "base64").toString();
+  await page.reload();
+  await expect.poll(() => reads.length).toBe(2);
+  await reads[1]?.fulfill({ json: { content: saved } });
+  await expect(french).not.toBeChecked();
   await spanish.uncheck();
   await expect(page.locator("#admin-status")).toBeEmpty();
+  await page.locator("#lang-save").click();
+  await expect.poll(() => saves.length).toBe(2);
+  const second = saves[1]?.request().postDataJSON();
+  expect(second.expected).toEqual({ [path]: saved });
+  expect(
+    JSON.parse(Buffer.from(second.files[0].contentBase64, "base64").toString())
+      .languages,
+  ).toEqual([]);
+  await saves[1]?.fulfill({
+    status: 409,
+    json: { error: "Languages changed. Reload." },
+  });
+  await expect(page.locator("#admin-status")).toContainText("Reload");
+  await expect(spanish).not.toBeChecked();
+  await page.reload();
+  await expect.poll(() => reads.length).toBe(3);
+  await reads[2]?.fulfill({ status: 503, json: { error: "Unavailable" } });
+  await expect(page.locator("#lang-save")).toBeDisabled();
+  await expect(page.locator("#admin-status")).toContainText("Reload");
 });
 
 test("the collection works before counts arrive and updates without replacing photos", async ({
@@ -1481,6 +1515,9 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
         message: string;
         files: Array<{ path: string; contentBase64: string }>;
       };
+      expect(req.postDataJSON().expected).toEqual({
+        "src/content/instagram.txt": repoInstagram,
+      });
       commits.push(body);
       const igFile = body.files.find(
         (f) => f.path === "src/content/instagram.txt",
@@ -1774,6 +1811,36 @@ test("a big email list pages 10 at a time and searches everyone", async ({
   await page.mouse.move(0, 0);
   await who.blur();
   await expect(who).toHaveCSS("filter", /blur\(/);
+});
+
+test("removing the only search match when the email list drops below 12 restores the remaining rows", async ({
+  page,
+}) => {
+  const contacts = Array.from({ length: 12 }, (_, i) => ({
+    email: `item${i}@resend.dev`,
+    unsubscribed: false,
+    createdAt: "2026-01-01",
+  }));
+  await page.route("**/api/collectors*", (route) => {
+    if (route.request().method() === "POST") {
+      contacts.pop();
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ json: { total: contacts.length, contacts } });
+  });
+  await page.goto("/admin/email");
+  const search = page.locator("#list-search");
+  await search.fill("item11@");
+  page.once("dialog", (d) => void d.accept());
+  await page.locator("#list-people .list-remove").click();
+  await expect(page.locator("#list-summary")).toContainText("11 people");
+  await expect(search).toBeHidden();
+  await expect(search).toHaveValue("");
+  await expect(page.locator("#list-people li")).toHaveCount(10);
+  await expect(page.locator("#list-range")).toHaveText("1–10 of 11");
+  await expect(page.locator("#list-status")).toHaveText(
+    "Removed item11@resend.dev.",
+  );
 });
 
 test("metrics show last visit's numbers at once, then refresh", async ({

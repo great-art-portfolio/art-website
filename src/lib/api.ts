@@ -190,7 +190,7 @@ export const api = {
       const data = await request(
         `/api/commit?path=${encodeURIComponent(path)}`,
         paintingFileSchema,
-        { headers: adminHeaders() },
+        { headers: adminHeaders(), cache: "no-store" },
       );
       return data.content;
     } catch (err) {
