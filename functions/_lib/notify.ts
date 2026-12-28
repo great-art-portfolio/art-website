@@ -515,11 +515,9 @@ export function paintingAlertEmail(
   return { subject, text, html };
 }
 
-/** A ready-made email in place of the composed one, and a send time
- * (Resend takes "in 10 min" or an ISO date). */
+/** A painting email in place of the composed newsletter. */
 export interface BroadcastOptions {
   mail?: BroadcastMail | undefined;
-  scheduledAt?: string | undefined;
 }
 
 /** Broadcasts to the whole segment in one call. Returns false when
@@ -555,9 +553,6 @@ export async function sendSegmentBroadcast(
         text,
         html,
         send: true,
-        ...(opts.scheduledAt === undefined
-          ? {}
-          : { scheduled_at: opts.scheduledAt }),
       }),
     });
     if (!res.ok)

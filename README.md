@@ -61,7 +61,7 @@ deletion) makes a deletion permanent — ordinary commits never do.
 In the studio dev loop (`pnpm dev:studio`) delete removes working-tree
 files instead of committing; `pnpm studio:reset` brings them back.
 
-## Scheduled paintings
+## Publishing paintings and emailing collectors
 
 A "Publish on" date goes live that day (Calgary time) on its own: the
 `Publish scheduled paintings` workflow runs hourly at `:10` UTC, flips due
@@ -69,6 +69,21 @@ drafts to published, and commits — Pages rebuilds from that push. The
 studio also publishes due drafts whenever it loads, so whichever runs first
 wins and the other finds nothing to do. Run it by hand from the Actions tab
 (Run workflow) or locally with `node scripts/publish-due.mjs`.
+
+Every painting save checks the current file at the commit it builds on.
+A concurrent change stops the save. New uploads remember their file and
+upload ID so a lost response can be checked before retrying.
+
+When the artist ticks the email box, publication writes an `announcementId`.
+The `Announce published paintings` workflow handles studio pushes. The
+hourly workflow handles its own pushes. Both check that the same release
+is in the live catalog, its page opens and the painting is still published
+in GitHub. A normal edit keeps its ID and sends nothing.
+
+D1 records each automatic mailing in `painting_announcements` before
+contacting Resend. If a run fails, check its Actions log, the row's
+`status` and Resend's broadcast history. A `sending` or `failed` row
+blocks an automatic resend because delivery may already have started.
 
 ## Setup
 
@@ -125,7 +140,7 @@ Secrets (dashboard, never committed): `RESEND_API_KEY`, `ARTIST_INBOX`
 free tier, for the writing helper) and `DEEPSEEK_API_KEY` (DeepSeek, for
 translations), both set on z with `keys key add gemini|deepseek`
 (ccez-keys), `TURNSTILE_SECRET_KEY`, `ALERTS_TOKEN` (also a GitHub
-Actions secret, for the nightly scheduled-publish alerts), optional
+Actions secret, for both publishing workflows), optional
 `PUSHOVER_*`, and later `STRIPE_*`, `SHIPPO_API_TOKEN` /
 `AYRSHARE_API_KEY` with their `ENABLE_*` flags. `ARTIST_SENDER` is a var
 (`Gallery <hello@barbart.ca>`).

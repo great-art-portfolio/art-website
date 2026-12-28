@@ -27,6 +27,7 @@ export type RoomBackup = Partial<
   Record<(typeof backupTextFields)[number], string>
 > & {
   sold?: boolean;
+  email?: boolean;
   savedAt: number;
 };
 
@@ -51,5 +52,6 @@ export function readBackup(raw: string | null, now: number): RoomBackup | null {
     if (typeof value === "string") backup[key] = value;
   }
   if (typeof rec["sold"] === "boolean") backup.sold = rec["sold"];
+  if (typeof rec["email"] === "boolean") backup.email = rec["email"];
   return backup;
 }

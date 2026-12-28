@@ -17,6 +17,8 @@ export interface ParsedPainting {
   /** Alerts to send when a scheduled painting goes live: "push", "email",
    * "push,email", or "" (see formatAlerts). */
   alertOnPublish: string;
+  announcementId: string;
+  uploadId: string;
   /** Previous slugs that still resolve after a rename ("a, b", "" when
    * none). */
   slugHistory: string;
@@ -155,6 +157,8 @@ export function parsePainting(md: string): ParsedPainting | null {
     sold: (data["sold"] ?? "false").trim() === "true",
     publishOn: normalizePublishOn(data["publishOn"] ?? ""),
     alertOnPublish: formatAlerts(parseAlerts(data["alertOnPublish"] ?? "")),
+    announcementId: data["announcementId"] ?? "",
+    uploadId: data["uploadId"] ?? "",
     slugHistory: formatSlugHistory(parseSlugHistory(data["slugHistory"] ?? "")),
     trash: (data["trash"] ?? "false").trim() === "true",
     trashedAt: (data["trashedAt"] ?? "").trim(),
@@ -290,7 +294,19 @@ export function publishDue(md: string, today: string = todayKey()): string {
   // Dated the day it goes live, so the homepage features it as her newest
   // painting rather than as of the day she drafted it.
   if (hasKey(next, "dateAdded")) next = patchKey(next, "dateAdded", today);
-  return dropKey(dropKey(next, "publishOn"), "alertOnPublish");
+  const email = parseAlerts(parsePainting(md)?.alertOnPublish ?? "").email;
+  return markPublication(
+    dropKey(dropKey(next, "publishOn"), "alertOnPublish"),
+    email,
+  );
+}
+
+/** Persist the request with the winning publication. A later release of
+ * the same work has its own id. Plain edits keep the original id. */
+export function markPublication(md: string, email: boolean): string {
+  return email
+    ? patchKey(md, "announcementId", yamlQuote(crypto.randomUUID()))
+    : dropKey(md, "announcementId");
 }
 
 /** Trash dates are UTC calendar days. A missing or invalid date never expires. */
@@ -326,7 +342,7 @@ export function setTrash(
   date: string | null,
 ): string {
   if (!trash) return dropKey(dropKey(md, "trash"), "trashedAt");
-  let next = patchKey(md, "trash", "true");
+  let next = patchKey(dropKey(md, "announcementId"), "trash", "true");
   // Quoted because Astro's YAML loader parses a bare date as a Date, which
   // fails the string schema at build time.
   if (date !== null) next = patchKey(next, "trashedAt", yamlQuote(date));
@@ -375,6 +391,7 @@ export function patchPainting(md: string, edits: PaintingEdits): string {
   next = patchKey(next, "alt", yamlQuote(edits.alt));
   next = patchKey(next, "sold", edits.sold ? "true" : "false");
   next = patchKey(next, "draft", edits.draft ? "true" : "false");
+  if (edits.draft) next = dropKey(next, "announcementId");
   // Undefined leaves the key alone. A date is quoted, since bare dates
   // break the content schema. "" removes the line.
   if (edits.publishOn !== undefined) {
@@ -471,6 +488,7 @@ export function modelUpdate(
 
 /** Builds the .md for a new painting, draft or published. */
 export function buildMarkdown(input: {
+  uploadId?: string;
   title: string;
   price: number;
   sold?: boolean;
@@ -505,6 +523,7 @@ export function buildMarkdown(input: {
     `draft: ${input.draft ? "true" : "false"}`,
     `price: ${input.price.toFixed(2)}`,
   ];
+  if (input.uploadId) lines.push(`uploadId: ${yamlQuote(input.uploadId)}`);
   const due = normalizePublishOn(input.publishOn ?? "");
   if (due !== "") lines.push(`publishOn: ${yamlQuote(due)}`);
   const alerts = formatAlerts(parseAlerts(input.alertOnPublish ?? ""));

@@ -7,11 +7,7 @@ import {
   publishDue,
 } from "../../src/lib/painting-edit.ts";
 import { onRequestPost as notifyPost } from "../../functions/api/notify.ts";
-import {
-  alertSlugs,
-  sendAlerts,
-  waitForPage,
-} from "../../scripts/send-scheduled-alerts.mjs";
+import { sendAlerts } from "../../scripts/send-scheduled-alerts.mjs";
 
 /** Alerts ticked on a scheduled painting: remembered in its file, sent on
  * its day by whichever publishes it, then dropped. */
@@ -84,49 +80,38 @@ describe("the workflow's alerts key", () => {
 });
 
 describe("send-scheduled-alerts", () => {
-  it("normalizes single and multi-painting alert slug lists", () => {
-    assert.deepEqual(
-      alertSlugs({
-        email: true,
-        slug: "one",
-        slugs: ["one", "two", "one", ""],
-      }),
-      ["one", "two"],
-    );
-    assert.deepEqual(alertSlugs({ email: true, slug: "legacy" }), ["legacy"]);
-    assert.deepEqual(alertSlugs({ email: false, slug: "", slugs: [] }), []);
-  });
-
-  it("waits for the page, then gives up after its window", async () => {
+  const send = (wait = 1000) =>
+    sendAlerts("https://barbart.ca", "nightly", "release", wait, 1);
+  it("waits for the deployed release and gives up at the deadline", async () => {
     let calls = 0;
-    globalThis.fetch = async () => {
-      calls += 1;
-      return new Response("", { status: calls < 3 ? 404 : 200 });
-    };
-    assert.equal(await waitForPage("https://x/p", 1000, 1), true);
-    globalThis.fetch = async () => new Response("", { status: 404 });
-    assert.equal(await waitForPage("https://x/p", 5, 1), false);
-  });
-
-  it("emails the list once with the standard alert", async () => {
-    const bodies = [];
     globalThis.fetch = async (url, init) => {
-      assert.equal(String(url), "https://barbart.ca/api/notify");
+      assert.equal(url, "https://barbart.ca/api/notify");
       assert.equal(init.headers.Authorization, "Bearer nightly");
-      bodies.push(JSON.parse(init.body));
-      return Response.json({ emailed: true, emailTotal: 12 });
+      assert.deepEqual(JSON.parse(init.body), {
+        email: true,
+        announcementId: "release",
+      });
+      return ++calls === 1
+        ? new Response("", { status: 404 })
+        : Response.json({ emailed: true, emailTotal: 12 });
     };
-    const r = await sendAlerts("https://barbart.ca", "nightly", "first-thaw");
-    assert.deepEqual(r, { emailed: 12, total: 12, failed: false });
-    assert.deepEqual(bodies, [{ email: true, slug: "first-thaw" }]);
+    assert.equal((await send()).emailTotal, 12);
+    assert.equal(calls, 2);
+    calls = 0;
+    await assert.rejects(send(0), /404/);
   });
-
-  it("surfaces failed sends and authorization refusals", async () => {
-    globalThis.fetch = async () =>
-      Response.json({ emailed: false, emailTotal: 12, failed: true });
-    const r = await sendAlerts("https://barbart.ca", "nightly", "first-thaw");
-    assert.deepEqual(r, { emailed: 0, total: 12, failed: true });
-    globalThis.fetch = async () => new Response("no", { status: 401 });
-    await assert.rejects(sendAlerts("https://barbart.ca", "nightly"), /401/);
+  it("never retries an uncertain send or a cancelled publication", async () => {
+    for (const status of [401, 409, 500, 200]) {
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls++;
+        return Response.json({ failed: true }, { status });
+      };
+      await assert.rejects(
+        send(),
+        status === 200 ? /failed/ : new RegExp(String(status)),
+      );
+      assert.equal(calls, 1);
+    }
   });
 });

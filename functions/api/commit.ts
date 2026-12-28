@@ -58,7 +58,8 @@ export const onRequestGet: PagesFunction<AppEnv> = async (context) => {
 /**
  * Admin: commits a batch of files (painting .md and photo, banner text,
  * Instagram handle, languages, translations, AR models) and deletes gallery
- * files. Body: { message, files: [{ path, contentBase64 }], delete: [path] }.
+ * files. Each painting in files must have an expected[path] equal to the
+ * original markdown, or null for a new file.
  * Cloudflare Pages rebuilds on push, so changes are live about a minute
  * later.
  */
@@ -135,19 +136,33 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   }
   for (const path of deletePaths) files.push({ path, deleted: true });
   const removals = deletePaths.filter((path) => /\.md$/i.test(path));
+  const paintings = files.filter((f) => "text" in f && /\.md$/i.test(f.path));
   const changed = () =>
     json(
-      { error: "The trash has changed. Refresh the collection and try again." },
+      {
+        error: removals.length
+          ? "The trash has changed. Refresh the collection and try again."
+          : "The collection changed while you were saving. Your changes weren’t saved. Check the latest painting before trying again.",
+      },
       { status: 409 },
     );
   try {
-    // Ordinary edits can retire photos or models. Deleting a painting
-    // itself must be conditional on the exact revision we verified.
-    let parent: string | undefined;
+    // Check the exact markdown used for each edit at a single immutable
+    // revision. A missing expectation (including an old open tab) must fail.
+    // null means create only. Never rebase a stale painting over a later sale.
+    const parent =
+      paintings.length || removals.length ? await headSha(config) : undefined;
+    for (const { path } of paintings) {
+      const expected = body.expected[path];
+      if (
+        expected === undefined ||
+        (await readTextFile(config, path, parent)) !== expected
+      )
+        return changed();
+    }
     if (removals.length > 0) {
       const purge = body.purge;
       if (!purge || inputs.length > 0 || removals.length > 20) return changed();
-      parent = await headSha(config);
       for (const path of removals) {
         const current = await readTextFile(config, path, parent);
         if (!eligibleTrash(current, purge.snapshots[path], purge.automatic))
@@ -162,7 +177,8 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     );
     return json({ ok: true, commit: sha }, { status: 201 });
   } catch (err) {
-    if (removals.length > 0 && isRefRace(err)) return changed();
+    if ((paintings.length || removals.length) && isRefRace(err))
+      return changed();
     return githubFailure(err, "Publishing failed — the commit did not land.", {
       env: context.env,
       request: context.request,

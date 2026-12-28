@@ -20,7 +20,9 @@ function stubGitHub({ content, moved = false } = {}) {
     const body = init.body ? JSON.parse(init.body) : null;
     if (u.includes("/contents/")) {
       calls.refs.push(new URL(u).searchParams.get("ref"));
-      return new Response(content);
+      return new Response(content, {
+        status: content === undefined ? 404 : 200,
+      });
     }
     if (u.includes("/git/ref/heads/"))
       return Response.json({ object: { sha: "base" } });
@@ -61,6 +63,7 @@ describe("POST /api/commit", () => {
     const photo = b64("\xff\xd8\xff binary");
     const res = await post({
       message: "Add painting: Café",
+      expected: { "src/content/paintings/cafe.md": null },
       files: [
         {
           path: "src/content/paintings/cafe.md",
@@ -120,6 +123,7 @@ describe("POST /api/commit", () => {
       (
         await post({
           message: "Change photo",
+          expected: { [path]: trashed },
           files: [{ path, contentBase64: b64(restored) }],
           delete: [photo],
         })
@@ -128,14 +132,44 @@ describe("POST /api/commit", () => {
     );
   });
 
+  it("stops stale edits, duplicate creates and branch races before they can overwrite a sale", async () => {
+    const path = "src/content/paintings/ocean.md";
+    const body = {
+      message: "Save",
+      files: [{ path, contentBase64: b64("sold: false") }],
+    };
+    const sale = stubGitHub({ content: "sold: true" });
+    for (const expected of [
+      undefined,
+      { [path]: null },
+      { [path]: "sold: false" },
+    ]) {
+      assert.equal((await post({ ...body, expected })).status, 409);
+    }
+    assert.equal(sale.trees.length, 0);
+    const race = stubGitHub({ content: "sold: false", moved: true });
+    assert.equal(
+      (await post({ ...body, expected: { [path]: "sold: false" } })).status,
+      409,
+    );
+    assert.deepEqual(race.refs, ["base"]);
+    assert.equal(race.updates, 1);
+  });
+
   it("accepts a big reorder of text files", async () => {
-    stubGitHub();
+    stubGitHub({ content: "old" });
     const files = Array.from({ length: 40 }, (_, i) => ({
       path: `src/content/paintings/p${i}.md`,
       contentBase64: b64(`order: ${i}\n`),
     }));
     assert.equal(
-      (await post({ message: "Reorder gallery", files })).status,
+      (
+        await post({
+          message: "Reorder gallery",
+          files,
+          expected: Object.fromEntries(files.map((f) => [f.path, "old"])),
+        })
+      ).status,
       201,
     );
   });

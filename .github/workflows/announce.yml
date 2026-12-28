@@ -1,0 +1,30 @@
+name: Announce published paintings
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/content/paintings/*.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Compare the complete push
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: git cat-file -e "$BEFORE" || git fetch --depth=1 origin "$BEFORE"
+      - name: Wait for the live painting and announce it once
+        env:
+          BEFORE: ${{ github.event.before }}
+          ALERTS_TOKEN: ${{ secrets.ALERTS_TOKEN }}
+        run: node scripts/send-scheduled-alerts.mjs

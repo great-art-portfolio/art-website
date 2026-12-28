@@ -172,6 +172,27 @@ export function createStudioDevApi(root) {
           { status: 400 },
         );
       }
+      if (/\.md$/i.test(input.path)) {
+        let current;
+        try {
+          current = await readFile(abs, "utf8");
+        } catch (err) {
+          if (err.code !== "ENOENT")
+            return json(
+              { error: "Couldn't check the saved painting." },
+              { status: 500 },
+            );
+          current = null;
+        }
+        if (current !== body.expected?.[input.path])
+          return json(
+            {
+              error:
+                "The painting changed. Check the latest copy before trying again.",
+            },
+            { status: 409 },
+          );
+      }
       writes.push({ abs, bytes });
     }
     for (const d of deletePaths) {
@@ -222,10 +243,16 @@ export function createStudioDevApi(root) {
     return json({ ok: true, commit: "local" }, { status: 201 });
   }
 
+  let pending = Promise.resolve();
   async function handleCommit(req) {
     if (req.method === "GET") return handleCommitGet(req);
     if (req.method === "PUT") return handleCommitPut();
-    if (req.method === "POST") return handleCommitPost(req);
+    // Serialize the comparison and write for simultaneous local saves.
+    if (req.method === "POST") {
+      const result = pending.then(() => handleCommitPost(req));
+      pending = result.catch(() => undefined);
+      return result;
+    }
     return json({ error: "Method not allowed" }, { status: 405 });
   }
 

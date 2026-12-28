@@ -32,7 +32,7 @@ jobs:
       # Plain node, no install: the script only needs src/lib/painting-edit.ts.
       - id: due
         run: |
-          summary="$(node scripts/publish-due.mjs --alerts-file "$RUNNER_TEMP/alerts.json")"
+          summary="$(node scripts/publish-due.mjs)"
           echo "$summary"
           echo "summary=$summary" >> "$GITHUB_OUTPUT"
       - name: Commit and push
@@ -52,13 +52,14 @@ jobs:
           # published the same painting). The script is idempotent, so redo
           # it on top of the newest main rather than merging.
           for attempt in 1 2 3; do
+            echo "Pushing scheduled paintings (attempt $attempt of 3)."
             if git push origin HEAD:main; then
               echo "pushed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             git fetch origin main
             git reset --hard origin/main
-            summary="$(node scripts/publish-due.mjs --alerts-file "$RUNNER_TEMP/alerts.json")"
+            summary="$(node scripts/publish-due.mjs)"
             if git diff --quiet -- src/content/paintings; then
               echo "Already published by the studio."
               exit 0
@@ -67,10 +68,10 @@ jobs:
             git commit -m "Publish scheduled paintings" -m "$summary"
           done
           exit 1
-      # Alerts she ticked when scheduling. Only when this run's commit
-      # landed: if the studio published first, it sent them itself.
+      # Pushes made by this job do not trigger the studio push workflow.
+      # Only look at the successful commit, including after a ref race.
       - name: Send ticked alerts
         if: steps.commit.outputs.pushed == 'true'
         env:
           ALERTS_TOKEN: ${{ secrets.ALERTS_TOKEN }}
-        run: node scripts/send-scheduled-alerts.mjs "$RUNNER_TEMP/alerts.json"
+        run: node scripts/send-scheduled-alerts.mjs

@@ -1,17 +1,19 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { publicationIds } from "../../scripts/send-scheduled-alerts.mjs";
 import { publishDueFiles } from "../../scripts/publish-due.mjs";
 
-/** The nightly job publishes scheduled drafts nobody opened the studio
+/** The hourly job publishes scheduled drafts nobody opened the studio
  * for, by the studio's calendar, not the server's. */
 
 const md = (title, extra) =>
   `---\ntitle: "${title}"\nprice: 100.00\n${extra}---\n\nBody.\n`;
 
-describe("nightly publish", () => {
+describe("scheduled publish", () => {
   it("publishes only due drafts, leaving the rest byte for byte", async () => {
     const dir = await mkdtemp(join(tmpdir(), "publish-due-"));
     try {
@@ -29,9 +31,8 @@ describe("nightly publish", () => {
       for (const [name, text] of Object.entries(files)) {
         await writeFile(join(dir, name), text);
       }
-      const { titles, alerts } = await publishDueFiles(dir, "2026-10-03");
+      const { titles } = await publishDueFiles(dir, "2026-10-03");
       assert.deepEqual(titles, ["Due", "Overdue"]);
-      assert.deepEqual(alerts, { email: false, slug: "", slugs: [] });
       for (const name of ["due.md", "overdue.md"]) {
         const text = await readFile(join(dir, name), "utf8");
         assert.match(text, /^draft: false$/m);
@@ -53,66 +54,51 @@ describe("nightly publish", () => {
   });
 });
 
-describe("scheduled alerts", () => {
-  it("hands the ticked alerts to the send step, once, and drops them", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "publish-due-alerts-"));
-    try {
-      await writeFile(
-        join(dir, "a.md"),
-        md(
-          "Night Reeds",
-          'draft: true\npublishOn: "2026-10-03"\nalertOnPublish: "email"\n',
-        ),
-      );
-      await writeFile(
-        join(dir, "b.md"),
-        md(
-          "Thaw",
-          'draft: true\npublishOn: "2026-10-02"\nalertOnPublish: "push"\n',
-        ),
-      );
-      const { alerts } = await publishDueFiles(dir, "2026-10-03");
-      // b.md's "push" (browser alerts, since removed) is ignored.
-      assert.deepEqual(alerts, {
-        email: true,
-        slug: "night-reeds",
-        slugs: ["night-reeds"],
-      });
-      const text = await readFile(join(dir, "a.md"), "utf8");
-      assert.doesNotMatch(text, /^alertOnPublish:/m);
-      // Published already, so a rerun sends nothing.
-      const again = await publishDueFiles(dir, "2026-10-03");
-      assert.deepEqual(again.alerts, { email: false, slug: "", slugs: [] });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps every due painting that ticked email alerts on the same day", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "publish-due-multi-"));
-    try {
-      await writeFile(
-        join(dir, "01.md"),
-        md(
-          "Morning Mist",
-          'draft: true\npublishOn: "2026-10-03"\nalertOnPublish: "email"\n',
-        ),
-      );
-      await writeFile(
-        join(dir, "02.md"),
-        md(
-          "Quiet Divide",
-          'draft: true\npublishOn: "2026-10-03"\nalertOnPublish: "email"\n',
-        ),
-      );
-      const { alerts } = await publishDueFiles(dir, "2026-10-03");
-      assert.deepEqual(alerts, {
-        email: true,
-        slug: "morning-mist",
-        slugs: ["morning-mist", "quiet-divide"],
-      });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+it("announces only newly published, opted-in paintings from the actual commit", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "gallery-git-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd });
+  const commit = () => {
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@local.invalid",
+      "-c",
+      "commit.gpgSign=false",
+      "commit",
+      "-qm",
+      "Save",
+    );
+  };
+  git("init", "-q");
+  const dir = join(cwd, "src/content/paintings");
+  await mkdir(dir, { recursive: true });
+  for (const title of ["Moon", "Lake", "Quiet"]) {
+    const choice = title === "Quiet" ? "" : 'alertOnPublish: "email"\n';
+    await writeFile(
+      join(dir, title + ".md"),
+      md(title, 'draft: true\npublishOn: "2026-10-03"\n' + choice),
+    );
+  }
+  commit();
+  await publishDueFiles(dir, "2026-10-03");
+  await writeFile(join(dir, "New.md"), md("New", 'announcementId: "direct"\n'));
+  commit();
+  const ids = publicationIds("HEAD^", cwd);
+  assert.equal(ids.length, 3);
+  assert.ok(ids.includes("direct"));
+  assert.doesNotMatch(
+    await readFile(join(dir, "Quiet.md"), "utf8"),
+    /announcementId/,
+  );
+  assert.deepEqual((await publishDueFiles(dir, "2026-10-04")).titles, []);
+  await writeFile(
+    join(dir, "New.md"),
+    md("New", 'announcementId: "direct"\nsold: true\n'),
+  );
+  commit();
+  assert.deepEqual(publicationIds("HEAD^", cwd), []);
+  assert.deepEqual(publicationIds("HEAD~2", cwd), ids);
 });

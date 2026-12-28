@@ -224,6 +224,7 @@ export const api = {
     message: string,
     files: Array<{ path: string; blob: Blob | string }>,
     deletes: string[] = [],
+    expected: Record<string, string | null> = {},
   ): Promise<void> {
     const batches = commitBatches(files, deletes);
     for (const [i, batch] of batches.entries()) {
@@ -242,6 +243,9 @@ export const api = {
         body: JSON.stringify({
           message: partMessage(message, i, batches.length),
           files: encoded,
+          expected: Object.fromEntries(
+            batch.files.map((f) => [f.path, expected[f.path]]),
+          ),
           ...(batch.deletes.length ? { delete: batch.deletes } : {}),
         }),
       });
@@ -377,20 +381,6 @@ export const api = {
       throw err;
     }
   },
-  /** Emails the list about a painting she just published (its .md path):
-   * photo, words and price, sent once its page is live. */
-  async notifyCollectors(file: string): Promise<{
-    emailed: boolean;
-    emailTotal: number;
-    scheduled: boolean;
-    failed: boolean;
-  }> {
-    return await request("/api/notify", notifySchema, {
-      method: "POST",
-      headers: { ...adminHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ email: true, file }),
-    });
-  },
   /**
    * Emails the whole list. Blank fields use the standard text. The server
    * fans out the send and reports how many addresses it reached.
@@ -490,7 +480,10 @@ export const LIST_FAILED =
 /** Painting titles in the repo, for the duplicate-title check. Throws
  * when the folder can't be listed: saving blind could overwrite a
  * painting with the same name. */
-export async function existingTitles(): Promise<string[]> {
+export async function existingTitles(): Promise<{
+  titles: string[];
+  files: string[];
+}> {
   const files = await api.listPaintingFiles();
   // Several at a time: one by one, a big collection kept her waiting on
   // the Save button.
@@ -503,25 +496,20 @@ export async function existingTitles(): Promise<string[]> {
       next += 1;
       if (f === undefined) continue;
       const content = await api.getPaintingFile(`src/content/paintings/${f}`);
-      const title =
-        content === null ? "" : (parsePainting(content)?.title ?? "");
-      if (title !== "") titles.push(title);
+      if (content === null) throw new Error(LIST_FAILED);
+      const title = parsePainting(content)?.title;
+      if (!title) throw new Error(LIST_FAILED);
+      titles.push(title);
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
-  return titles;
+  return { titles, files };
 }
 
-/** Unique slug for a new painting, checking the repo's paintings folder. */
-export async function uniqueSlug(title: string): Promise<string> {
+/** Use the same listing for the title check and the destination. A later
+ * create at that path will fail the server's create-only check. */
+export function uniqueSlug(title: string, files: string[]): string {
   const base = slugifyTitle(title);
-  let files: string[];
-  try {
-    files = await api.listPaintingFiles();
-  } catch {
-    // Saving blind could overwrite another painting's files.
-    throw new Error(LIST_FAILED);
-  }
   const taken = new Set(files);
   if (!taken.has(`${base}.md`)) return base;
   for (let n = 2; n < 100; n += 1) {

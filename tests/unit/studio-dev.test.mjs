@@ -29,13 +29,20 @@ describe("studio dev api", () => {
     (
       await api.handleCommit(new Request(base + "commit", { method: "PUT" }))
     ).json();
-  const commit = (files, remove = [], message = "Update gallery", purge) =>
+  const commit = (
+    files,
+    remove = [],
+    message = "Update gallery",
+    purge,
+    expected = { [painting]: null },
+  ) =>
     api.handleCommit(
       new Request(base + "commit", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           message,
+          expected,
           files: Object.entries(files).map(([path, data]) => ({
             path,
             contentBase64: Buffer.from(data).toString("base64"),
@@ -66,7 +73,15 @@ describe("studio dev api", () => {
     const remove = () => commit({}, [painting, photo], "Delete", purge);
     assert.equal((await remove()).status, 409);
     assert.equal((await getPhoto(photo)).status, 200);
-    assert.equal((await commit({ [painting]: trashed })).status, 201);
+    assert.equal((await commit({ [painting]: trashed })).status, 409);
+    assert.equal(
+      (
+        await commit({ [painting]: trashed }, [], "Trash", undefined, {
+          [painting]: "First Thaw",
+        })
+      ).status,
+      201,
+    );
     assert.equal((await remove()).status, 201);
     assert.deepEqual((await list()).files, []);
     assert.equal((await read(painting)).status, 400);

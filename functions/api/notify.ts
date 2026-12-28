@@ -16,63 +16,67 @@ import { parseCatalog } from "../_lib/validation";
 import { parsePainting } from "../../src/lib/painting-edit";
 import { slugifyTitle } from "../../src/lib/site";
 
-/** How long a publish alert waits for the build that puts the painting
- * online, so the email's photo and link work when it lands. */
-export const ALERT_DELAY = "in 10 min";
-
-/** The painting a publish alert is about, read from git (her latest
- * words), and whether its page is already live. The studio names the
- * painting's file; the nightly job names its slug. Null when it can't be
- * found, and the plain note goes instead. */
+/** Match a release against the deployed catalog and the current file.
+ * A previous release of the same URL is not evidence this one is live. */
 async function paintingFor(
   env: AppEnv,
   origin: string,
-  file: string,
-  slug: string,
-): Promise<{ painting: PaintingAlert; live: boolean } | null> {
+  id: string,
+): Promise<PaintingAlert | Response> {
+  const waiting = () =>
+    json({ error: "The painting isn’t live yet." }, { status: 404 });
+  if (!id) return waiting();
   const config = gitConfig(env);
-  if (config === null) return null;
-  const catalogRes = await env.ASSETS.fetch(
-    new Request(`${origin}/catalog.json`),
-  ).catch(() => null);
-  const catalog =
-    catalogRes?.ok === true ? parseCatalog(await catalogRes.json()) : [];
-  const path = PAINTING_FILE.test(file)
-    ? file
-    : (catalog.find((p) => p.slug === slug)?.file ?? "");
-  if (!PAINTING_FILE.test(path)) return null;
-  const md = await readTextFile(config, path);
+  if (!config) throw new Error("Painting lookup is not configured.");
+  const res = await env.ASSETS.fetch(new Request(origin + "/catalog.json"));
+  if (!res.ok) return waiting();
+  const entry = parseCatalog(await res.json()).find(
+    (p) => p.announcementId === id,
+  );
+  if (!entry || !entry.image || !PAINTING_FILE.test(entry.file))
+    return waiting();
+  const page = await env.ASSETS.fetch(
+    new Request(origin + "/paintings/" + entry.slug),
+  );
+  if (page.status !== 200) return waiting();
+  const md = await readTextFile(config, entry.file);
   const parsed = md === null ? null : parsePainting(md);
-  if (parsed === null || parsed.title === "") return null;
+  if (!parsed || parsed.draft || parsed.trash || parsed.announcementId !== id)
+    return json(
+      { error: "This release is no longer published." },
+      { status: 409 },
+    );
+  if (
+    !parsed.title ||
+    parsed.title !== entry.title ||
+    slugifyTitle(parsed.title) !== entry.slug ||
+    parsed.sold !== entry.sold ||
+    Math.round(Number(parsed.price) * 100) !== entry.priceCents ||
+    parsed.description.trim() !== entry.description.trim()
+  )
+    return waiting();
   const num = (v: string): number | null => {
     const n = Number(v);
     return v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
   };
-  const paintingSlug = slugifyTitle(parsed.title);
   return {
-    painting: {
-      slug: paintingSlug,
-      title: parsed.title,
-      priceCents: Math.round((num(parsed.price) ?? 0) * 100),
-      sold: parsed.sold,
-      medium: parsed.medium,
-      widthIn: num(parsed.widthIn),
-      heightIn: num(parsed.heightIn),
-      depthIn: num(parsed.depthIn),
-      description: parsed.description,
-      alt: parsed.alt,
-    },
-    live: catalog.some((p) => p.slug === paintingSlug && p.image !== ""),
+    slug: entry.slug,
+    title: parsed.title,
+    priceCents: Math.round((num(parsed.price) ?? 0) * 100),
+    sold: parsed.sold,
+    medium: parsed.medium,
+    widthIn: num(parsed.widthIn),
+    heightIn: num(parsed.heightIn),
+    depthIn: num(parsed.depthIn),
+    description: parsed.description,
+    alt: parsed.alt,
   };
 }
 
-/** Admin: emails her list. { email: true, file | slug } sends the
- * new-painting email for that painting: its photo, words and price,
- * held until its page is live. { email: { subject, body } } comes from the
- * Email page. An unconfigured list is skipped. */
+/** Only an explicit newsletter composition can send generic copy. Painting
+ * releases are announced by the workflow after deployment. */
 export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
-  // The nightly scheduled-publish workflow has its own key, good for the
-  // standard publish alert only: no custom text.
+  // The publishing workflows can send a painting alert only, never custom text.
   const alertsKey = context.env.ALERTS_TOKEN ?? "";
   const viaAlertsKey =
     alertsKey !== "" &&
@@ -105,39 +109,57 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
       { status: 403 },
     );
   if (emailOpt === false) return json({ emailed: false, emailTotal: 0 });
+  if (
+    emailOpt !== true &&
+    (!emailCopy ||
+      typeof emailCopy["subject"] !== "string" ||
+      typeof emailCopy["body"] !== "string")
+  )
+    return json(
+      { error: "Choose a painting or write an email." },
+      { status: 400 },
+    );
   try {
     const site = context.env.SITE_URL ?? "https://barbart.ca";
-    const text = (v: unknown): string => (typeof v === "string" ? v : "");
-    // Only the studio may name a file; the alerts key names a slug.
-    const found =
-      emailCopy === null
-        ? await paintingFor(
-            context.env,
-            new URL(context.request.url).origin,
-            viaAlertsKey ? "" : text(body["file"]),
-            text(body["slug"]),
-          ).catch(async (err: unknown) => {
-            await logEvent(context.env, {
-              event: "broadcast.painting_lookup_failed",
-              message: "Couldn't find the painting a publish alert is for",
-              err,
-              detail: { slug: text(body["slug"]) },
-              request: context.request,
-            });
-            return null;
-          })
-        : null;
-    // The nightly key only announces a real painting: with no painting to
-    // show, it sends nothing rather than a generic note to everyone.
-    if (viaAlertsKey && found === null)
-      return json({ error: "No such painting to announce." }, { status: 404 });
-    const opts: BroadcastOptions =
-      found === null
-        ? {}
-        : {
-            mail: paintingAlertEmail(site, found.painting),
-            scheduledAt: found.live ? undefined : ALERT_DELAY,
-          };
+    const opts: BroadcastOptions = {};
+    const id =
+      typeof body["announcementId"] === "string" ? body["announcementId"] : "";
+    if (emailCopy === null) {
+      const painting = await paintingFor(
+        context.env,
+        new URL(context.request.url).origin,
+        id,
+      );
+      if (painting instanceof Response) return painting;
+      opts.mail = paintingAlertEmail(site, painting);
+      // Claim before contacting the provider. Never retry an ambiguous send.
+      const claimed = await context.env.DB.prepare(
+        "INSERT INTO painting_announcements (id,slug) VALUES (?,?) ON CONFLICT(id) DO NOTHING RETURNING id",
+      )
+        .bind(id, painting.slug)
+        .first();
+      if (!claimed) {
+        const prior = await context.env.DB.prepare(
+          "SELECT status FROM painting_announcements WHERE id = ?",
+        )
+          .bind(id)
+          .first<{ status: string }>();
+        if (prior?.status === "sent" || prior?.status === "empty")
+          return json({
+            emailed: false,
+            emailTotal: 0,
+            repeat: true,
+            failed: false,
+          });
+        return json(
+          {
+            error:
+              "This mailing has already started. Check its delivery before retrying.",
+          },
+          { status: 409 },
+        );
+      }
+    }
     const result = await sendCollectorBroadcast(
       context.env,
       site,
@@ -153,10 +175,25 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
       });
       return { sent: 0, total: 0, failed: true };
     });
+    if (emailCopy === null) {
+      const state =
+        result.sent > 0
+          ? "sent"
+          : result.failed ||
+              !context.env.RESEND_API_KEY ||
+              !context.env.RESEND_SEGMENT_ID
+            ? "failed"
+            : "empty";
+      await context.env.DB.prepare(
+        "UPDATE painting_announcements SET status = ? WHERE id = ?",
+      )
+        .bind(state, id)
+        .run();
+      if (state === "failed") result.failed = true;
+    }
     return json({
       emailed: result.sent > 0,
       emailTotal: result.total,
-      scheduled: result.sent > 0 && opts.scheduledAt !== undefined,
       // The send was tried and didn't go out (logged as broadcast.*).
       failed: result.failed,
     });

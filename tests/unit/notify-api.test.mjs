@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { onRequestGet, onRequestPost } from "../../functions/api/notify.ts";
@@ -28,12 +30,13 @@ describe("POST /api/notify", () => {
       calls++;
       return Response.error();
     };
-    const res = await call({ email: true });
+    const res = await call({
+      email: { subject: "Open studio", body: "Saturday" },
+    });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), {
       emailed: false,
       emailTotal: 0,
-      scheduled: false,
       failed: false,
     });
     const off = await call({ email: false });
@@ -58,6 +61,7 @@ describe("POST /api/notify for a painting", () => {
     "---",
     'title: "Prairie Moon"',
     "price: 140.00",
+    'announcementId: "release"',
     'alt: "A pale moon over white cliffs"',
     "widthIn: 24",
     "heightIn: 36",
@@ -66,27 +70,53 @@ describe("POST /api/notify for a painting", () => {
     "A pale moon hangs over stacked bands of white cliff.",
     "",
   ].join("\n");
-  const mailEnv = (catalog) => ({
-    ...env,
-    ALERTS_TOKEN: "nightly",
-    GITHUB_REPO: "o/r",
-    GITHUB_TOKEN: "gh",
-    RESEND_API_KEY: "re_test",
-    RESEND_SEGMENT_ID: "seg_123",
-    ARTIST_INBOX: "studio@example.com",
-    ASSETS: {
-      fetch: async () => Response.json({ paintings: catalog }),
-    },
-  });
+  const release = { email: true, announcementId: "release" };
+  const entry = {
+    slug: "prairie-moon",
+    title: "Prairie Moon",
+    priceCents: 14000,
+    sold: false,
+    file: "src/content/paintings/prairie-moon.md",
+    image: "/_astro/prairie-moon.abc.jpg",
+    announcementId: "release",
+    description: "A pale moon hangs over stacked bands of white cliff.",
+  };
+  const mailEnv = (catalog = [entry], pageStatus = 200) => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(readFileSync("migrations/0010_painting_announcements.sql", "utf8"));
+    return {
+      DB: {
+        prepare: (sql) => ({
+          bind: (...args) => ({
+            first: async () => db.prepare(sql).get(...args) ?? null,
+            run: async () => db.prepare(sql).run(...args),
+          }),
+        }),
+      },
+      ...env,
+      ALERTS_TOKEN: "nightly",
+      GITHUB_REPO: "o/r",
+      GITHUB_TOKEN: "gh",
+      RESEND_API_KEY: "re_test",
+      RESEND_SEGMENT_ID: "seg_123",
+      ARTIST_INBOX: "studio@example.com",
+      ASSETS: {
+        fetch: async (req) =>
+          req.url.endsWith("/catalog.json")
+            ? Response.json({ paintings: catalog })
+            : new Response("", { status: pageStatus }),
+      },
+    };
+  };
   /** Stubs GitHub (the .md) and Resend (a two-person list, the send). */
-  const stub = () => {
+  const stub = (content = md, lost = false) => {
     const sent = [];
     const read = [];
     globalThis.fetch = async (url, init) => {
       const u = String(url);
       if (u.startsWith("https://api.github.com/")) {
         read.push(u);
-        return new Response(md);
+        return new Response(content, { status: content === null ? 404 : 200 });
       }
       if (u.includes("/segments/"))
         return Response.json({
@@ -96,6 +126,7 @@ describe("POST /api/notify for a painting", () => {
           ],
         });
       sent.push(JSON.parse(init.body));
+      if (lost) throw new Error("Response lost");
       return Response.json({ id: "b_1" });
     };
     return { sent, read };
@@ -110,55 +141,65 @@ describe("POST /api/notify for a painting", () => {
       env: e,
     });
 
-  it("waits for the build when the page isn't live yet", async () => {
+  it("waits for this exact release and a working page, without sending generic mail", async () => {
+    const { sent } = stub();
+    for (const e of [
+      mailEnv([]),
+      mailEnv([{ ...entry, announcementId: "older" }]),
+      mailEnv([entry], 404),
+      mailEnv([{ ...entry, priceCents: 20000 }]),
+    ]) {
+      assert.equal((await post(e, release)).status, 404);
+    }
+    assert.equal(
+      (await post(mailEnv(), { email: true, file: entry.file })).status,
+      404,
+    );
+    assert.equal(sent.length, 0);
+    const note = await post(mailEnv(), {
+      email: { subject: "Open studio", body: "Saturday" },
+    });
+    assert.equal((await note.json()).emailed, true);
+    assert.equal(sent[0].subject, "Open studio");
+  });
+
+  it("rejects a deleted, trashed, withdrawn or replaced release even with a live page", async () => {
+    for (const content of [
+      null,
+      md.replace("price:", "trash: true\nprice:"),
+      md.replace("price:", "draft: true\nprice:"),
+      md.replace("release", "other"),
+    ]) {
+      const { sent } = stub(content);
+      assert.equal((await post(mailEnv(), release)).status, 409);
+      assert.equal(sent.length, 0);
+    }
+  });
+
+  it("claims a release once across overlapping sends and retries", async () => {
     const { sent, read } = stub();
-    const res = await post(mailEnv([]), {
-      email: true,
-      file: "src/content/paintings/prairie-moon.md",
-    });
-    assert.deepEqual(await res.json(), {
-      emailed: true,
-      emailTotal: 2,
-      scheduled: true,
-      failed: false,
-    });
+    const e = mailEnv();
+    const send = () => post(e, release, "Bearer nightly");
+    const responses = await Promise.all([send(), send()]);
+    assert.ok(responses.every((r) => [200, 409].includes(r.status)));
+    const results = await Promise.all(responses.map((r) => r.json()));
+    assert.equal(results.find((r) => r.emailed)?.emailTotal, 2);
+    assert.equal((await (await send()).json()).repeat, true);
     assert.match(read[0], /prairie-moon\.md/);
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].scheduled_at, "in 10 min");
+    assert.equal("scheduled_at" in sent[0], false);
     assert.equal(sent[0].subject, "New painting: Prairie Moon");
     assert.match(sent[0].html, /api\/painting-image\?slug=prairie-moon/);
     assert.match(sent[0].html, /\$140 CAD/);
     assert.match(sent[0].text, /barbart\.ca\/paintings\/prairie-moon/);
   });
 
-  it("sends at once when the page is already live", async () => {
-    const { sent } = stub();
-    const live = [
-      {
-        slug: "prairie-moon",
-        title: "Prairie Moon",
-        priceCents: 14000,
-        sold: false,
-        file: "src/content/paintings/prairie-moon.md",
-        image: "/_astro/prairie-moon.abc.jpg",
-      },
-    ];
-    // The nightly job names a slug, never a file.
-    const res = await post(
-      mailEnv(live),
-      { email: true, slug: "prairie-moon", file: "src/content/x.md" },
-      "Bearer nightly",
-    );
-    assert.equal((await res.json()).scheduled, false);
-    assert.equal("scheduled_at" in sent[0], false);
-    assert.equal(sent[0].subject, "New painting: Prairie Moon");
-  });
-
-  it("falls back to the plain note when the painting can't be read", async () => {
-    const { sent } = stub();
-    const res = await post(mailEnv([]), { email: true, slug: "missing" });
-    assert.equal((await res.json()).emailed, true);
-    assert.equal(sent[0].subject, "New painting at Barbara Straka's studio");
+  it("holds an ambiguous provider failure for review instead of sending twice", async () => {
+    const { sent } = stub(md, true);
+    const e = mailEnv();
+    assert.equal((await (await post(e, release)).json()).failed, true);
+    assert.equal((await post(e, release)).status, 409);
+    assert.equal(sent.length, 1);
   });
 });
 

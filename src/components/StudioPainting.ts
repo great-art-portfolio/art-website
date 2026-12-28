@@ -21,6 +21,7 @@ import {
   appendSlugHistory,
   buildMarkdown,
   formatAlerts,
+  markPublication,
   measurement,
   modelUpdate,
   parseAlerts,
@@ -41,7 +42,6 @@ import {
   wireWallAr,
 } from "../lib/vendor-loader";
 import { backupTextFields, readBackup, type RoomBackup } from "../lib/autosave";
-import { sendPublishAlerts } from "../lib/alerts";
 import {
   languagesLabel,
   SITE_LANGUAGES,
@@ -694,7 +694,9 @@ async function whileBusy(
   run: () => Promise<void>,
 ): Promise<void> {
   const btn = maybeButton(id);
-  if (btn === null || btn.dataset.busy !== undefined) return;
+  if (btn === null || document.querySelector(".studio-toolbar [data-busy]"))
+    return;
+  saveBackup();
   if (details.preparing()) {
     setStatus("Wait for the extra photos to finish, then try again.", true);
     return;
@@ -709,6 +711,9 @@ async function whileBusy(
   try {
     await run();
   } finally {
+    // A successful save in a second tab may have cleared this room's
+    // backup while we waited for the response.
+    if (!leaving && btn.isConnected) saveBackup();
     if (!leaving || !btn.isConnected) {
       if (editor instanceof HTMLFieldSetElement) editor.disabled = false;
       delete btn.dataset.busy;
@@ -738,9 +743,16 @@ function goAdmin(flash: string): void {
 }
 
 /** The "On publish, also email my list" box. */
-function alertChoice(): AlertChoice {
-  return { email: maybe("de-notify-email")?.checked ?? false };
+let emailEdited = false;
+
+function alertChoice(latest = ""): AlertChoice {
+  return emailEdited
+    ? { email: maybe("de-notify-email")?.checked ?? false }
+    : parseAlerts(latest);
 }
+
+const announcementNote =
+  " Your list will be emailed once the painting is live.";
 
 /** How a scheduled save describes the alerts waiting for its day. */
 function alertsLater(choice: AlertChoice): string {
@@ -778,13 +790,6 @@ async function finishTranslation(
       `Translating ${languagesLabel(SITE_LANGUAGES.length)} for buyers abroad…`,
     );
   return await translating;
-}
-
-/** Emails the list after a publish when the box is ticked. Drafts and plain
- * saves don't notify. Failures are reported in the confirmation text rather
- * than failing the publish. */
-async function publishAlerts(file: string): Promise<string> {
-  return await sendPublishAlerts(alertChoice(), file);
 }
 
 interface FieldSet {
@@ -936,24 +941,28 @@ const backupIds = {
 
 function scheduleAutosave(): void {
   window.clearTimeout(autosaveTimer);
-  autosaveTimer = window.setTimeout(() => {
-    try {
-      const key = roomKey();
-      if (key === null || leaving) return;
-      // A fresh build may bring a sale or a new size while she is writing.
-      // Back up only what she changed, including an intentional blank.
-      const snap: RoomBackup = { savedAt: Date.now() };
-      for (const field of backupTextFields) {
-        const id = backupIds[field];
-        const input = $(id);
-        if (edited(id) && !input.validity.badInput) snap[field] = input.value;
-      }
-      if (edited("de-sold")) snap.sold = $("de-sold").checked;
-      window.localStorage.setItem(key, JSON.stringify(snap));
-    } catch {
-      // Storage is full or blocked. Saving still works.
+  autosaveTimer = window.setTimeout(saveBackup, 800);
+}
+
+function saveBackup(): void {
+  window.clearTimeout(autosaveTimer);
+  try {
+    const key = roomKey();
+    if (key === null || leaving) return;
+    // A fresh build may bring a sale or a new size while she is writing.
+    // Back up only what she changed, including an intentional blank.
+    const snap: RoomBackup = { savedAt: Date.now() };
+    for (const field of backupTextFields) {
+      const id = backupIds[field];
+      const input = $(id);
+      if (edited(id) && !input.validity.badInput) snap[field] = input.value;
     }
-  }, 800);
+    if (edited("de-sold")) snap.sold = $("de-sold").checked;
+    if (emailEdited) snap.email = alertChoice().email;
+    window.localStorage.setItem(key, JSON.stringify(snap));
+  } catch {
+    // Storage is full or blocked. Saving still works.
+  }
 }
 
 /** Restores this room's autosave when it differs from the file, then
@@ -983,6 +992,11 @@ function restoreAutosave(): void {
     if (value !== undefined) $(backupIds[field]).value = value;
   }
   if (next.sold !== undefined) $("de-sold").checked = next.sold;
+  const email = maybe("de-notify-email");
+  if (email !== null && next.email !== undefined) {
+    email.checked = next.email;
+    emailEdited = true;
+  }
   refreshPreview();
 }
 
@@ -1030,10 +1044,11 @@ async function modelBlobs(
 /** Page URLs come from titles, so duplicate titles are rejected. */
 /** Every painting's title, fetched when the room opens so Save doesn't wait
  * on it. Refetched once it's a couple of minutes old. */
-let titlesCache: { at: number; titles: Promise<string[]> } | null = null;
+type Listing = ReturnType<typeof existingTitles>;
+let titlesCache: { at: number; titles: Listing } | null = null;
 const TITLES_FRESH_MS = 2 * 60 * 1000;
 
-function prefetchTitles(): Promise<string[]> {
+function prefetchTitles(): Listing {
   if (titlesCache === null || Date.now() - titlesCache.at > TITLES_FRESH_MS) {
     const titles = existingTitles();
     titlesCache = { at: Date.now(), titles };
@@ -1045,30 +1060,92 @@ function prefetchTitles(): Promise<string[]> {
   return titlesCache.titles;
 }
 
-/** True (with a message) when the save must stop: the title is taken, or
- * the other paintings couldn't be checked. Practice saves never commit,
- * so they go ahead without the check. */
-async function titleClash(
+/** Return the checked listing, or null to stop the save. New uploads
+ * always need a fresh listing. Practice saves never commit. */
+async function checkedFiles(
   title: string,
   ownSlug: string | null,
-): Promise<boolean> {
-  let titles: string[];
+): Promise<string[] | null> {
   try {
-    titles = await prefetchTitles();
+    const { titles, files } = await (ownSlug === null
+      ? existingTitles()
+      : prefetchTitles());
+    if (isTitleTaken(titles, title, ownSlug)) {
+      setStatus(
+        `Another painting is already called "${title}" — give this one its own title.`,
+        true,
+      );
+      return null;
+    }
+    return files;
   } catch (err) {
-    if (await useOverlayMode()) return false;
+    if (await useOverlayMode()) return [];
     reportError("studio.list_failed", err);
     setStatus(LIST_FAILED, true);
-    return true;
+    return null;
   }
-  if (isTitleTaken(titles, title, ownSlug)) {
-    setStatus(
-      `Another painting is already called "${title}" — give this one its own title.`,
-      true,
+}
+
+// Remember the destination before sending any bytes. A lost response must
+// never lead to allocating a second filename for the same upload.
+const uploadKey = "studio-pending-upload";
+interface Upload {
+  title: string;
+  slug: string;
+  id: string;
+}
+let pendingUpload: Upload | null = null;
+
+function rememberUpload(value: Upload | null): void {
+  pendingUpload = value;
+  try {
+    if (value) sessionStorage.setItem(uploadKey, JSON.stringify(value));
+    else sessionStorage.removeItem(uploadKey);
+  } catch {
+    // Storage blocked. The current room can still retry in memory.
+  }
+}
+
+function previousUpload(): Upload | null {
+  if (pendingUpload) return pendingUpload;
+  try {
+    const saved: unknown = JSON.parse(
+      sessionStorage.getItem(uploadKey) ?? "null",
     );
-    return true;
+    if (
+      saved &&
+      typeof saved === "object" &&
+      "title" in saved &&
+      typeof saved.title === "string" &&
+      "slug" in saved &&
+      typeof saved.slug === "string" &&
+      "id" in saved &&
+      typeof saved.id === "string"
+    )
+      return { title: saved.title, slug: saved.slug, id: saved.id };
+  } catch {
+    // No readable pending upload.
   }
-  return false;
+  return null;
+}
+
+async function recoverUpload(upload: Upload): Promise<boolean> {
+  const content = await api.getPaintingFile(
+    `src/content/paintings/${upload.slug}.md`,
+  );
+  if (content === null) return false;
+  const existing = parsePainting(content);
+  if (existing?.uploadId !== upload.id) {
+    rememberUpload(null);
+    throw new Error(
+      "Another painting already uses that file. Check the collection before trying again.",
+    );
+  }
+  rememberUpload(null);
+  goAdmin(
+    `Your earlier save of "${existing.title}" went through. Open it from the collection to make any further changes.`,
+  );
+  return true;
 }
 
 /** Commits a new painting, as a draft or published, and returns to /admin. */
@@ -1076,11 +1153,22 @@ async function saveNew(draft: boolean): Promise<void> {
   await photoSettled();
   const fields = readFields();
   if (fields === null) return;
+  const previous = previousUpload();
+  const retry = previous?.title === fields.title ? previous : null;
+  if (retry) {
+    try {
+      if (await recoverUpload(retry)) return;
+    } catch (err) {
+      setStatus(errorMessage(err), true);
+      return;
+    }
+  }
   if (preparedBlob === null) {
     setStatus("Choose a photo first.", true);
     return;
   }
-  if (await titleClash(fields.title, null)) return;
+  const listing = await checkedFiles(fields.title, null);
+  if (listing === null) return;
   if (!draft && !confirmPublish(fields.title)) return;
   if (await useOverlayMode()) {
     const slug = slugifyTitle(fields.title);
@@ -1114,7 +1202,13 @@ async function saveNew(draft: boolean): Promise<void> {
   );
   try {
     const extra = details.changes();
-    const slug = await uniqueSlug(fields.title);
+    const upload = retry ?? {
+      title: fields.title,
+      slug: uniqueSlug(fields.title, listing),
+      id: crypto.randomUUID(),
+    };
+    const slug = upload.slug;
+    const choice = alertChoice();
     const translating = startTranslation(
       `src/content/paintings/${slug}.md`,
       fields,
@@ -1124,27 +1218,31 @@ async function saveNew(draft: boolean): Promise<void> {
     const files: Array<{ path: string; blob: Blob | string }> = [
       {
         path: `src/content/paintings/${slug}.md`,
-        blob: buildMarkdown({
-          ...extra.edits,
-          title: fields.title,
-          price: fields.price,
-          sold: fields.sold,
-          alt: fields.alt,
-          description: fields.description,
-          imageFile,
-          widthIn: fields.widthIn,
-          heightIn: fields.heightIn,
-          depthIn: fields.depthIn,
-          medium: fields.medium,
-          draft,
-          // Publishing goes live now. A date only applies to drafts, as
-          // the scheduled publish date.
-          publishOn: draft ? fields.publishOn : "",
-          // Ticked alerts wait for the scheduled day.
-          alertOnPublish: draft ? formatAlerts(alertChoice()) : "",
-          modelGlb: models === null ? "" : `/models/${slug}.glb`,
-          modelUsdz: models === null ? "" : `/models/${slug}.usdz`,
-        }),
+        blob: markPublication(
+          buildMarkdown({
+            ...extra.edits,
+            uploadId: upload.id,
+            title: fields.title,
+            price: fields.price,
+            sold: fields.sold,
+            alt: fields.alt,
+            description: fields.description,
+            imageFile,
+            widthIn: fields.widthIn,
+            heightIn: fields.heightIn,
+            depthIn: fields.depthIn,
+            medium: fields.medium,
+            draft,
+            // Publishing goes live now. A date only applies to drafts, as
+            // the scheduled publish date.
+            publishOn: draft ? fields.publishOn : "",
+            // Ticked alerts wait for the scheduled day.
+            alertOnPublish: draft ? formatAlerts(choice) : "",
+            modelGlb: models === null ? "" : `/models/${slug}.glb`,
+            modelUsdz: models === null ? "" : `/models/${slug}.usdz`,
+          }),
+          !draft && choice.email,
+        ),
       },
       { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
       ...extra.files,
@@ -1157,15 +1255,22 @@ async function saveNew(draft: boolean): Promise<void> {
     }
     const translation = await finishTranslation(translating);
     if (translation !== null) files.push(translation);
-    await api.commitFiles(
-      draft ? `Save draft: ${fields.title}` : `Add painting: ${fields.title}`,
-      files,
-    );
+    rememberUpload(upload);
+    try {
+      await api.commitFiles(
+        draft ? `Save draft: ${fields.title}` : `Add painting: ${fields.title}`,
+        files,
+        [],
+        { [`src/content/paintings/${slug}.md`]: null },
+      );
+    } catch (err) {
+      if (await recoverUpload(upload)) return;
+      throw err;
+    }
+    rememberUpload(null);
     buzz();
     const priceCents = Math.round(fields.price * 100);
-    const alerts = draft
-      ? ""
-      : await publishAlerts(`src/content/paintings/${slug}.md`);
+    const alerts = !draft && choice.email ? announcementNote : "";
     const scheduled = draft && fields.publishOn !== "";
     const noPreview =
       models === null && fields.widthIn !== null && fields.heightIn !== null
@@ -1173,7 +1278,7 @@ async function saveNew(draft: boolean): Promise<void> {
         : "";
     goAdmin(
       (scheduled
-        ? `Draft "${fields.title}" saved — goes live ${fields.publishOn}.${alertsLater(alertChoice())}`
+        ? `Draft "${fields.title}" saved — goes live ${fields.publishOn}.${alertsLater(choice)}`
         : draft
           ? `Draft "${fields.title}" saved — publish it from the studio when ready.`
           : `Published "${fields.title}" (${formatPriceCAD(priceCents)}) — live in a few minutes.${alerts}`) +
@@ -1324,7 +1429,7 @@ async function saveEdit(
     );
     return;
   }
-  if (await titleClash(fields.title, slug)) return;
+  if ((await checkedFiles(fields.title, slug)) === null) return;
   setStatus("Saving… (live in a few minutes)");
   let previewNote: string | null = null;
   try {
@@ -1336,6 +1441,9 @@ async function saveEdit(
       throw new Error("Couldn't load the latest copy of this painting");
     }
     const base = { content: latest.content, parsed: latest.parsed };
+    if (base.parsed.trash)
+      throw new Error("This painting is in Trash. Restore it before editing.");
+    const choice = alertChoice(base.parsed.alertOnPublish);
     const merged = mergedFields(base.parsed, fields);
     // Save never publishes or unpublishes: git's flag stands.
     draft = base.parsed.draft;
@@ -1354,8 +1462,8 @@ async function saveEdit(
       ...extra.edits,
       ...merged,
       draft,
-      // A scheduled draft keeps her alert ticks for its day.
-      alertOnPublish: draft ? formatAlerts(alertChoice()) : "",
+      // Untouched email choices come from the latest version too.
+      alertOnPublish: draft ? formatAlerts(choice) : "",
       slugHistory: renamedHistory(
         base.parsed,
         slugifyTitle(base.parsed.title) || slug,
@@ -1412,11 +1520,12 @@ async function saveEdit(
       `Edit painting: ${merged.title}`,
       [...files, ...extra.files],
       extra.deletes,
+      { [mdPath]: base.content },
     );
     buzz();
     const saved =
       draft && merged.publishOn !== ""
-        ? `Saved "${merged.title}" — goes live ${merged.publishOn}.${alertsLater(alertChoice())}`
+        ? `Saved "${merged.title}" — goes live ${merged.publishOn}.${alertsLater(choice)}`
         : `Saved "${merged.title}" — live in a few minutes.`;
     goAdmin(previewNote === null ? saved : `${saved} ${previewNote}`);
   } catch (err) {
@@ -1662,7 +1771,12 @@ function initStudio(): void {
   shareDirty = false;
 
   refreshPreview();
+  emailEdited = false;
   restoreAutosave();
+  maybe("de-notify-email")?.addEventListener("change", () => {
+    emailEdited = true;
+    saveBackup();
+  });
   initShare();
   initSuggest(runRoom);
   for (const id of [
@@ -1727,7 +1841,6 @@ function initStudio(): void {
         }
       });
     }
-    void prefetchTitles();
     maybe("de-save-draft")?.addEventListener(
       "click",
       () => void whileBusy("de-save-draft", "Saving…", () => saveNew(true)),
@@ -1767,7 +1880,7 @@ function initStudio(): void {
     if (baseRes.ok && draft) {
       const saved = parseAlerts(baseRes.parsed.alertOnPublish);
       const email = maybe("de-notify-email");
-      if (email !== null) email.checked = saved.email;
+      if (email !== null && !emailEdited) email.checked = saved.email;
     }
     if (!baseRes.ok && !(await useOverlayMode())) {
       if (runRoom !== roomGen || !main.isConnected) return;
@@ -1828,7 +1941,7 @@ function initStudio(): void {
               );
               return;
             }
-            if (await titleClash(fields.title, slug)) return;
+            if ((await checkedFiles(fields.title, slug)) === null) return;
             // Publishing asks first, as in the new room. Unpublishing doesn't.
             if (draft && !confirmPublish(fields.title)) return;
             await photoSettled();
@@ -1848,15 +1961,22 @@ function initStudio(): void {
                   "Couldn't load the latest copy of this painting",
                 );
               }
+              if (latest.parsed.trash || latest.parsed.draft !== draft)
+                throw new Error(
+                  "This painting is in Trash or its publishing status changed. Check the collection before trying again.",
+                );
+              const announce =
+                draft && alertChoice(latest.parsed.alertOnPublish).email;
               const previewNote = await patchFlipDraft(
                 mdPath,
                 { content: latest.content, parsed: latest.parsed },
                 slug,
                 !draft,
                 fields,
+                announce,
               );
               buzz();
-              const alerts = draft ? await publishAlerts(mdPath) : "";
+              const alerts = announce ? announcementNote : "";
               const baseMsg = draft
                 ? `Published "${fields.title}" — live in a few minutes.${alerts}`
                 : `Unpublished "${fields.title}" — off the site in a few minutes.`;
@@ -1888,9 +2008,12 @@ function initStudio(): void {
         throw new Error("Couldn't load this painting's file.");
       }
       const parsed = parsePainting(baseRes.content) ?? baseRes.parsed;
-      await api.commitFiles(`Move to trash: ${parsed.title}`, [
-        { path: mdPath, blob: setTrash(baseRes.content, true, todayKey()) },
-      ]);
+      await api.commitFiles(
+        `Move to trash: ${parsed.title}`,
+        [{ path: mdPath, blob: setTrash(baseRes.content, true, todayKey()) }],
+        [],
+        { [mdPath]: baseRes.content },
+      );
       buzz();
       goAdmin(
         `Moved "${parsed.title}" to trash — 30 days to change your mind.`,
@@ -1907,6 +2030,7 @@ async function patchFlipDraft(
   oldSlug: string,
   draft: boolean,
   fields: FieldSet,
+  announce: boolean,
 ): Promise<string | null> {
   const merged = mergedFields(base.parsed, fields);
   const translating = startTranslation(mdPath, {
@@ -1931,10 +2055,16 @@ async function patchFlipDraft(
     ),
   };
   const rebuilt = await buildEditedFiles(mdPath, base, edits);
-  const files = [...rebuilt.files];
+  const files = rebuilt.files.map((f) =>
+    f.path === mdPath && typeof f.blob === "string"
+      ? { ...f, blob: markPublication(f.blob, announce) }
+      : f,
+  );
   const translation = await finishTranslation(translating);
   if (translation !== null) files.push(translation);
-  await api.commitFiles(`Edit painting: ${merged.title}`, files);
+  await api.commitFiles(`Edit painting: ${merged.title}`, files, [], {
+    [mdPath]: base.content,
+  });
   return rebuilt.note;
 }
 

@@ -20,7 +20,6 @@ import {
   parseBannerPreview,
   type BakedRow,
 } from "../lib/schemas";
-import { sendPublishAlerts } from "../lib/alerts";
 import { translationFor, type TranslationFile } from "../lib/translations";
 import { parseTranslationFile, translationPath } from "../i18n/painting-text";
 import {
@@ -777,6 +776,7 @@ async function persistOrder(
       return;
     }
     const files: Array<{ path: string; blob: string }> = [];
+    const expected: Record<string, string> = {};
     for (const [i, slug] of slugs.entries()) {
       const row = bySlug.get(slug);
       if (row === undefined || row.order === i) continue;
@@ -787,13 +787,14 @@ async function persistOrder(
       if (content === null) {
         throw new Error(`Couldn't load "${row.title}".`);
       }
+      expected[row.mdPath] = content;
       files.push({ path: row.mdPath, blob: setOrder(content, i) });
     }
     if (files.length === 0) return;
     setStatus(
       `Saving the ${kind.toLowerCase()} order… (live in a few minutes)`,
     );
-    await api.commitFiles("Reorder gallery", files);
+    await api.commitFiles("Reorder gallery", files, [], expected);
     // Update rows locally. Re-reading from the API can briefly return the
     // old order.
     for (const [i, slug] of slugs.entries()) {
@@ -827,9 +828,12 @@ async function trashRow(
   if (content === null) throw new Error("Couldn't load this painting's file.");
   const parsed = parsePainting(content);
   if (parsed === null) throw new Error("Couldn't read this painting's file.");
-  await api.commitFiles(`Move to trash: ${parsed.title}`, [
-    { path: mdPath, blob: setTrash(content, true, todayKey()) },
-  ]);
+  await api.commitFiles(
+    `Move to trash: ${parsed.title}`,
+    [{ path: mdPath, blob: setTrash(content, true, todayKey()) }],
+    [],
+    { [mdPath]: content },
+  );
   await refreshCollection();
   setStatus(`Moved "${parsed.title}" to trash — 30 days to change your mind.`);
 }
@@ -852,9 +856,12 @@ async function restoreRow(btn: HTMLButtonElement): Promise<void> {
       throw new Error("Couldn't load this painting's file.");
     const parsed = parsePainting(content);
     if (parsed === null) throw new Error("Couldn't read this painting's file.");
-    await api.commitFiles(`Restore painting: ${parsed.title}`, [
-      { path: md, blob: setTrash(content, false, null) },
-    ]);
+    await api.commitFiles(
+      `Restore painting: ${parsed.title}`,
+      [{ path: md, blob: setTrash(content, false, null) }],
+      [],
+      { [md]: content },
+    );
     await refreshCollection();
     setStatus(`Restored "${parsed.title}" — back in the collection.`);
   } catch (err: unknown) {
@@ -966,18 +973,17 @@ async function publishDueRowsNow(
   );
   if (due.length === 0) return rows;
   const flipped = new Map<string, string>();
-  const alertFiles: string[] = [];
+  const expected: Record<string, string> = {};
+  let hasAlerts = false;
   for (const r of due) {
     const content = await api.getPaintingFile(r.mdPath);
     if (content === null) continue;
     const parsed = parsePainting(content);
     if (parsed === null || !parsed.draft || parsed.trash) continue;
     if (!isPublishDue(parsed.publishOn, today)) continue;
-    flipped.set(r.mdPath, publishDue(content));
-    const wanted = parseAlerts(parsed.alertOnPublish);
-    if (wanted.email && !alertFiles.includes(r.mdPath)) {
-      alertFiles.push(r.mdPath);
-    }
+    expected[r.mdPath] = content;
+    flipped.set(r.mdPath, publishDue(content, today));
+    if (parseAlerts(parsed.alertOnPublish).email) hasAlerts = true;
   }
   if (flipped.size > 0) {
     const names = due
@@ -989,13 +995,12 @@ async function publishDueRowsNow(
         ? `Publish scheduled painting: ${names}`
         : `Publish ${flipped.size} scheduled paintings: ${names}`,
       [...flipped].map(([path, blob]) => ({ path, blob })),
+      [],
+      expected,
     );
-    const sentNotes: string[] = [];
-    for (const file of alertFiles) {
-      const note = await sendPublishAlerts({ email: true }, file);
-      if (note !== "" && !sentNotes.includes(note)) sentNotes.push(note);
-    }
-    const sent = sentNotes.join("");
+    const sent = hasAlerts
+      ? " Your email list will be notified once the pages are live."
+      : "";
     setStatus(
       flipped.size === 1
         ? `Published ${names} — live in a few minutes.${sent}`
@@ -1325,8 +1330,10 @@ async function refreshCollection(cleanup = true): Promise<void> {
     }
   }
   try {
-    live = await publishDueRows(live);
+    if (cleanup) live = await publishDueRows(live);
   } catch (err: unknown) {
+    if (err instanceof ApiError && err.status === 409)
+      return refreshCollection(false);
     setStatus(errorMessage(err), true);
   }
   renderRows(live);

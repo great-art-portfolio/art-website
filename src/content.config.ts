@@ -44,6 +44,8 @@ const paintings = defineCollection({
       // Alerts to send when it goes live on that date: "push", "email", or
       // "push,email". Removed when it publishes.
       alertOnPublish: z.string().optional(),
+      announcementId: z.string().optional(),
+      uploadId: z.string().optional(),
       // Previous slugs after renames, as a quoted "a, b" list. Each gets an
       // alias page with a canonical link to the current slug.
       slugHistory: z.string().optional(),

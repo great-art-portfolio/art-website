@@ -25,6 +25,7 @@ const commitBodySchema = z.object({
     .array(z.object({ path: z.unknown(), contentBase64: z.unknown() }))
     .catch([]),
   delete: z.array(z.unknown()).catch([]),
+  expected: z.record(z.string(), z.string().nullable()).optional(),
   purge: z
     .object({
       automatic: z.boolean(),
@@ -37,6 +38,7 @@ export interface CommitBody {
   message: string;
   inputs: Array<{ path: unknown; contentBase64: unknown }>;
   deletes: unknown[];
+  expected: Record<string, string | null>;
   purge: z.infer<typeof commitBodySchema>["purge"];
 }
 
@@ -47,6 +49,7 @@ export function parseCommitBody(raw: unknown): CommitBody | null {
     message: result.data.message,
     inputs: result.data.files,
     deletes: result.data.delete,
+    expected: result.data.expected ?? {},
     purge: result.data.purge,
   };
 }
@@ -61,6 +64,7 @@ const catalogItemSchema = z.object({
   file: z.string(),
   /** The share copy's built path; older builds have none. */
   image: z.string().default(""),
+  announcementId: z.string().optional(),
   /** Her description and when it was added, for the writing helper. */
   description: z.string().default(""),
   added: z.string().default(""),

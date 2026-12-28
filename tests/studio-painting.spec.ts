@@ -179,7 +179,7 @@ async function prepareDraft(
   return commits;
 }
 
-test("publishing saves detail photos and translations and emails the list when ticked", async ({
+test("publishing saves detail photos and translations and queues a single announcement when ticked", async ({
   page,
 }) => {
   let postedNotify: { email?: boolean } | null = null;
@@ -211,9 +211,6 @@ test("publishing saves detail photos and translations and emails the list when t
     await dialog.accept();
   });
   await page.locator("#de-publish").click();
-  await expect
-    .poll(() => postedNotify, { timeout: 15_000 })
-    .toEqual({ email: true, file: "src/content/paintings/channel-check.md" });
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
   expect(commits).toHaveLength(1);
   const [commit] = commits;
@@ -229,11 +226,113 @@ test("publishing saves detail photos and translations and emails the list when t
     /^src\/content\/paintings\/detail-[a-f0-9-]+\.jpg$/,
   );
   const md = committedText(commit, "src/content/paintings/channel-check.md");
+  expect(postedNotify).toBeNull();
+  expect(md).toMatch(/^announcementId: "[a-f0-9-]+"$/m);
   // Estimated dimensions from the preview must never become real measurements.
   expect(md).not.toMatch(/^(widthIn|heightIn|depthIn):/m);
   expect(md).toContain(
     "detailPhotos: " + JSON.stringify(extra?.path.split("/").pop()),
   );
+});
+
+test("a lost upload response recovers the original draft without a second commit", async ({
+  page,
+}) => {
+  await prepareDraft(page, "Copper River");
+  const path = "src/content/paintings/copper-river.md";
+  let saved = "";
+  let attempts = 0;
+  let offline = true;
+  await page.route("**/api/commit*", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      attempts++;
+      const body = req.postDataJSON();
+      expect(body.expected).toEqual({ [path]: null });
+      saved = committedText(body, path);
+      await route.abort();
+    } else if (
+      req.method() === "GET" &&
+      new URL(req.url()).searchParams.get("path") === path
+    ) {
+      if (offline)
+        await route.fulfill({ status: 503, json: { error: "Offline" } });
+      else await route.fulfill({ json: { content: saved } });
+    } else await route.fallback();
+  });
+  await page.locator("#de-save-draft").click();
+  await expect(page.locator("#de-status")).toContainText("Offline");
+  expect(saved).toMatch(/^uploadId: "[a-f0-9-]+"$/m);
+  offline = false;
+  await page.reload();
+  await expect(page.locator("#de-title")).toHaveValue("Copper River");
+  await page.locator("#de-save-draft").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(attempts).toBe(1);
+});
+
+test("a failed scheduled save restores her unchecked email choice and cannot publish from Trash", async ({
+  page,
+}) => {
+  const path = "src/content/paintings/hidden-study.md";
+  const scheduled = readFileSync(
+    "tests/fixtures/site/content/paintings/hidden-study.md",
+    "utf8",
+  ).replace(
+    "draft: true",
+    'draft: true\npublishOn: "2999-04-01"\nalertOnPublish: "email"',
+  );
+  let current = scheduled;
+  const commits: PaintingCommit[] = [];
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await page.route("**/api/commit*", async (route) => {
+    const req = route.request();
+    if (req.method() === "PUT") await route.fulfill({ json: { files: [] } });
+    else if (req.method() === "GET")
+      await route.fulfill({ json: { content: current } });
+    else {
+      const body = req.postDataJSON();
+      commits.push(body);
+      expect(body.expected[path]).toBe(scheduled);
+      if (commits.length === 1)
+        await route.fulfill({
+          status: 503,
+          json: { error: "Simulated outage" },
+        });
+      else
+        await route.fulfill({
+          status: 201,
+          json: { ok: true, commit: "test" },
+        });
+    }
+  });
+  await page.route("**/api/translate", (route) =>
+    route.fulfill({ json: { langs: {} } }),
+  );
+  await page.goto("/admin/paintings/hidden-study");
+  const email = page.locator("#de-notify-email");
+  await expect(email).toBeChecked();
+  await email.uncheck();
+  await page.locator("#de-publish-on").fill("2999-05-01");
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-status")).toContainText("Simulated outage");
+  await page.reload();
+  await expect(page.locator("#de-publish-on")).toHaveValue("2999-05-01");
+  await expect(email).not.toBeChecked();
+  current = scheduled.replace("draft: true", "draft: true\ntrash: true");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#de-visibility").click();
+  await expect(page.locator("#de-status")).toContainText("Trash");
+  expect(commits).toHaveLength(1);
+  current = scheduled;
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(commits).toHaveLength(2);
+  const md = committedText(commits[1], path);
+  expect(md).toContain('publishOn: "2999-05-01"');
+  expect(md).not.toMatch(/alertOnPublish|announcementId/);
 });
 
 test("dismissing the publish ask keeps the draft", async ({ page }) => {
@@ -695,9 +794,11 @@ test("a save keeps git's newer values for the fields she didn't touch", async ({
       await route.fulfill({ json: { files: [] } });
     } else if (req.method() === "POST") {
       const body = req.postDataJSON() as {
+        expected: Record<string, string>;
         files?: Array<{ path: string; contentBase64: string }>;
       };
       const md = (body.files ?? []).find((f) => f.path.endsWith(".md"));
+      if (md) expect(body.expected[md.path]).toBe(newer);
       saved =
         md === undefined
           ? ""
