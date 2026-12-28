@@ -139,6 +139,9 @@ export const nl: Strings = {
   paintingClient: {
     sending: "Versturen…",
     sent: "Dank u — uw bericht is naar de kunstenaar verstuurd.",
+    unsentChanges: "Uw wijzigingen zijn nog niet verzonden.",
+    earlierSent:
+      "Uw eerdere bericht is verzonden. Verstuur het opnieuw om uw wijzigingen door te geven.",
     savedOffline:
       "Opgeslagen op dit apparaat. We proberen het automatisch opnieuw zodra je online bent.",
     finishCheck:

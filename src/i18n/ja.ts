@@ -140,6 +140,9 @@ export const ja: Strings = {
   paintingClient: {
     sending: "送信中…",
     sent: "ありがとうございます。メッセージを画家に送信しました。",
+    unsentChanges: "変更内容は送信されていません。",
+    earlierSent:
+      "変更前のメッセージを送信しました。変更内容を伝えるには、もう一度送信してください。",
     savedOffline:
       "この端末に保存しました。オンラインになったら自動で再送を試みます。",
     finishCheck:

@@ -49,6 +49,34 @@ test("the hidden room preloads at low priority while the main painting is downlo
   }
 });
 
+test("a slow room cannot open comparison controls on the next painting", async ({
+  page,
+}) => {
+  await page.goto("/paintings/first-thaw");
+  // Hold the room decode until the client router has swapped the paintings.
+  const release = await page.evaluateHandle(() => {
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    for (const img of document.querySelectorAll<HTMLImageElement>(
+      "#room-view img",
+    ))
+      img.decode = () => held;
+    return finish;
+  });
+  await page.locator("#room-toggle").click();
+  await page.locator('[data-neighbour="previous"]').click();
+  await expect(page).toHaveURL(/\/paintings\/shoreline$/);
+  await release.evaluate((finish) => finish());
+  await expect(page.locator("#room-toggle")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(page.locator("#room-options")).toBeHidden();
+  await expect(page.locator("#inquiry-reveal")).toBeVisible();
+});
+
 // Visibility stays on until the fade out ends. Wait for the layer's own
 // transitions in either direction. Reduced motion has none to wait for.
 async function waitForRoomFade(room: Locator) {

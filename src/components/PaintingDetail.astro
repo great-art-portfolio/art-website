@@ -1343,6 +1343,7 @@ const comparisons = room
     const toggle = document.getElementById("room-toggle");
     const photo = document.getElementById("photo-wrap");
     const room = document.getElementById("room-view");
+    const options = document.getElementById("room-options");
     if (toggle === null || photo === null || room === null) return;
     if (toggle.dataset.wired === "1") return;
     toggle.dataset.wired = "1";
@@ -1378,6 +1379,8 @@ const comparisons = room
     toggle.addEventListener("click", async () => {
       const inRoom = !photo.classList.contains("in-room");
       if (inRoom) await ready();
+      // The next painting may already have replaced this one.
+      if (!toggle.isConnected) return;
       photo.classList.toggle("in-room", inRoom);
       if (inRoom) {
         photo.removeAttribute("role");
@@ -1396,7 +1399,6 @@ const comparisons = room
       }
       room.setAttribute("aria-hidden", String(!inRoom));
       toggle.setAttribute("aria-pressed", String(inRoom));
-      const options = document.getElementById("room-options");
       if (options !== null) options.hidden = !inRoom;
       toggle.textContent =
         (inRoom ? toggle.dataset.hide : toggle.dataset.show) ?? "";
@@ -1446,6 +1448,23 @@ const comparisons = room
       }
       note?.addEventListener("input", checkLength);
       checkLength();
+      const status = document.getElementById("inquiry-status");
+      if (status === null) return;
+      const fields = form.querySelectorAll(
+        'input[name="name"],input[name="email"],textarea[name="message"]',
+      );
+      // A queued copy keeps the words and contact details from submission.
+      // A receipt for it must never confirm later edits to the form.
+      for (const field of fields) {
+        field.addEventListener("input", () => {
+          if (status.dataset.edited) return;
+          if (status.dataset.queued) {
+            status.dataset.edited = pageMsg("earlierSent");
+          } else if (!status.dataset.delivered) return;
+          delete status.dataset.delivered;
+          say(status, pageMsg("unsentChanges"));
+        });
+      }
       let sending = false;
       form.addEventListener("submit", (e) => {
         e.preventDefault();
@@ -1454,18 +1473,15 @@ const comparisons = room
         if (!form.reportValidity()) return;
         const data = new FormData(form);
         if ((data.get("website") ?? "") !== "") return; // honeypot
-        const status = document.getElementById("inquiry-status");
-        if (status === null) return;
         const submitEl = form.querySelector('button[type="submit"]');
         const submitBtn =
           submitEl instanceof HTMLButtonElement ? submitEl : null;
         sending = true;
         const queueId = crypto.randomUUID();
         delete status.dataset.queued;
+        delete status.dataset.edited;
+        delete status.dataset.delivered;
         // Hold the exact words and contact details the buyer submitted.
-        const fields = form.querySelectorAll(
-          'input[name="name"],input[name="email"],textarea[name="message"]',
-        );
         for (const field of fields) field.setAttribute("readonly", "");
         if (submitBtn !== null) submitBtn.disabled = true;
         say(status, pageMsg("sending"));
@@ -1504,6 +1520,7 @@ const comparisons = room
                       : pageMsg("failed"),
               );
               if (result === "sent") {
+                status.dataset.delivered = "1";
                 form.reset();
                 checkLength();
               }

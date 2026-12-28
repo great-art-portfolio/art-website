@@ -909,7 +909,15 @@ test("email page previews the exact email buyers get", async ({ page }) => {
     "Couldn't confirm delivery",
   );
   await page.reload();
+  await expect(page.locator("#email-preview")).toBeVisible();
+  await page.route("**/api/notify?*", (route) =>
+    route.fulfill({ status: 503, json: { error: "Preview unavailable" } }),
+  );
   await page.locator("#email-body").fill("Fresh off the easel");
+  await expect(page.locator("#email-preview")).toBeHidden();
+  await expect(page.locator("#email-preview-fallback")).toContainText(
+    "subject and message above",
+  );
   await page.locator("#email-send").click();
   await expect(page.locator("#email-status")).toContainText(
     "No second copy was sent",

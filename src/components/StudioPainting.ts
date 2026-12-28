@@ -296,6 +296,7 @@ function refreshShareCaption(): void {
   const cents = dollarsToCents(Number(maybe("de-price")?.value.trim() ?? ""));
   box.value = buildShareCaption({
     title: maybe("pv-title")?.textContent ?? "",
+    sold: maybe("de-sold")?.checked ?? false,
     priceLabel: cents === null ? null : formatPriceCAD(cents),
     meta: maybe("pv-meta")?.textContent ?? "",
     slug: document.getElementById("main")?.dataset.slug ?? "",
@@ -719,7 +720,6 @@ function buzz(): void {
   }
 }
 
-/** Stores a confirmation toast for the dashboard, then navigates there. */
 /** True once a save is heading back to the studio, so the button stays in
  * its saving state until the page changes. */
 let leaving = false;
@@ -729,12 +729,12 @@ let leaving = false;
 async function whileBusy(
   id: "de-save" | "de-save-draft" | "de-publish" | "de-visibility",
   label: string,
-  run: () => Promise<void>,
+  run: (save: PaintingSave) => Promise<void>,
 ): Promise<void> {
   const btn = maybeButton(id);
   if (btn === null || document.querySelector(".studio-toolbar [data-busy]"))
     return;
-  saveBackup();
+  const save = beginSave();
   if (details.preparing()) {
     setStatus("Wait for the extra photos to finish, then try again.", true);
     return;
@@ -752,7 +752,7 @@ async function whileBusy(
   btn.setAttribute("aria-busy", "true");
   btn.textContent = label;
   try {
-    if ((await photoSettled()) && btn.isConnected) await run();
+    if ((await photoSettled()) && btn.isConnected) await run(save);
   } finally {
     // A successful save in a second tab may have cleared this room's
     // backup while we waited for the response.
@@ -767,29 +767,52 @@ async function whileBusy(
   }
 }
 
-function goAdmin(flash: string): void {
-  leaving = true;
-  try {
-    window.sessionStorage.setItem("studio-flash", flash);
-  } catch {
-    // ignore
-  }
-  // A pending timer must not recreate the backup after a successful save.
-  window.clearTimeout(autosaveTimer);
-  autosaveTimer = 0;
-  try {
-    const key = roomKey();
-    if (key !== null) {
-      const own = sessionStorage.getItem(key);
-      sessionStorage.removeItem(key);
-      if (own !== null && localStorage.getItem(key) === own)
-        localStorage.removeItem(key);
-    }
-  } catch {
-    // ignore
-  }
-  window.location.href = "/admin";
+/** A response can arrive after an Astro swap, even after reopening the
+ * same painting. Only discard the exact snapshot that was submitted. */
+function beginSave() {
+  const main = $("main");
+  let backup = saveBackup();
+  return {
+    get active() {
+      return main.isConnected;
+    },
+    remember(upload: PendingUpload) {
+      // A retry that stops before the commit must leave its backup intact.
+      if (!main.isConnected)
+        throw new DOMException("The painting room closed.", "AbortError");
+      pendingUpload = upload;
+      backup = saveBackup();
+    },
+    status(message: string, error = false) {
+      if (main.isConnected) setStatus(message, error);
+    },
+    finish(flash: string) {
+      if (backup) {
+        const { key, raw } = backup;
+        try {
+          if (sessionStorage.getItem(key) === raw)
+            sessionStorage.removeItem(key);
+          if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+        } catch {
+          // Storage can be blocked.
+        }
+      }
+      if (!main.isConnected) return;
+      pendingUpload = null;
+      leaving = true;
+      window.clearTimeout(autosaveTimer);
+      autosaveTimer = 0;
+      try {
+        sessionStorage.setItem("studio-flash", flash);
+      } catch {
+        // The confirmation is optional.
+      }
+      buzz();
+      window.location.href = "/admin";
+    },
+  };
 }
+type PaintingSave = ReturnType<typeof beginSave>;
 
 /** The "On publish, also email my list" box. */
 let emailEdited = false;
@@ -846,13 +869,14 @@ function startTranslation(
 
 /** Waits for the translation, saying so while it's still going. */
 async function finishTranslation(
+  save: PaintingSave,
   translating: Promise<{ path: string; blob: string } | null>,
 ): Promise<{ path: string; blob: string } | null> {
   let done = false;
   void translating.then(() => (done = true));
   await new Promise((r) => setTimeout(r, 0));
   if (!done)
-    setStatus(
+    save.status(
       `Translating ${languagesLabel(SITE_LANGUAGES.length)} for buyers abroad…`,
     );
   return await translating;
@@ -1048,7 +1072,8 @@ function scheduleAutosave(): void {
   autosaveTimer = window.setTimeout(saveBackup, 800);
 }
 
-function saveBackup(): void {
+function saveBackup(): { key: string; raw: string } | undefined {
+  let backup;
   window.clearTimeout(autosaveTimer);
   autosaveTimer = 0;
   try {
@@ -1079,10 +1104,12 @@ function saveBackup(): void {
     // saves the same painting. The shared copy is for crash recovery.
     const raw = JSON.stringify(snap);
     window.sessionStorage.setItem(key, raw);
+    backup = { key, raw };
     window.localStorage.setItem(key, raw);
   } catch {
     // Storage is full or blocked. Saving still works.
   }
+  return backup;
 }
 
 /** Restores this room's autosave when it differs from the file, then
@@ -1167,6 +1194,7 @@ function restoreAutosave(): void {
 /** Model blobs for the current photo and dimensions. Builds them only when
  * the preview doesn't already have matching ones. */
 async function modelBlobs(
+  save: PaintingSave,
   /** The size the saved file will carry, when it isn't the form's own
    * (fields she didn't touch keep git's newer values). */
   size: Dims,
@@ -1187,7 +1215,7 @@ async function modelBlobs(
   }
   if (preparedBlob === null) return null;
   const source = preparedBlob;
-  setStatus("Building wall preview… (about 5 seconds)");
+  save.status("Building wall preview… (about 5 seconds)");
   try {
     const { buildArModels, estimateDims } = await loadArTooling();
     const arImg = await loadImageFile(
@@ -1195,12 +1223,12 @@ async function modelBlobs(
     );
     const dims = estimateDims(arImg, size.widthIn, size.heightIn, size.depthIn);
     const models = await buildArModels(arImg, dims.w, dims.h, dims.d);
-    if (same && want !== null && modelSig() === want)
+    if (save.active && same && want !== null && modelSig() === want)
       previewModels = { sig: want, ...models };
     return { glb: models.glb, usdz: models.usdz };
   } catch (err) {
     reportError("studio.model_build", err);
-    setStatus("Wall preview build failed — saving without it.", true);
+    save.status("Wall preview build failed — saving without it.", true);
     return null;
   }
 }
@@ -1208,18 +1236,21 @@ async function modelBlobs(
 /** For an upload, check the title before preparing the photo and choose
  * the destination from that listing. The server checks creates and renames
  * again at the exact commit parent. An ordinary edit needs no directory read. */
-async function checkedFiles(title: string): Promise<string[] | null> {
+async function checkedFiles(
+  save: PaintingSave,
+  title: string,
+): Promise<string[] | null> {
   try {
     const { titles, files } = await existingTitles();
     if (isTitleTaken(titles, title, null)) {
-      setStatus(titleConflictMessage(title), true);
+      save.status(titleConflictMessage(title), true);
       return null;
     }
     return files;
   } catch (err) {
     if (await useOverlayMode()) return [];
     reportError("studio.list_failed", err);
-    setStatus(LIST_FAILED, true);
+    save.status(LIST_FAILED, true);
     return null;
   }
 }
@@ -1232,12 +1263,14 @@ let pendingUpload: PendingUpload | null = null;
 /** Retry the same destination even after a rename. Never create a second
  * listing or announce the same painting again to apply a correction. */
 async function recoverUpload(
+  save: PaintingSave,
   upload: PendingUpload,
   fields: FieldSet,
   draft: boolean,
 ): Promise<boolean> {
   const mdPath = `src/content/paintings/${upload.slug}.md`;
   const content = await api.getPaintingFile(mdPath);
+  if (!save.active) return true;
   if (content === null) return false;
   const existing = parsePainting(content);
   if (existing?.uploadId !== upload.id) {
@@ -1283,8 +1316,7 @@ async function recoverUpload(
     ),
   };
   if (!replacePhoto && patchPainting(content, edits) === content) {
-    pendingUpload = null;
-    goAdmin(`Your earlier save of "${existing.title}" went through.`);
+    save.finish(`Your earlier save of "${existing.title}" went through.`);
     return true;
   }
   if (draft && !validSchedule(fields.publishOn)) return true;
@@ -1295,6 +1327,7 @@ async function recoverUpload(
   )
     return true;
   const note = await commitEdits(
+    save,
     mdPath,
     { content, parsed: existing },
     edits,
@@ -1302,37 +1335,39 @@ async function recoverUpload(
     replacePhoto,
     upload,
   );
-  pendingUpload = null;
   const message = draft
     ? draftSaved(fields.title, fields.publishOn, choice)
     : `Updated "${fields.title}" — live in a few minutes.`;
-  goAdmin(note ? `${message} ${note}` : message);
+  save.finish(note ? `${message} ${note}` : message);
   return true;
 }
 
 /** Commits a new painting, as a draft or published, and returns to /admin. */
-async function saveNew(draft: boolean): Promise<void> {
+async function saveNew(save: PaintingSave, draft: boolean): Promise<void> {
   const fields = readFields();
   if (fields === null) return;
   const retry = pendingUpload;
   if (retry) {
     try {
-      if (await recoverUpload(retry, fields, draft)) return;
+      if (await recoverUpload(save, retry, fields, draft)) return;
     } catch (err) {
-      setStatus(errorMessage(err), true);
+      save.status(errorMessage(err), true);
       return;
     }
   }
   if (draft && !validSchedule(fields.publishOn)) return;
   if (preparedBlob === null) {
-    setStatus("Choose a photo first.", true);
+    save.status("Choose a photo first.", true);
     return;
   }
-  const listing = await checkedFiles(fields.title);
-  if (listing === null) return;
+  const photo = preparedBlob;
+  const listing = await checkedFiles(save, fields.title);
+  if (!save.active || listing === null) return;
   const choice = alertChoice();
   if (!draft && !confirmPublish(fields.title, choice.email)) return;
-  if (await useOverlayMode()) {
+  const practiceMode = await useOverlayMode();
+  if (!save.active) return;
+  if (practiceMode) {
     const slug = slugifyTitle(fields.title);
     const practice: PracticePainting = {
       slug,
@@ -1349,15 +1384,14 @@ async function saveNew(draft: boolean): Promise<void> {
       publishOn: draft ? fields.publishOn : "",
     };
     practiceUpsert(practice);
-    buzz();
-    goAdmin(
+    save.finish(
       draft
         ? `Draft "${fields.title}" kept in this tab's practice list — publish it on the live site.`
         : `Practice save of "${fields.title}" kept in this tab — publish it on the live site.`,
     );
     return;
   }
-  setStatus(
+  save.status(
     draft
       ? "Saving draft…"
       : "Publishing… (photo, page, and preview in one commit)",
@@ -1374,7 +1408,7 @@ async function saveNew(draft: boolean): Promise<void> {
       fields,
     );
     const imageFile = `${slug}.jpg`;
-    const models = await modelBlobs(fields);
+    const models = await modelBlobs(save, fields);
     const content = markPublication(
       buildMarkdown({
         ...extra.edits,
@@ -1402,7 +1436,7 @@ async function saveNew(draft: boolean): Promise<void> {
     );
     const files: Array<{ path: string; blob: Blob | string }> = [
       { path: `src/content/paintings/${slug}.md`, blob: content },
-      { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
+      { path: `src/content/paintings/${imageFile}`, blob: photo },
       ...extra.files,
     ];
     if (models !== null) {
@@ -1411,12 +1445,11 @@ async function saveNew(draft: boolean): Promise<void> {
         { path: `public/models/${slug}.usdz`, blob: models.usdz },
       );
     }
-    const translation = await finishTranslation(translating);
+    const translation = await finishTranslation(save, translating);
     if (translation !== null) files.push(translation);
     const sent = { ...upload, content };
+    save.remember(sent);
     sentPhoto = photoGen;
-    pendingUpload = sent;
-    saveBackup();
     try {
       await api.commitFiles(
         draft ? `Save draft: ${fields.title}` : `Add painting: ${fields.title}`,
@@ -1425,25 +1458,24 @@ async function saveNew(draft: boolean): Promise<void> {
         { [`src/content/paintings/${slug}.md`]: null },
       );
     } catch (err) {
-      if (await recoverUpload(sent, fields, draft)) return;
+      if (!save.active) return;
+      if (await recoverUpload(save, sent, fields, draft)) return;
       throw err;
     }
-    pendingUpload = null;
-    buzz();
     const priceCents = Math.round(fields.price * 100);
     const alerts = !draft && choice.email ? announcementNote : "";
     const noPreview =
       models === null && fields.widthIn !== null && fields.heightIn !== null
         ? ` ${retryPreview}`
         : "";
-    goAdmin(
+    save.finish(
       (draft
         ? draftSaved(fields.title, fields.publishOn, choice)
         : `Published "${fields.title}" (${formatPriceCAD(priceCents)}) — live in a few minutes.${alerts}`) +
         noPreview,
     );
   } catch (err) {
-    setStatus(errorMessage(err), true);
+    save.status(errorMessage(err), true);
   }
 }
 
@@ -1512,6 +1544,7 @@ const retryPreview =
 /** A resize must never expose the last model at its old size. Save the
  * measurements even if the photo, tools or exporter are unavailable. */
 async function buildEditedFiles(
+  save: PaintingSave,
   mdPath: string,
   base: { content: string; parsed: ParsedPainting },
   edits: PaintingEdits,
@@ -1535,7 +1568,7 @@ async function buildEditedFiles(
         base.parsed,
         edits,
         () =>
-          setStatus("Rebuilding wall preview… (true size, about 5 seconds)"),
+          save.status("Rebuilding wall preview… (true size, about 5 seconds)"),
       );
       if (result.note !== null) throw new Error(result.note);
       fields = result.edits;
@@ -1558,6 +1591,7 @@ async function buildEditedFiles(
 /** An upload found after a lost response is an edit too. Use the same
  * photo, translation, model and exact-file checks in both rooms. */
 async function commitEdits(
+  save: PaintingSave,
   mdPath: string,
   base: { content: string; parsed: ParsedPainting },
   edits: PaintingEdits,
@@ -1572,7 +1606,8 @@ async function commitEdits(
   const files: Array<{ path: string; blob: Blob | string }> = [];
   if (replacePhoto && preparedBlob !== null) {
     // New photo: build its models and commit everything together.
-    const models = await modelBlobs({
+    const photo = preparedBlob;
+    const models = await modelBlobs(save, {
       widthIn: measurement(edits.widthIn),
       heightIn: measurement(edits.heightIn),
       depthIn: measurement(edits.depthIn),
@@ -1598,7 +1633,7 @@ async function commitEdits(
           modelUsdz: models === null ? "" : usdzRef,
         }),
       },
-      { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
+      { path: `src/content/paintings/${imageFile}`, blob: photo },
     );
     if (models === null && edits.widthIn && edits.heightIn)
       previewNote = retryPreview;
@@ -1610,17 +1645,16 @@ async function commitEdits(
       );
     }
   } else {
-    const rebuilt = await buildEditedFiles(mdPath, base, edits);
+    const rebuilt = await buildEditedFiles(save, mdPath, base, edits);
     files.push(...rebuilt.files);
     previewNote = rebuilt.note;
   }
-  const translation = await finishTranslation(translating);
+  const translation = await finishTranslation(save, translating);
   if (translation !== null) files.push(translation);
   if (retry) {
     const md = files.find((file) => file.path === mdPath)?.blob;
     if (typeof md !== "string") throw new Error("Missing painting details.");
-    pendingUpload = { ...retry, content: md, before: base.content };
-    saveBackup();
+    save.remember({ ...retry, content: md, before: base.content });
   }
   await api.commitFiles(
     `Edit painting: ${edits.title}`,
@@ -1634,17 +1668,20 @@ async function commitEdits(
 /** Saves the open painting. A new photo replaces the file in place, so
  * links keep working. */
 async function saveEdit(
+  save: PaintingSave,
   slug: string,
   mdPath: string,
   baseRes: EditBaseResult,
   draft: boolean,
 ): Promise<void> {
+  const practiceMode = await useOverlayMode();
+  if (!save.active) return;
   const fields = readFields();
   if (fields === null) return;
-  if ((await useOverlayMode()) || !baseRes.ok) {
+  if (practiceMode || !baseRes.ok) {
     if (draft && !validSchedule(fields.publishOn)) return;
     if (baseRes.ok && baseRes.parsed.trash) {
-      setStatus(
+      save.status(
         "This painting is in Trash. Restore it from the collection to make changes.",
       );
       for (const id of ["de-save", "de-visibility", "de-del"] as const) {
@@ -1652,8 +1689,8 @@ async function saveEdit(
         if (control) control.hidden = true;
       }
     }
-    if (!baseRes.ok && !(await useOverlayMode())) {
-      setStatus(
+    if (!baseRes.ok && !practiceMode) {
+      save.status(
         baseRes.err !== null
           ? errorMessage(baseRes.err)
           : "Couldn't load this painting's file.",
@@ -1666,17 +1703,17 @@ async function saveEdit(
       title: fields.title,
       price: fields.price,
     });
-    buzz();
-    goAdmin(
+    save.finish(
       `Saved "${fields.title}" in this tab's practice list — publish it on the live site.`,
     );
     return;
   }
-  setStatus(draft ? "Saving draft…" : "Saving… (live in a few minutes)");
+  save.status(draft ? "Saving draft…" : "Saving… (live in a few minutes)");
   try {
     // The latest copy in git, not the one from when the room opened: a sale
     // or another save may have landed since.
     const latest = await loadEditBaseResult(mdPath);
+    if (!save.active) return;
     if (!latest.ok) {
       if (latest.err !== null) throw latest.err;
       throw new Error("Couldn't load the latest copy of this painting");
@@ -1706,19 +1743,19 @@ async function saveEdit(
       ),
     };
     const previewNote = await commitEdits(
+      save,
       mdPath,
       base,
       edits,
       extra,
       photoReplaced,
     );
-    buzz();
     const saved = draft
       ? draftSaved(merged.title, merged.publishOn, choice)
       : `Saved "${merged.title}" — live in a few minutes.`;
-    goAdmin(previewNote === null ? saved : `${saved} ${previewNote}`);
+    save.finish(previewNote === null ? saved : `${saved} ${previewNote}`);
   } catch (err) {
-    setStatus(errorMessage(err), true);
+    save.status(errorMessage(err), true);
   }
 }
 
@@ -1797,7 +1834,7 @@ function wireDelete(
     setStatus(`Moving "${getTitle()}" to trash…`);
     void doDelete().catch((err: unknown) => {
       btn.disabled = false;
-      setStatus(errorMessage(err), true);
+      if (btn.isConnected) setStatus(errorMessage(err), true);
     });
   });
 }
@@ -2036,11 +2073,17 @@ function initStudio(): void {
     }
     maybe("de-save-draft")?.addEventListener(
       "click",
-      () => void whileBusy("de-save-draft", "Saving…", () => saveNew(true)),
+      () =>
+        void whileBusy("de-save-draft", "Saving…", (save) =>
+          saveNew(save, true),
+        ),
     );
     maybe("de-publish")?.addEventListener(
       "click",
-      () => void whileBusy("de-publish", "Publishing…", () => saveNew(false)),
+      () =>
+        void whileBusy("de-publish", "Publishing…", (save) =>
+          saveNew(save, false),
+        ),
     );
     return;
   }
@@ -2102,8 +2145,10 @@ function initStudio(): void {
   maybe("de-save")?.addEventListener(
     "click",
     () =>
-      void whileBusy("de-save", "Saving…", () =>
-        basePromise.then((baseRes) => saveEdit(slug, mdPath, baseRes, draft)),
+      void whileBusy("de-save", "Saving…", (save) =>
+        basePromise.then((baseRes) =>
+          saveEdit(save, slug, mdPath, baseRes, draft),
+        ),
       ),
   );
   maybe("de-visibility")?.addEventListener(
@@ -2112,12 +2157,14 @@ function initStudio(): void {
       void whileBusy(
         "de-visibility",
         draft ? "Publishing…" : "Unpublishing…",
-        () =>
+        (save) =>
           basePromise.then(async (baseRes) => {
+            const practiceMode = await useOverlayMode();
+            if (!save.active) return;
             const fields = readFields();
             if (fields === null) return;
-            if ((await useOverlayMode()) || !baseRes.ok) {
-              if (!baseRes.ok && !(await useOverlayMode())) {
+            if (practiceMode || !baseRes.ok) {
+              if (!baseRes.ok && !practiceMode) {
                 setStatus(
                   baseRes.err !== null
                     ? errorMessage(baseRes.err)
@@ -2133,8 +2180,7 @@ function initStudio(): void {
                 title: fields.title,
                 publishOn: "",
               });
-              buzz();
-              goAdmin(
+              save.finish(
                 draft
                   ? `Published "${fields.title}" in this tab's practice list.`
                   : `Unpublished "${fields.title}" in this tab's practice list.`,
@@ -2150,6 +2196,7 @@ function initStudio(): void {
             }
             try {
               const latest = await loadEditBaseResult(mdPath);
+              if (!save.active) return;
               if (!latest.ok) {
                 if (latest.err !== null) throw latest.err;
                 throw new Error(
@@ -2167,6 +2214,7 @@ function initStudio(): void {
               if (draft && !confirmPublish(merged.title, announce)) return;
               setStatus(draft ? "Publishing…" : "Unpublishing…");
               const previewNote = await patchFlipDraft(
+                save,
                 mdPath,
                 { content: latest.content, parsed: latest.parsed },
                 slug,
@@ -2174,16 +2222,15 @@ function initStudio(): void {
                 fields,
                 announce,
               );
-              buzz();
               const alerts = announce ? announcementNote : "";
               const baseMsg = draft
                 ? `Published "${fields.title}" — live in a few minutes.${alerts}`
                 : `Unpublished "${fields.title}" — off the site in a few minutes.`;
-              goAdmin(
+              save.finish(
                 previewNote === null ? baseMsg : `${baseMsg} ${previewNote}`,
               );
             } catch (err: unknown) {
-              setStatus(errorMessage(err), true);
+              save.status(errorMessage(err), true);
             }
           }),
       ),
@@ -2192,10 +2239,10 @@ function initStudio(): void {
     "de-del",
     () => $("de-title").value.trim(),
     async () => {
+      const save = beginSave();
       if (await useOverlayMode()) {
         practiceDelete(slug);
-        buzz();
-        goAdmin(
+        save.finish(
           "Deleted from this tab's practice list — the real file is untouched.",
         );
         return;
@@ -2213,8 +2260,7 @@ function initStudio(): void {
         [],
         { [mdPath]: baseRes.content },
       );
-      buzz();
-      goAdmin(
+      save.finish(
         `Moved "${parsed.title}" to trash — 30 days to change your mind.`,
       );
     },
@@ -2224,6 +2270,7 @@ function initStudio(): void {
 /** Toggles the draft flag and saves the other fields as typed, updating
  * translations and dimension-matched AR models alongside. */
 async function patchFlipDraft(
+  save: PaintingSave,
   mdPath: string,
   base: { content: string; parsed: ParsedPainting },
   oldSlug: string,
@@ -2254,13 +2301,13 @@ async function patchFlipDraft(
       merged.title,
     ),
   };
-  const rebuilt = await buildEditedFiles(mdPath, base, edits);
+  const rebuilt = await buildEditedFiles(save, mdPath, base, edits);
   const files = rebuilt.files.map((f) =>
     f.path === mdPath && typeof f.blob === "string"
       ? { ...f, blob: markPublication(f.blob, announce) }
       : f,
   );
-  const translation = await finishTranslation(translating);
+  const translation = await finishTranslation(save, translating);
   if (translation !== null) files.push(translation);
   await api.commitFiles(`Edit painting: ${merged.title}`, files, [], {
     [mdPath]: base.content,

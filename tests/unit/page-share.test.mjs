@@ -7,6 +7,7 @@ it("builds a studio caption from available details without dangling separators",
   const bare = {
     title: "First Thaw",
     priceLabel: null,
+    sold: false,
     meta: "",
     slug: "first-thaw",
   };
@@ -19,6 +20,15 @@ it("builds a studio caption from available details without dangling separators",
       meta: "Oil on canvas",
     }),
     `${title} — Oil on canvas — $140 CAD\n${link}`,
+  );
+  assert.equal(
+    buildShareCaption({
+      ...bare,
+      sold: true,
+      priceLabel: "$140 CAD",
+      meta: "Oil on canvas",
+    }),
+    `Sold — “First Thaw” — Oil on canvas\n${link}`,
   );
   assert.equal(buildShareCaption(bare), `${title}\n${link}`);
   assert.equal(

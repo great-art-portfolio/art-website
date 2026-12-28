@@ -285,6 +285,51 @@ async function savedSize(commits: PaintingCommit[]) {
   return [width, height];
 }
 
+test("a late save leaves the next painting and its backup alone", async ({
+  page,
+}) => {
+  const content = readFileSync(
+    "tests/fixtures/site/content/paintings/1943x1967.md",
+    "utf8",
+  );
+  await stubPreviewRenderer(page);
+  await page.route("**/api/commit*", (route) =>
+    route.fulfill({ json: { content } }),
+  );
+  let release: (() => void) | undefined;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const commits = await captureDraft(page, { hold });
+  const backups = () =>
+    page.evaluate(() =>
+      Object.keys(sessionStorage)
+        .filter((k) => k.startsWith("studio-autosave"))
+        .sort(),
+    );
+  try {
+    await page.goto("/admin/paintings/first-thaw");
+    await page.locator("#de-price").fill("206");
+    await page.locator("#de-save").click();
+    await expect.poll(() => commits.length).toBe(1);
+    await page.locator(".crumbs a").first().click();
+    await page.locator('a.nav-cta[href="/admin/paintings/new"]').click();
+    await expect(page.locator("#main")).toHaveAttribute(
+      "data-studio-wired",
+      /draft/,
+    );
+    await page.locator("#de-title").fill("My next painting");
+    await expect.poll(backups).toHaveLength(2);
+  } finally {
+    release?.();
+  }
+  // Wait for the first save to clear its own backup before reloading.
+  await expect.poll(backups).toEqual([expect.stringContaining("|draft|")]);
+  await expect(page).toHaveURL(/\/admin\/paintings\/new$/);
+  await page.reload();
+  await expect(page.locator("#de-title")).toHaveValue("My next painting");
+});
+
 test("an immediate save waits for the rotated JPEG", async ({ page }) => {
   const commits = await prepareDraft(page, "North Shore");
   await expect(page.locator("#ar-stage model-viewer")).toBeAttached({
@@ -898,11 +943,15 @@ test("sharing keeps her custom caption for copying and offers the photo download
   await expect(words).toHaveValue(/New in the gallery: “First Thaw”/);
   await expect(words).toHaveValue(/\$125 CAD/);
   await expect(words).toHaveValue(/barbart\.ca\/paintings\/first-thaw/);
+  await page.locator("#de-sold").check();
+  await expect(words).toHaveValue(/^Sold — “First Thaw”/);
+  await expect(words).not.toHaveValue(/CAD/);
   // Changing the title updates the text
   await page.locator("#de-title").fill("Thaw Remix");
   await expect(words).toHaveValue(/“Thaw Remix”/);
   // until the text is edited by hand, after which it stays.
   await words.fill("My own words");
+  await page.locator("#de-sold").uncheck();
   await page.locator("#de-title").fill("Thaw Again");
   await expect(words).toHaveValue("My own words");
   await page.locator("#de-share-copy").click();

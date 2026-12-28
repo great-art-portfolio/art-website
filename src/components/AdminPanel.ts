@@ -2775,10 +2775,16 @@ function wireEmailPreview(): void {
     return;
   let timer: number | null = null;
   let previewGen = 0;
+  const clearPreview = () => {
+    boxEl.hidden = true;
+    subjectEl.textContent = "";
+    if (bodyEl instanceof HTMLIFrameElement) bodyEl.removeAttribute("srcdoc");
+  };
   const paint = (
     preview: { subject: string; text: string; html: string } | null,
   ): void => {
     if (preview === null || !(bodyEl instanceof HTMLIFrameElement)) {
+      clearPreview();
       fallbackEl.hidden = false;
       return;
     }
@@ -2825,6 +2831,10 @@ function wireEmailPreview(): void {
       field.dataset.previewWired = "1";
       field.addEventListener("input", () => {
         if (timer !== null) window.clearTimeout(timer);
+        // An older response can arrive during the debounce itself.
+        previewGen++;
+        clearPreview();
+        fallbackEl.hidden = true;
         timer = window.setTimeout(refresh, 300);
       });
     }

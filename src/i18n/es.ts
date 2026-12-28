@@ -138,6 +138,9 @@ export const es: Strings = {
   paintingClient: {
     sending: "Enviando…",
     sent: "Gracias — su mensaje fue enviado a la artista.",
+    unsentChanges: "Sus cambios no se han enviado.",
+    earlierSent:
+      "Se envió su mensaje anterior. Vuelva a enviarlo para compartir los cambios.",
     savedOffline:
       "Mensaje guardado en este dispositivo. Volveremos a intentar enviarlo automáticamente cuando tengas conexión.",
     finishCheck:

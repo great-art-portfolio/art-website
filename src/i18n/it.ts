@@ -138,6 +138,9 @@ export const it: Strings = {
   paintingClient: {
     sending: "Invio in corso…",
     sent: "Grazie — il tuo messaggio è stato inviato all’artista.",
+    unsentChanges: "Le modifiche non sono state inviate.",
+    earlierSent:
+      "Il messaggio precedente è stato inviato. Invialo di nuovo per condividere le modifiche.",
     savedOffline:
       "Messaggio salvato su questo dispositivo. Riproveremo automaticamente quando sarai online.",
     finishCheck:

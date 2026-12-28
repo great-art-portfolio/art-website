@@ -616,6 +616,11 @@ test("losing signal before opening Interested still saves and retries the note",
   await expect(form.locator("#inquiry-status")).toContainText(
     "Saved on this device",
   );
+  const revised = "Can you ship it instead?";
+  await form.locator("textarea").fill(revised);
+  await expect(form.locator("#inquiry-status")).toContainText(
+    "changes haven’t been sent",
+  );
   const notes: unknown[] = [];
   await context.route("**/api/inquiries", (route) => {
     notes.push(route.request().postDataJSON());
@@ -623,13 +628,20 @@ test("losing signal before opening Interested still saves and retries the note",
   });
   await context.setOffline(false);
   await expect(form.locator("#inquiry-status")).toContainText(
-    "sent to the artist",
+    "earlier note was sent",
   );
   expect(notes[0]).toMatchObject({
     message: "Can I collect it in person?",
     slug: "first-thaw",
     paintingFile: "src/content/paintings/1943x1967.md",
   });
+  await expect(form.locator("textarea")).toHaveValue(revised);
+  await form.locator('button[type="submit"]').click();
+  await expect(form.locator("#inquiry-status")).toContainText(
+    "sent to the artist",
+  );
+  expect(notes).toHaveLength(2);
+  expect(notes[1]).toMatchObject({ message: revised });
   await page.close();
 });
 

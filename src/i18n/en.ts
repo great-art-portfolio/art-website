@@ -146,6 +146,9 @@ export const en = {
   paintingClient: {
     sending: "Sending…",
     sent: "Thanks — your note has been sent to the artist.",
+    unsentChanges: "Your changes haven’t been sent.",
+    earlierSent:
+      "Your earlier note was sent. Send again to share these changes.",
     savedOffline:
       "Saved on this device. We’ll retry automatically when you’re online.",
     finishCheck:

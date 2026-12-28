@@ -231,7 +231,7 @@ function wireComparison() {
         return;
       }
     }
-    if (generation !== current) return;
+    if (generation !== current || !choices.isConnected) return;
     art.style.cssText = option.dataset.art ?? "";
     light.style.cssText = option.dataset.light ?? "";
     image.src = src;

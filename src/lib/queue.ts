@@ -114,7 +114,12 @@ function receipt(value: unknown): void {
     (value.sent ? result.dataset.sent : result.dataset.failed) ?? "";
   if (formStatus && formStatus.dataset.queued === value.id) {
     delete formStatus.dataset.queued;
-    formStatus.textContent = message;
+    if (value.sent && !formStatus.dataset.edited)
+      formStatus.dataset.delivered = "1";
+    formStatus.textContent = value.sent
+      ? (formStatus.dataset.edited ?? message)
+      : message;
+    delete formStatus.dataset.edited;
   } else if (tracked) {
     result.textContent = message;
     result.hidden = false;

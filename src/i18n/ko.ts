@@ -136,6 +136,9 @@ export const ko: Strings = {
   paintingClient: {
     sending: "보내는 중…",
     sent: "감사합니다 — 메시지가 작가에게 전달되었어요.",
+    unsentChanges: "수정한 내용은 아직 전송되지 않았어요.",
+    earlierSent:
+      "수정 전 메시지가 전송됐어요. 수정한 내용을 전달하려면 다시 보내 주세요.",
     savedOffline:
       "이 기기에 저장했어요. 인터넷에 연결되면 자동으로 다시 전송을 시도해요.",
     finishCheck:
