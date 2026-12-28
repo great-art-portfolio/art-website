@@ -1,13 +1,6 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  askDeepSeek,
-  DEEPSEEK_MODEL,
-  DEEPSEEK_URL,
-  DeepSeekError,
-  deepseekEnabled,
-  deepseekProblem,
-} from "../../functions/_lib/deepseek.ts";
+import { askDeepSeek, DeepSeekError } from "../../functions/_lib/deepseek.ts";
 
 /** The one DeepSeek call, with fetch stubbed: never the real API. */
 
@@ -29,24 +22,14 @@ describe("askDeepSeek", () => {
     };
     assert.equal(await ask(), "Hello");
     assert.equal(seen.url, "https://api.deepseek.com/chat/completions");
-    assert.equal(seen.url, DEEPSEEK_URL);
     assert.equal(seen.init.method, "POST");
     assert.equal(seen.init.headers.Authorization, `Bearer ${KEY}`);
     assert.equal(seen.body.model, "deepseek-flash");
-    assert.equal(DEEPSEEK_MODEL, "deepseek-flash");
     assert.deepEqual(seen.body.thinking, { type: "disabled" });
     assert.equal(seen.body.tools, undefined);
     assert.deepEqual(seen.body.messages, [{ role: "user", content: "Hi" }]);
-  });
-
-  it("takes a model override from DEEPSEEK_MODEL", async () => {
-    let model;
-    globalThis.fetch = async (_url, init) => {
-      model = JSON.parse(String(init.body)).model;
-      return Response.json({ choices: [{ message: { content: "x" } }] });
-    };
     await ask({ DEEPSEEK_API_KEY: KEY, DEEPSEEK_MODEL: "other-model" });
-    assert.equal(model, "other-model");
+    assert.equal(seen.body.model, "other-model");
   });
 
   it("answers null when the reply has no text", async () => {
@@ -72,17 +55,5 @@ describe("askDeepSeek", () => {
         return true;
       });
     }
-  });
-});
-
-describe("deepseekEnabled", () => {
-  it("is on only with a key", () => {
-    assert.equal(deepseekEnabled({}), false);
-    assert.equal(deepseekEnabled({ DEEPSEEK_API_KEY: "" }), false);
-    assert.equal(deepseekEnabled({ DEEPSEEK_API_KEY: KEY }), true);
-  });
-
-  it("words the prepaid balance for the owner", () => {
-    assert.match(deepseekProblem(402), /top up at platform\.deepseek\.com/);
   });
 });

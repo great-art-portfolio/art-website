@@ -8,6 +8,8 @@ import {
 
 const square = (inches) => ({ aspect: 1, widthIn: inches, heightIn: inches });
 
+const rectangle = (w, h) => ({ aspect: w / h, widthIn: w, heightIn: h });
+
 describe("galleryTiles", () => {
   it("sizes tiles relative to the collection, even for a pair", () => {
     assert.deepEqual(galleryTiles([square(12), square(30)]), ["normal", "big"]);
@@ -16,14 +18,6 @@ describe("galleryTiles", () => {
     assert.deepEqual(
       galleryTiles([square(24), square(24), square(24), square(48)]),
       ["normal", "normal", "normal", "big"],
-    );
-  });
-
-  it("spans wide photos across two columns, wider still when big", () => {
-    const wide = (w, h) => ({ aspect: w / h, widthIn: w, heightIn: h });
-    assert.deepEqual(
-      galleryTiles([square(12), square(12), wide(24, 12), wide(48, 24)]),
-      ["normal", "normal", "wide", "big-wide"],
     );
   });
 
@@ -39,13 +33,18 @@ describe("galleryTiles", () => {
       "normal",
     ]);
   });
-  it("keeps a tall narrow canvas normal, since its height is capped", () => {
-    const tall = { aspect: 12 / 36, widthIn: 12, heightIn: 36 };
-    assert.deepEqual(galleryTiles([square(12), square(12), tall]), [
-      "normal",
-      "normal",
-      "normal",
+
+  it("spans wide canvases and keeps tall narrow paintings in normal slots", () => {
+    const tiles = galleryTiles([
+      square(12),
+      square(12),
+      square(12),
+      square(12),
+      rectangle(12, 36),
+      rectangle(24, 12),
+      rectangle(48, 24),
     ]);
+    assert.deepEqual(tiles.slice(-3), ["normal", "wide", "big-wide"]);
   });
 });
 
@@ -65,7 +64,6 @@ describe("desktopSlots", () => {
     if (sum > 0) out.push(sum);
     return out;
   };
-  const wide = (w, h) => ({ aspect: w / h, widthIn: w, heightIn: h });
 
   it("repeats the stagger for paintings of one size", () => {
     const ten = Array.from({ length: 10 }, () => square(12));
@@ -83,20 +81,24 @@ describe("desktopSlots", () => {
     assert.deepEqual(spans(n(9)).slice(-2), [6, 6]);
   });
 
-  it("puts the next small painting beside a big one", () => {
+  it("pairs a large canvas with a small one unless it needs the whole row", () => {
     const items = [square(12), square(12), square(30), square(12), square(12)];
     assert.deepEqual(spans(items), [7, 5, 8, 4, 6]);
+    assert.deepEqual(
+      spans([square(12), square(12), rectangle(48, 24)]),
+      [7, 5, 12],
+    );
   });
 
   it("never leaves a hole when big and wide paintings bunch up", () => {
     const items = [
       square(12),
-      wide(36, 12),
-      wide(36, 12),
-      wide(36, 12),
+      rectangle(36, 12),
+      rectangle(36, 12),
+      rectangle(36, 12),
       square(6),
       square(40),
-      wide(48, 24),
+      rectangle(48, 24),
       square(12),
       square(12),
       square(12),
@@ -107,10 +109,6 @@ describe("desktopSlots", () => {
   it("gives the larger of a pair the larger slot", () => {
     assert.deepEqual(spans([square(8), square(12), square(12)]), [5, 7, 6]);
     assert.deepEqual(spans([square(12), square(12)]), [7, 5]);
-  });
-
-  it("gives a big wide canvas the whole row", () => {
-    assert.deepEqual(spans([square(12), square(12), wide(48, 24)]), [7, 5, 12]);
   });
 });
 

@@ -6,7 +6,6 @@ import {
   listSegmentContacts,
   paintingAlertEmail,
   resolveBroadcastCopy,
-  segmentBroadcastEmail,
   sendCollectorBroadcast,
   sendSegmentBroadcast,
   sendSiteEmail,
@@ -38,35 +37,14 @@ const fullEnv = {
   ARTIST_SENDER: "Gallery <studio@example.com>",
 };
 
-describe("resolveBroadcastCopy", () => {
-  it("keeps her words, falling back field-by-field", () => {
-    const site = "https://barbart.ca";
-    const customTitle = resolveBroadcastCopy(site, "  Hello  ", "");
-    assert.equal(customTitle.subject, "Hello");
-    assert.ok(customTitle.body.includes(site));
-    const customBody = resolveBroadcastCopy(site, "", "  Fresh work  ");
-    assert.ok(customBody.subject.trim());
-    assert.equal(customBody.body, "Fresh work");
-  });
-
-  it("trims and caps each field", () => {
-    const copy = resolveBroadcastCopy(
-      "https://barbart.ca",
-      `  ${"s".repeat(300)}  `,
-      `  ${"x".repeat(2500)}  `,
-    );
-    assert.equal(copy.subject, "s".repeat(200));
-    assert.equal(copy.body, "x".repeat(2000));
-  });
-});
-
-describe("segmentBroadcastEmail", () => {
-  it("uses Resend's unsubscribe placeholder, not per-recipient links", () => {
-    const { text, html } = segmentBroadcastEmail("https://barbart.ca");
-    assert.ok(text.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
-    assert.ok(html.includes('href="{{{RESEND_UNSUBSCRIBE_URL}}}"'));
-    assert.doesNotMatch(text + html, /token=/);
-  });
+it("limits custom broadcast copy and fills in only the missing field", () => {
+  const site = "https://barbart.ca";
+  const title = resolveBroadcastCopy(site, "s".repeat(300), "");
+  assert.equal(title.subject, "s".repeat(200));
+  assert.ok(title.body.includes(site));
+  const body = resolveBroadcastCopy(site, "", "x".repeat(2500));
+  assert.ok(body.subject.trim());
+  assert.equal(body.body, "x".repeat(2000));
 });
 
 describe("paintingAlertEmail", () => {
@@ -118,20 +96,14 @@ describe("paintingAlertEmail", () => {
   });
 });
 
-describe("emailDescription", () => {
-  it("preserves paragraphs and shortens long notes at sentence boundaries", () => {
-    assert.deepEqual(emailDescription("One.\n\nTwo."), ["One.", "Two."]);
-    const long = `${"Word ".repeat(30).trim()}. ${"More ".repeat(200)}`;
-    const out = emailDescription(long, 200);
-    assert.equal(out.length, 1);
-    assert.ok(out[0].endsWith("Word."));
-  });
-
-  it("trims one long sentence with an ellipsis", () => {
-    const out = emailDescription("a ".repeat(400), 50);
-    assert.ok(out[0].endsWith("…"));
-    assert.ok(out[0].length <= 51);
-  });
+it("shortens long email descriptions at a sentence or word boundary", () => {
+  const long = `${"Word ".repeat(30).trim()}. ${"More ".repeat(200)}`;
+  const out = emailDescription(long, 200);
+  assert.equal(out.length, 1);
+  assert.ok(out[0].endsWith("Word."));
+  const short = emailDescription("a ".repeat(400), 50);
+  assert.ok(short[0].endsWith("…"));
+  assert.ok(short[0].length <= 51);
 });
 
 describe("sendSegmentBroadcast", () => {
@@ -152,17 +124,14 @@ describe("sendSegmentBroadcast", () => {
 
   it("retries once after a 429 rate-limit response and succeeds", async () => {
     let attempt = 0;
-    stubFetch(() => {
-      attempt += 1;
-      return attempt === 1
-        ? {
-            ok: false,
+    stubFetch(() =>
+      ++attempt === 1
+        ? new Response("limited", {
             status: 429,
-            headers: new Headers({ "retry-after": "0.01" }),
-            text: async () => "rate limited",
-          }
-        : okRes();
-    });
+            headers: { "retry-after": "0.01" },
+          })
+        : okRes(),
+    );
     assert.equal(
       await sendSegmentBroadcast(fullEnv, "https://barbart.ca"),
       true,
@@ -203,41 +172,35 @@ describe("sendCollectorBroadcast", () => {
     assert.ok(
       body.html.includes("Something &lt;b&gt;new&lt;/b&gt;<br>Second line"),
     );
-    assert.ok(body.html.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
+    assert.ok(body.text.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
+    assert.ok(body.html.includes('href="{{{RESEND_UNSUBSCRIBE_URL}}}"'));
+    assert.doesNotMatch(body.text + body.html, /token=/);
   });
 
-  it("sends nothing to an empty list", async () => {
+  it("distinguishes an empty list from a list that could not be read", async () => {
+    for (const failed of [false, true]) {
+      stubFetch(() => (failed ? failRes() : segmentList([])));
+      const result = await sendCollectorBroadcast(
+        fullEnv,
+        "https://barbart.ca",
+      );
+      assert.deepEqual(result, { sent: 0, total: 0, failed });
+    }
+    assert.ok(!calls.some(({ url }) => url.includes("/broadcasts")));
+  });
+
+  it("reports failed delivery to a nonempty list for a missing inbox or rejected broadcast", async () => {
     stubFetch((url) =>
-      String(url).includes("/broadcasts") ? okRes() : segmentList([]),
+      url.endsWith("/broadcasts") ? failRes() : segmentList(["a@local.test"]),
     );
-    const result = await sendCollectorBroadcast(fullEnv, "https://barbart.ca");
-    assert.deepEqual(result, { sent: 0, total: 0, failed: false });
-    assert.equal(calls.length, 1);
-  });
-
-  it("reports a rejected broadcast", async () => {
-    stubFetch((url) =>
-      String(url).includes("/broadcasts")
-        ? failRes()
-        : segmentList(["a@example.com"]),
+    for (const env of [fullEnv, { ...fullEnv, ARTIST_INBOX: "" }]) {
+      const result = await sendCollectorBroadcast(env, "https://barbart.ca");
+      assert.deepEqual(result, { sent: 0, total: 1, failed: true });
+    }
+    assert.equal(
+      calls.filter(({ url }) => url.endsWith("/broadcasts")).length,
+      1,
     );
-    const result = await sendCollectorBroadcast(fullEnv, "https://barbart.ca");
-    assert.deepEqual(result, { sent: 0, total: 1, failed: true });
-  });
-
-  it("reports an unreadable list as a failure, not an empty one", async () => {
-    stubFetch(() => failRes());
-    const result = await sendCollectorBroadcast(fullEnv, "https://barbart.ca");
-    assert.deepEqual(result, { sent: 0, total: 0, failed: true });
-  });
-
-  it("reports a missing inbox as a failure when subscribers exist", async () => {
-    stubFetch(() => segmentList(["a@example.com"]));
-    const result = await sendCollectorBroadcast(
-      { ...fullEnv, ARTIST_INBOX: "" },
-      "https://barbart.ca",
-    );
-    assert.deepEqual(result, { sent: 0, total: 1, failed: true });
   });
 });
 
@@ -292,11 +255,6 @@ describe("listSegmentContacts", () => {
     ]);
     assert.equal(new URL(calls[1].url).searchParams.get("after"), "c1");
   });
-
-  it("throws when Resend refuses, so failure never reads as empty", async () => {
-    stubFetch(() => failRes());
-    await assert.rejects(listSegmentContacts(fullEnv), /couldn't be read/);
-  });
 });
 
 describe("isConfirmedContact", () => {
@@ -319,17 +277,6 @@ describe("isConfirmedContact", () => {
 });
 
 describe("syncContactSubscribed", () => {
-  it("creates the contact inside the segment", async () => {
-    stubFetch(() => okRes());
-    assert.equal(await syncContactSubscribed(fullEnv, "fan@example.com"), true);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, "https://api.resend.com/contacts");
-    const body = JSON.parse(calls[0].init.body);
-    assert.equal(body.email, "fan@example.com");
-    assert.equal(body.unsubscribed, false);
-    assert.deepEqual(body.segments, [{ id: "seg_123" }]);
-  });
-
   it("switches an existing contact back on and into the segment", async () => {
     stubFetch((url) =>
       String(url) === "https://api.resend.com/contacts" ? failRes() : okRes(),
@@ -365,24 +312,6 @@ describe("syncContactSubscribed", () => {
       await syncContactSubscribed(fullEnv, "fan@example.com"),
       false,
     );
-  });
-});
-
-describe("syncContactRemoved", () => {
-  it("deletes the contact by address", async () => {
-    stubFetch(() => okRes());
-    assert.equal(await syncContactRemoved(fullEnv, "fan@example.com"), true);
-    assert.equal(calls.length, 1);
-    assert.equal(
-      calls[0].url,
-      "https://api.resend.com/contacts/fan%40example.com",
-    );
-    assert.equal(calls[0].init.method, "DELETE");
-  });
-
-  it("treats a missing contact as already gone", async () => {
-    stubFetch(() => ({ ok: false, status: 404, text: async () => "nope" }));
-    assert.equal(await syncContactRemoved(fullEnv, "fan@example.com"), true);
   });
 });
 

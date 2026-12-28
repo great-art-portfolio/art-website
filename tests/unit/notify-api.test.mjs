@@ -22,8 +22,12 @@ const call = (body) =>
   });
 
 describe("POST /api/notify", () => {
-  it("answers with what the email reached, and nothing about browsers", async () => {
-    // No mail configured: it reports an unsent email instead of failing.
+  it("sends nothing when email is unconfigured or switched off", async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.error();
+    };
     const res = await call({ email: true });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), {
@@ -32,14 +36,9 @@ describe("POST /api/notify", () => {
       scheduled: false,
       failed: false,
     });
-  });
-
-  it("sends nothing when the email is switched off", async () => {
-    globalThis.fetch = async () => {
-      throw new Error("no call expected");
-    };
-    const res = await call({ email: false });
-    assert.deepEqual(await res.json(), { emailed: false, emailTotal: 0 });
+    const off = await call({ email: false });
+    assert.deepEqual(await off.json(), { emailed: false, emailTotal: 0 });
+    assert.equal(calls, 0);
   });
 
   it("needs the studio's sign-in", async () => {

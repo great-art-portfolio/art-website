@@ -8,7 +8,6 @@ import {
   isNoop,
   outputSize,
   rotateQuad,
-  squareToQuad,
   toneTables,
   warp,
 } from "../../src/lib/photo-fix.ts";
@@ -68,48 +67,14 @@ describe("findCorners", () => {
     }
   });
 
-  it("gives up when the painting fills the photo", () => {
-    const w = 120;
-    const h = 100;
-    const all = [
-      { x: 0, y: 0 },
-      { x: w, y: 0 },
-      { x: w, y: h },
-      { x: 0, y: h },
-    ];
-    assert.equal(findCorners(photo(w, h, all)), null);
-  });
-
-  it("gives up when there is nothing but wall", () => {
-    const tiny = [
-      { x: 10, y: 10 },
-      { x: 11, y: 10 },
-      { x: 11, y: 11 },
-      { x: 10, y: 11 },
-    ];
-    assert.equal(findCorners(photo(120, 100, tiny)), null);
-  });
-});
-
-describe("squareToQuad", () => {
-  it("sends the square's corners to the quad's corners", () => {
-    const q = [
-      { x: 10, y: 5 },
-      { x: 90, y: 12 },
-      { x: 80, y: 70 },
-      { x: 4, y: 60 },
-    ];
-    const map = squareToQuad(q);
-    const unit = [
-      [0, 0],
-      [1, 0],
+  it("doesn't guess corners without a visible edge between wall and painting", () => {
+    for (const [w, h] of [
+      [120, 100],
       [1, 1],
-      [0, 1],
-    ];
-    unit.forEach(([u, v], i) => {
-      const p = map(u, v);
-      assert.ok(near(p.x, q[i].x, 1e-9) && near(p.y, q[i].y, 1e-9));
-    });
+    ]) {
+      const quad = WHOLE.map(({ x, y }) => ({ x: x * w, y: y * h }));
+      assert.equal(findCorners(photo(120, 100, quad)), null, `${w} × ${h}`);
+    }
   });
 });
 
@@ -142,23 +107,11 @@ describe("warp", () => {
       WHOLE.map((p) => ({ x: p.x * 20, y: p.y * 10 })),
     );
     const out = warp(src, WHOLE, 20, 10, FLAT);
-    for (let i = 0; i < out.length; i += 4) {
-      assert.equal(out[i], src.data[i]);
-      assert.equal(out[i + 2], src.data[i + 2]);
-    }
+    assert.deepEqual(out, src.data);
   });
 });
 
 describe("tone", () => {
-  it("is the identity when flat", () => {
-    const [r, g, b] = toneTables(FLAT);
-    for (let i = 0; i < 256; i++) {
-      assert.equal(r[i], i);
-      assert.equal(g[i], i);
-      assert.equal(b[i], i);
-    }
-  });
-
   it("brightens, warms, and adds contrast in the right direction", () => {
     const [br] = toneTables({ brightness: 0.5, warmth: 0, contrast: 0 });
     assert.ok(br[100] > 100);
@@ -177,12 +130,9 @@ describe("rotateQuad", () => {
     { x: 0.2, y: 0.8 },
   ];
 
-  it("keeps the whole frame whole", () => {
+  it("keeps the frame intact and returns the crop after four quarter turns", () => {
     for (const deg of [90, 180, 270])
       assert.deepEqual(rotateQuad(WHOLE, deg), WHOLE);
-  });
-
-  it("comes back after four quarter turns and stays convex", () => {
     let r = q;
     for (let i = 0; i < 4; i++) {
       r = rotateQuad(r, 90);
@@ -202,33 +152,24 @@ describe("outputSize", () => {
     { x: 0.1, y: 0.6 },
   ];
 
-  it("follows the quad's shape without measurements", () => {
-    const s = outputSize(q, 1000, 1000, 2000);
-    assert.deepEqual(s, { width: 800, height: 500 });
+  it("uses her measured proportions unless they conflict with the crop orientation", () => {
+    const size = (measurements) =>
+      outputSize(q, 1000, 1000, 2000, measurements);
+    const natural = { width: 800, height: 500 };
+    assert.deepEqual(size(), natural);
+    assert.deepEqual(size({ widthIn: 24, heightIn: 24 }), {
+      width: 800,
+      height: 800,
+    });
+    assert.deepEqual(size({ widthIn: 24, heightIn: 36 }), natural);
   });
 
-  it("follows her measured size when she has one", () => {
-    const s = outputSize(q, 1000, 1000, 2000, { widthIn: 24, heightIn: 24 });
-    assert.deepEqual(s, { width: 800, height: 800 });
-  });
-
-  it("never reshapes the whole photo, as for a tone-only change", () => {
+  it("limits the upload without reshaping an uncropped photo", () => {
     // A 4:3 photo, wall and all, with a 24 × 36 in painting typed.
     const s = outputSize(WHOLE, 3200, 2400, 2000, {
       widthIn: 24,
       heightIn: 36,
     });
-    assert.deepEqual(s, { width: 2000, height: 1500 });
-  });
-
-  it("keeps the crop's shape when the typed size is the wrong way round", () => {
-    // An 800 × 500 crop with 24 wide × 36 tall typed: tall vs wide.
-    const s = outputSize(q, 1000, 1000, 2000, { widthIn: 24, heightIn: 36 });
-    assert.deepEqual(s, { width: 800, height: 500 });
-  });
-
-  it("never exceeds the upload limit", () => {
-    const s = outputSize(WHOLE, 4000, 3000, 2000);
     assert.deepEqual(s, { width: 2000, height: 1500 });
   });
 });

@@ -31,34 +31,16 @@ function stubSiteverify(answer) {
 }
 
 describe("turnstileOk", () => {
-  it("passes without a secret (honeypot-only local/dev)", async () => {
+  it("allows a missing secret only when running locally", async () => {
     assert.equal(await turnstileOk({}, "", null), true);
-  });
-
-  it("refuses without a secret once deployed, but not on this machine", async () => {
-    const at = (url) => new Request(url, { method: "POST" });
-    assert.equal(
-      await turnstileOk({}, "", null, at("https://barbart.ca/api/inquiries")),
-      false,
-    );
-    assert.equal(
-      await turnstileOk(
-        {},
-        "",
-        null,
-        at("https://branch.art-website-cm4.pages.dev/api/inquiries"),
-      ),
-      false,
-    );
-    assert.equal(
-      await turnstileOk(
-        {},
-        "",
-        null,
-        at("http://127.0.0.1:4331/api/inquiries"),
-      ),
-      true,
-    );
+    for (const [origin, allowed] of [
+      ["https://barbart.ca", false],
+      ["https://branch.art-website-cm4.pages.dev", false],
+      ["http://127.0.0.1:4331", true],
+    ]) {
+      const req = new Request(origin + "/api/inquiries", { method: "POST" });
+      assert.equal(await turnstileOk({}, "", null, req), allowed, origin);
+    }
   });
 
   it("rejects empty and oversize tokens before calling siteverify", async () => {
@@ -73,27 +55,12 @@ describe("turnstileOk", () => {
     assert.equal(called, 0);
   });
 
-  it("passes when siteverify succeeds", async () => {
-    stubSiteverify({
-      success: true,
-      hostname: "barbart.ca",
-      action: "inquiry",
-    });
-    assert.equal(
-      await turnstileOk({ TURNSTILE_SECRET_KEY: "shh" }, "tok", "1.2.3.4"),
-      true,
-    );
-  });
-
-  it("fails when siteverify rejects", async () => {
-    stubSiteverify({
-      success: false,
-      "error-codes": ["invalid-input-response"],
-    });
-    assert.equal(
-      await turnstileOk({ TURNSTILE_SECRET_KEY: "shh" }, "bogus", null),
-      false,
-    );
+  it("requires a successful verification from Cloudflare", async () => {
+    const env = { TURNSTILE_SECRET_KEY: "shh" };
+    for (const success of [true, false]) {
+      stubSiteverify({ success, hostname: "barbart.ca", action: "inquiry" });
+      assert.equal(await turnstileOk(env, "tok", "1.2.3.4"), success);
+    }
   });
 
   it("fails closed on network errors", async () => {

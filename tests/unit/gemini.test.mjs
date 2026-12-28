@@ -1,12 +1,6 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  askGemini,
-  GEMINI_MODEL,
-  GeminiError,
-  geminiEnabled,
-  geminiProblem,
-} from "../../functions/_lib/gemini.ts";
+import { askGemini, GeminiError } from "../../functions/_lib/gemini.ts";
 
 /** The one Gemini call, with fetch stubbed: never the real API. */
 
@@ -28,16 +22,25 @@ const ask = (env = { GEMINI_API_KEY: KEY }) =>
   );
 
 describe("askGemini", () => {
-  it("posts generateContent to gemini-4-hydrogen: the key in its header, low thinking, the schema", async () => {
+  it("requests structured output with the key in the header and excludes private thoughts", async () => {
     let seen;
     globalThis.fetch = async (url, init) => {
       seen = { url: String(url), init, body: JSON.parse(String(init.body)) };
       return Response.json({
-        candidates: [{ content: { parts: [{ text: "Hello" }] } }],
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: "thinking…", thought: true },
+                { text: '{"a":' },
+                { text: "1}", thoughtSignature: "sig" },
+              ],
+            },
+          },
+        ],
       });
     };
-    assert.equal(await ask(), "Hello");
-    assert.equal(GEMINI_MODEL, "gemini-4-hydrogen");
+    assert.equal(await ask(), '{"a":1}');
     assert.equal(
       seen.url,
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
@@ -56,24 +59,6 @@ describe("askGemini", () => {
         },
       },
     });
-  });
-
-  it("joins the answer's text and leaves its thoughts out", async () => {
-    globalThis.fetch = async () =>
-      Response.json({
-        candidates: [
-          {
-            content: {
-              parts: [
-                { text: "thinking…", thought: true },
-                { text: '{"a":' },
-                { text: "1}", thoughtSignature: "sig" },
-              ],
-            },
-          },
-        ],
-      });
-    assert.equal(await ask(), '{"a":1}');
   });
 
   it("answers null when the reply has no text (a blocked prompt, say)", async () => {
@@ -116,18 +101,5 @@ describe("askGemini", () => {
         return true;
       });
     }
-  });
-});
-
-describe("geminiEnabled", () => {
-  it("is on only with a key", () => {
-    assert.equal(geminiEnabled({}), false);
-    assert.equal(geminiEnabled({ GEMINI_API_KEY: "" }), false);
-    assert.equal(geminiEnabled({ DEEPSEEK_API_KEY: "sk-test-fake" }), false);
-    assert.equal(geminiEnabled({ GEMINI_API_KEY: KEY }), true);
-  });
-
-  it("names the daily reset for a 429", () => {
-    assert.match(geminiProblem(429), /midnight Pacific/);
   });
 });

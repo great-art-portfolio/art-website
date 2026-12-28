@@ -17,6 +17,7 @@ describe("metaDescription", () => {
     );
     assert.equal(metaDescription("  ", "A teal painting"), "A teal painting");
   });
+
   it("cuts long text at a sentence end", () => {
     const a =
       "Layers of deep teal and green crossed by fine pale lines, like rain.";
@@ -26,6 +27,7 @@ describe("metaDescription", () => {
     assert.ok(out.endsWith("."));
     assert.ok(out.startsWith(a));
   });
+
   it("cuts at a word with an ellipsis when no sentence ends early", () => {
     const out = metaDescription("word ".repeat(60), "");
     assert.ok(out.length <= 161);
@@ -65,19 +67,13 @@ it("splitting out sold work preserves the order within each group", () => {
   });
 });
 
-describe("isTitleTaken", () => {
+it("detects conflicting buyer links while letting a painting keep its own", () => {
   const taken = ["Prairie Moon", "Night Reeds"];
-
-  it("compares buyer links across punctuation and case", () => {
-    assert.equal(isTitleTaken(taken, "prairie moon!", null), true);
-    assert.equal(isTitleTaken(taken, "Night—Reeds", null), true);
-    assert.equal(isTitleTaken(taken, "First Thaw", null), false);
-  });
-
-  it("exempts the painting being renamed", () => {
-    assert.equal(isTitleTaken(taken, "Prairie Moon", "prairie-moon"), false);
-    assert.equal(isTitleTaken(taken, "Night Reeds", "prairie-moon"), true);
-  });
+  assert.equal(isTitleTaken(taken, "prairie moon!", null), true);
+  assert.equal(isTitleTaken(taken, "Night—Reeds", null), true);
+  assert.equal(isTitleTaken(taken, "First Thaw", null), false);
+  assert.equal(isTitleTaken(taken, "Prairie Moon", "prairie-moon"), false);
+  assert.equal(isTitleTaken(taken, "Night Reeds", "prairie-moon"), true);
 });
 
 describe("slugifyTitle", () => {

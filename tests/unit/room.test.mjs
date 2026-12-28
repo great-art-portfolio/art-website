@@ -26,7 +26,13 @@ describe("roomLayout", () => {
       [36, 16],
       [30, 40],
     ]) {
-      const a = artPx(roomLayout(w, h));
+      const l = roomLayout(w, h);
+      const a = artPx(l);
+      // The light box spans the whole render, offset by the painting.
+      assert.ok(Math.abs((l.light.width * l.art.width) / 100 - 100) < 0.01);
+      assert.ok(
+        Math.abs((-l.light.left * l.art.width) / 100 - l.art.left) < 0.01,
+      );
       assert.ok(Math.abs(a.width - w * inchPx) < 0.1);
       assert.ok(Math.abs(a.height - h * inchPx) < 0.1);
       assert.ok(Math.abs(a.left + a.width / 2 - ROOM.wallOriginX) < 0.1);
@@ -34,42 +40,33 @@ describe("roomLayout", () => {
       assert.ok(Math.abs(bottomM - (ROOM.sofaTopM + 9 * 0.0254)) < 0.001);
     }
   });
-  function assertInsideRender({ stage }) {
-    const left = (-stage.left / stage.width) * 100;
-    const top = (-stage.top / stage.height) * 100;
-    assert.ok(left >= -0.01 && top >= -0.01);
-    assert.ok(left + 10000 / stage.width <= 100.01);
-    assert.ok(top + 10000 / stage.height <= 100.01);
-  }
-  it("crops inside the render, wider for a big painting", () => {
+
+  it("keeps crops inside the room at different canvas sizes and photo shapes", () => {
     const small = roomLayout(12, 12);
     const big = roomLayout(60, 40);
-    assertInsideRender(small);
-    assertInsideRender(big);
     assert.ok(big.stage.width < small.stage.width);
-  });
-  it("lines the light map up with the render", () => {
-    const l = roomLayout(24, 24);
-    // The light box spans the whole render, offset by the painting.
-    assert.ok(Math.abs((l.light.width * l.art.width) / 100 - 100) < 0.01);
-    assert.ok(
-      Math.abs((-l.light.left * l.art.width) / 100 - l.art.left) < 0.01,
-    );
-  });
-  it("crops to the photo's shape, inside the render", () => {
-    for (const aspect of [0.75, 1, 1.25, 2.2]) {
-      const l = roomLayout(24, 24, aspect);
-      assert.equal(l.aspect, aspect);
+    const crops = [0.75, 1, 1.25, 2.2].map((aspect) => {
+      const crop = roomLayout(24, 24, aspect);
+      assert.equal(crop.aspect, aspect);
+      return crop;
+    });
+    for (const { stage, aspect } of [small, big, ...crops]) {
+      const left = (-stage.left / stage.width) * 100;
+      const top = (-stage.top / stage.height) * 100;
+      assert.ok(left >= -0.01 && top >= -0.01);
+      assert.ok(left + 10000 / stage.width <= 100.01);
+      assert.ok(top + 10000 / stage.height <= 100.01);
       // The render in crop percent keeps the render's own shape.
-      const renderAspect = (l.stage.width * aspect) / l.stage.height;
+      const renderAspect = (stage.width * aspect) / stage.height;
       assert.ok(Math.abs(renderAspect - ROOM.width / ROOM.height) < 0.01);
-      assertInsideRender(l);
     }
   });
+
   it("skips paintings without a size", () => {
     assert.equal(roomLayout(0, 24), null);
     assert.equal(roomLayout(Number.NaN, 24), null);
   });
+
   it("has its assets and a sensible sofa", () => {
     for (const f of ["1000", "1600", "2000", "light"])
       assert.ok(

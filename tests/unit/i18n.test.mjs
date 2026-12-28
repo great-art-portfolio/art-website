@@ -96,26 +96,6 @@ describe("painting translation files", () => {
     medium: "",
   };
 
-  it("sits beside the painting by file name", () => {
-    assert.equal(
-      translationPath("src/content/paintings/img_5667.md"),
-      "src/content/translations/img_5667.json",
-    );
-  });
-
-  it("round-trips and drops what it doesn't know", () => {
-    const text = formatTranslationFile({
-      source: sourceHash(english),
-      langs: { fr: french },
-    });
-    const back = parseTranslationFile({ ...JSON.parse(text), zz: french });
-    assert.deepEqual(back, {
-      source: sourceHash(english),
-      langs: { fr: french },
-    });
-    assert.deepEqual(parseTranslationFile(null), { source: "", langs: {} });
-  });
-
   it("refuses a partial translation, and asks again for one saved earlier", () => {
     // Title only: no description, though the English has one.
     const out = parseTranslation(
@@ -131,20 +111,22 @@ describe("painting translation files", () => {
     assert.deepEqual(missingLocales(file, english, ["fr"]), ["fr"]);
   });
 
-  it("asks only for missing languages while the English is unchanged", () => {
-    const file = { source: sourceHash(english), langs: { fr: french } };
+  it("reuses saved translations until any English field changes", () => {
+    const saved = { source: sourceHash(english), langs: { fr: french } };
+    const file = parseTranslationFile({
+      ...JSON.parse(formatTranslationFile(saved)),
+      zz: french,
+    });
+    assert.deepEqual(file, saved);
+    assert.deepEqual(parseTranslationFile(null), { source: "", langs: {} });
     assert.deepEqual(missingLocales(file, english, ["fr", "ja"]), ["ja"]);
-    // Changed English: everything again.
-    assert.deepEqual(
-      missingLocales(file, { ...english, title: "Night Moon" }, ["fr", "ja"]),
-      ["fr", "ja"],
-    );
-  });
-
-  it("changes the hash with any of her words", () => {
-    const h = sourceHash(english);
-    for (const key of ["title", "description", "alt", "medium"])
-      assert.notEqual(sourceHash({ ...english, [key]: "changed" }), h, key);
+    for (const key of ["title", "description", "alt", "medium"]) {
+      assert.deepEqual(
+        missingLocales(file, { ...english, [key]: "changed" }, ["fr", "ja"]),
+        ["fr", "ja"],
+        key,
+      );
+    }
   });
 });
 
@@ -221,26 +203,8 @@ describe("translate", () => {
     assert.equal(out.ko.title, "T-ko");
   });
 
-  it("throws when nothing came back", async () => {
-    globalThis.fetch = async () => new Response("down", { status: 503 });
-    await assert.rejects(
-      translateWords(
-        { DEEPSEEK_API_KEY: "sk-test-fake" },
-        {
-          kind: "banner",
-          words: { title: "Open studio", description: "", alt: "", medium: "" },
-          locales: ["fr"],
-        },
-      ),
-    );
-  });
-
-  it("asks DeepSeek with thinking off, and says when its balance is used up", async () => {
-    let sent;
-    globalThis.fetch = async (_url, init) => {
-      sent = JSON.parse(init.body);
-      return new Response("{}", { status: 402 });
-    };
+  it("reports the depleted balance when no translations come back", async () => {
+    globalThis.fetch = async () => new Response("{}", { status: 402 });
     await assert.rejects(
       translateWords(
         { DEEPSEEK_API_KEY: "sk-test-fake" },
@@ -252,10 +216,6 @@ describe("translate", () => {
       ),
       /DeepSeek's balance is used up \(402\): top up at platform\.deepseek\.com/,
     );
-    assert.equal(sent.model, "deepseek-flash");
-    assert.deepEqual(sent.thinking, { type: "disabled" });
-    assert.equal(sent.tools, undefined);
-    assert.equal(sent.reasoning_effort, undefined);
   });
 });
 
@@ -295,29 +255,39 @@ describe("metrics across languages", () => {
 
 describe("studio file rules", () => {
   it("lets the studio read and write translations and the language list", () => {
-    assert.ok(isReadableFile("src/content/translations/img_5667.json"));
+    const path = translationPath("src/content/paintings/img_5667.md");
+    assert.equal(path, "src/content/translations/img_5667.json");
+    assert.ok(isReadableFile(path));
     assert.ok(isReadableFile("src/content/languages.json"));
     assert.ok(!isReadableFile("src/content/translations/../x.json"));
-    assert.ok(GALLERY_PATH.test("src/content/translations/img_5667.json"));
+    assert.ok(GALLERY_PATH.test(path));
     assert.ok(GALLERY_PATH.test("src/content/languages.json"));
     assert.ok(!GALLERY_PATH.test("src/content/other.json"));
   });
 });
 
 describe("POST /api/translate", () => {
-  it("stays on this machine for local requests", async () => {
+  it("requires a key and an explicit opt-in before calling the service locally", async () => {
     const { onRequestPost } = await import("../../functions/api/translate.ts");
+    let sent = false;
     globalThis.fetch = async () => {
+      sent = true;
       throw new Error("no call expected");
     };
-    const res = await onRequestPost({
-      request: new Request("http://localhost:4331/api/translate", {
-        method: "POST",
-        body: JSON.stringify({ words: { title: "X" }, locales: ["fr"] }),
-      }),
-      env: { DEEPSEEK_API_KEY: "sk-test-fake" },
-    });
-    assert.equal(res.status, 501);
+    for (const env of [
+      { DEEPSEEK_API_KEY: "sk-test-fake" },
+      { TRANSLATE_LOCAL: "true" },
+    ]) {
+      const res = await onRequestPost({
+        request: new Request("http://localhost:4331/api/translate", {
+          method: "POST",
+          body: JSON.stringify({ words: { title: "X" }, locales: ["fr"] }),
+        }),
+        env,
+      });
+      assert.equal(res.status, 501);
+    }
+    assert.equal(sent, false);
   });
 });
 

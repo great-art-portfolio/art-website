@@ -1,5 +1,6 @@
-import { describe, it } from "node:test";
+import { it } from "node:test";
 import assert from "node:assert/strict";
+import { unzipSync, strFromU8 } from "fflate";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,12 +40,12 @@ it("leaves the viewer off for dangling, empty or absent model references", () =>
     assert.equal(modelGlbOrEmpty(ref), "");
 });
 
-describe("committed paintings", () => {
+it("every painting has its photos and models at the measured size when supplied", () => {
   const paintings = files.filter((name) => name.endsWith(".md"));
   assert.ok(paintings.length > 0, "expected committed paintings");
   const modelPaths = new Set(models.map((name) => `/models/${name}`));
   for (const file of paintings) {
-    it(`${file} has matching files and a true-size GLB when measured`, () => {
+    assert.doesNotThrow(() => {
       const fm = parsePainting(readFileSync(join(dir, file), "utf8"));
       assert.ok(fm, "Missing frontmatter");
       for (const name of [fm.image, ...(fm.detailPhotos ?? [])])
@@ -84,6 +85,32 @@ describe("committed paintings", () => {
           `axis ${i}: got ${got[i].toFixed(4)}m, want ${want[i].toFixed(4)}m`,
         );
       }
-    });
+    }, file);
+  }
+});
+
+it("every Quick Look model contains its photo and can snap upright to a wall", () => {
+  const files = models.filter((f) => f.endsWith(".usdz"));
+  assert.ok(files.length > 0, "expected committed models");
+  for (const file of files) {
+    assert.doesNotThrow(() => {
+      const usdz = readFileSync(join(root, "public", "models", file));
+      assert.ok(usdz.length > 10_000, "USDZ is not a stub");
+      const zip = unzipSync(usdz);
+      const names = Object.keys(zip);
+      const scene = names.find((n) => n.endsWith("model.usda"));
+      assert.ok(scene, "usdz holds a scene description");
+      const usda = strFromU8(zip[scene]);
+      assert.match(usda, /upAxis = "Y"/);
+      assert.match(usda, /metersPerUnit = 1\b/);
+      // Quick Look rotates even a "vertical" plane anchor (model-viewer#3989).
+      assert.doesNotMatch(
+        usda,
+        /preliminary:(?:anchoring|planeAnchoring):/,
+        "leave placement to Quick Look",
+      );
+      const texture = usda.match(/asset inputs:file = @(?:\.\/)?([^@]+)@/);
+      assert.ok(texture && zip[texture[1]]?.length > 10_000, "embedded photo");
+    }, file);
   }
 });

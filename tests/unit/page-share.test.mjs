@@ -1,27 +1,45 @@
-import { describe, it } from "node:test";
+import { it } from "node:test";
 import assert from "node:assert/strict";
 import { sharePaintingPage, shareText } from "../../src/lib/page-share.ts";
+import { buildShareCaption } from "../../src/lib/share-caption.ts";
 
-describe("shareText", () => {
-  it("names the painting with its buyer price", () => {
-    assert.equal(shareText("First Thaw", 12500), "“First Thaw” — $125 CAD");
-  });
-
-  it("stays bare while priceless, never empty-titled", () => {
-    assert.equal(shareText("First Thaw", 0), "“First Thaw”");
-    assert.equal(shareText("", 0), "this painting");
-  });
+it("builds a studio caption from available details without dangling separators", () => {
+  const bare = {
+    title: "First Thaw",
+    priceLabel: null,
+    meta: "",
+    slug: "first-thaw",
+  };
+  const link = "https://barbart.ca/paintings/first-thaw";
+  const title = "New in the gallery: “First Thaw”";
+  assert.equal(
+    buildShareCaption({
+      ...bare,
+      priceLabel: "$140 CAD",
+      meta: "Oil on canvas",
+    }),
+    `${title} — Oil on canvas — $140 CAD\n${link}`,
+  );
+  assert.equal(buildShareCaption(bare), `${title}\n${link}`);
+  assert.equal(
+    buildShareCaption({ ...bare, title: "", slug: "" }),
+    "New in the gallery: “Untitled”",
+  );
 });
 
-describe("sharePaintingPage", () => {
-  it("fails honestly with no Web Share API around", async () => {
-    assert.equal(
-      await sharePaintingPage({
-        title: "First Thaw",
-        priceCents: 12500,
-        url: "https://barbart.ca/paintings/first-thaw",
-      }),
-      "failed",
-    );
-  });
+it("shares a buyer price only when available and falls back for a blank title", () => {
+  assert.equal(shareText("First Thaw", 12500), "“First Thaw” — $125 CAD");
+  assert.equal(shareText("First Thaw", 0), "“First Thaw”");
+  assert.equal(shareText("", 0), "this painting");
+});
+
+it("reports failure when the Web Share API is unavailable", async () => {
+  assert.equal(
+    await sharePaintingPage({
+      title: "First Thaw",
+      priceCents: 12500,
+      url: "https://barbart.ca/paintings/first-thaw",
+    }),
+    "failed",
+  );
 });

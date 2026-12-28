@@ -17,25 +17,17 @@ describe("parseCommitBody", () => {
     assert.deepEqual(body?.deletes, ["b.md"]);
   });
 
-  it("falls back wrong-typed fields like the old hand checks", () => {
+  it("rejects non-objects and drops malformed fields", () => {
     const body = parseCommitBody({ message: 5, files: "x" });
     assert.equal(body?.message, "");
     assert.deepEqual(body?.inputs, []);
-  });
-
-  it("rejects a non-object body", () => {
     assert.equal(parseCommitBody(null), null);
     assert.equal(parseCommitBody("hi"), null);
   });
 });
 
-describe("parseGitHubDir", () => {
-  it("keeps valid entries and drops the rest", () => {
-    const entries = parseGitHubDir([{ name: "a.md" }, 7, {}]);
-    assert.deepEqual(entries, [{ name: "a.md" }, {}]);
-  });
-
-  it("reads a non-list as empty", () => {
-    assert.deepEqual(parseGitHubDir({ message: "nope" }), []);
-  });
+it("keeps directory entries only from a list", () => {
+  const entries = parseGitHubDir([{ name: "a.md" }, 7, {}]);
+  assert.deepEqual(entries, [{ name: "a.md" }, {}]);
+  assert.deepEqual(parseGitHubDir({ message: "nope" }), []);
 });

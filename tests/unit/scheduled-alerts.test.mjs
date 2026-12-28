@@ -36,46 +36,32 @@ const base = {
   modelUsdz: "",
 };
 
-describe("alerts in the painting file", () => {
-  it("remembers ticked alerts only with a scheduled date", () => {
-    const scheduled = buildMarkdown({
-      ...base,
-      publishOn: "2026-11-01",
-      alertOnPublish: "push,email",
-    });
-    // "push" (browser alerts, since removed) is dropped; email stays.
-    assert.match(scheduled, /^alertOnPublish: "email"$/m);
-    assert.equal(parsePainting(scheduled)?.alertOnPublish, "email");
-    const noDate = buildMarkdown({
-      ...base,
-      publishOn: "",
-      alertOnPublish: "email",
-    });
-    assert.doesNotMatch(noDate, /alertOnPublish/);
+it("keeps email alerts only while the painting is scheduled", () => {
+  const scheduled = buildMarkdown({
+    ...base,
+    publishOn: "2026-11-01",
+    alertOnPublish: "push,email",
   });
-
-  it("follows edits, and clears with the schedule", () => {
-    const md = buildMarkdown({ ...base, publishOn: "2026-11-01" });
-    const edits = {
-      title: "Thaw",
-      price: "100.00",
-      alt: "",
-      description: "Words.",
-      widthIn: "12",
-      heightIn: "12",
-      depthIn: "",
-      medium: "",
-      draft: true,
-      sold: false,
-    };
-    const ticked = patchPainting(md, { ...edits, alertOnPublish: "email" });
-    assert.equal(parsePainting(ticked)?.alertOnPublish, "email");
-    const unticked = patchPainting(ticked, { ...edits, alertOnPublish: "" });
-    assert.equal(parsePainting(unticked)?.alertOnPublish, "");
-    const unscheduled = patchPainting(ticked, { ...edits, publishOn: "" });
-    assert.doesNotMatch(unscheduled, /alertOnPublish/);
-    assert.doesNotMatch(publishDue(ticked), /alertOnPublish/);
+  // "push" (browser alerts, since removed) is dropped; email stays.
+  assert.match(scheduled, /^alertOnPublish: "email"$/m);
+  assert.equal(parsePainting(scheduled)?.alertOnPublish, "email");
+  const noDate = buildMarkdown({
+    ...base,
+    publishOn: "",
+    alertOnPublish: "email",
   });
+  assert.doesNotMatch(noDate, /alertOnPublish/);
+  const edits = parsePainting(scheduled);
+  const unticked = patchPainting(scheduled, { ...edits, alertOnPublish: "" });
+  assert.equal(parsePainting(unticked)?.alertOnPublish, "");
+  const restored = patchPainting(unticked, {
+    ...edits,
+    alertOnPublish: "email",
+  });
+  assert.equal(parsePainting(restored)?.alertOnPublish, "email");
+  const unscheduled = patchPainting(restored, { ...edits, publishOn: "" });
+  assert.doesNotMatch(unscheduled, /alertOnPublish/);
+  assert.doesNotMatch(publishDue(scheduled), /alertOnPublish/);
 });
 
 describe("the workflow's alerts key", () => {
@@ -90,17 +76,9 @@ describe("the workflow's alerts key", () => {
       env,
     });
 
-  it("gets past auth, but announces nothing without a real painting", async () => {
-    // No painting to show: no generic note goes to the whole list.
-    const res = await call({ email: true });
-    assert.equal(res.status, 404);
-  });
-
-  it("can't send custom text", async () => {
+  it("allows only standard alerts for real paintings with the correct key", async () => {
+    assert.equal((await call({ email: true })).status, 404);
     assert.equal((await call({ email: { subject: "x" } })).status, 403);
-  });
-
-  it("is refused when it doesn't match", async () => {
     assert.equal((await call({ email: true }, "guess")).status, 401);
   });
 });
@@ -143,14 +121,11 @@ describe("send-scheduled-alerts", () => {
     assert.deepEqual(bodies, [{ email: true, slug: "first-thaw" }]);
   });
 
-  it("reports a send that was tried and didn't go out", async () => {
+  it("surfaces failed sends and authorization refusals", async () => {
     globalThis.fetch = async () =>
       Response.json({ emailed: false, emailTotal: 12, failed: true });
     const r = await sendAlerts("https://barbart.ca", "nightly", "first-thaw");
     assert.deepEqual(r, { emailed: 0, total: 12, failed: true });
-  });
-
-  it("fails loudly when the site refuses", async () => {
     globalThis.fetch = async () => new Response("no", { status: 401 });
     await assert.rejects(sendAlerts("https://barbart.ca", "nightly"), /401/);
   });

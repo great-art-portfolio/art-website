@@ -17,22 +17,13 @@ import {
   setTrash,
 } from "../../src/lib/painting-edit.ts";
 
-describe("resolveDims", () => {
-  it("honors tape measurements and estimates only missing sides from the photo", () => {
-    const dims = (w, h, d = null) => resolveDims(2000, 1000, w, h, d);
-    assert.deepEqual(dims(20, 20, 1), { w: 20, h: 20, d: 1 });
-    assert.deepEqual(dims(10, null), { w: 10, h: 5, d: 1.5 });
-    assert.deepEqual(dims(null, 36), { w: 72, h: 36, d: 1.5 });
-    assert.deepEqual(dims(null, null), { w: 24, h: 12, d: 1.5 });
-  });
-  it("never divides by zero on a degenerate photo", () => {
-    const dims = resolveDims(0, 0, null, null, null);
-    assert.equal(Number.isFinite(dims.h), true);
-  });
-});
-
-it("model names retain the painting file stem", () => {
-  assert.equal(stemOf("src/content/paintings/IMG_5667.md"), "IMG_5667");
+it("honors tape measurements and estimates only missing sides from the photo", () => {
+  const dims = (w, h, d = null) => resolveDims(2000, 1000, w, h, d);
+  assert.deepEqual(dims(20, 20, 1), { w: 20, h: 20, d: 1 });
+  assert.deepEqual(dims(10, null), { w: 10, h: 5, d: 1.5 });
+  assert.deepEqual(dims(null, 36), { w: 72, h: 36, d: 1.5 });
+  assert.deepEqual(dims(null, null), { w: 24, h: 12, d: 1.5 });
+  assert.ok(Number.isFinite(resolveDims(0, 0, null, null, null).h));
 });
 
 const SAMPLE = `---
@@ -80,17 +71,6 @@ const input = {
 };
 
 describe("editing painting files", () => {
-  it("leaves existing model refs untouched without overrides", () => {
-    const next = patchPainting(SAMPLE, edits);
-    const p = parsePainting(next);
-    assert.equal(p?.image, "2122x2118.jpg");
-    assert.equal(p?.modelGlb, "/models/2122x2118.glb");
-    assert.equal(p?.modelUsdz, "/models/2122x2118.usdz");
-    // Patched files keep the blank line after the frontmatter fence so
-    // format:check passes.
-    assert.match(next, /---\n\nRain over dark water\.\n$/);
-  });
-
   it("a rebuild adds or replaces both model references", () => {
     const bare = SAMPLE.replace(/^model.*\n/gm, "");
     for (const md of [bare, SAMPLE]) {
@@ -127,65 +107,45 @@ describe("editing painting files", () => {
     assert.equal(saved.draft, true);
     assert.equal(saved.widthIn, "30");
     const published = patchPainting(draft, edits);
+    const p = parsePainting(published);
     assert.doesNotMatch(published, /^medium:/m);
-    assert.equal(parsePainting(published).draft, false);
+    assert.equal(p.draft, false);
+    assert.equal(p?.image, "2122x2118.jpg");
+    assert.equal(p?.modelGlb, "/models/2122x2118.glb");
+    assert.equal(p?.modelUsdz, "/models/2122x2118.usdz");
+    assert.match(published, /---\n\nRain over dark water\.\n$/);
   });
 });
 
-describe("buildMarkdown", () => {
-  it("keeps extra photos with a draft, including edits, trash and permanent removal", () => {
-    const detailPhotos = [
-      "detail-" + crypto.randomUUID() + ".jpg",
-      "detail-" + crypto.randomUUID() + ".jpg",
-    ];
-    const md = buildMarkdown({ ...input, detailPhotos });
-    const before = parsePainting(md);
-    assert.deepEqual(before.detailPhotos, detailPhotos);
-    const renamed = patchPainting(md, {
-      ...before,
-      title: "Snow",
-      detailPhotos: undefined,
-    });
-    const trashed = parsePainting(setTrash(renamed, true, "2026-12-22"));
-    assert.deepEqual(trashed.detailPhotos, detailPhotos);
-    assert.deepEqual(paintingFilePaths("x.md", trashed), [
-      "x.md",
-      "src/content/paintings/first-thaw.jpg",
-      ...detailPhotos.map((f) => "src/content/paintings/" + f),
-    ]);
-    const removed = patchPainting(md, { ...before, detailPhotos: [] });
-    assert.doesNotMatch(removed, /detailPhotos/);
-    assert.throws(() =>
-      parsePainting(md.replace(detailPhotos[0], "other.jpg")),
-    );
+it("keeps extra photos with a draft, including edits, trash and permanent removal", () => {
+  const detailPhotos = [
+    "detail-" + crypto.randomUUID() + ".jpg",
+    "detail-" + crypto.randomUUID() + ".jpg",
+  ];
+  const md = buildMarkdown({ ...input, detailPhotos });
+  const before = parsePainting(md);
+  assert.deepEqual(before.detailPhotos, detailPhotos);
+  assert.match(md, /^price: 125\.00$/m);
+  assert.match(md, /---\n\nLate snow\.\n$/);
+  assert.equal(before.title, "First Thaw");
+  assert.equal(before.draft, true);
+  assert.equal(before.medium, "Oil on canvas");
+  assert.equal(before.description, "Late snow.");
+  const renamed = patchPainting(md, {
+    ...before,
+    title: "Snow",
+    detailPhotos: undefined,
   });
-
-  it("writes a complete draft file", () => {
-    const md = buildMarkdown(input);
-    assert.match(md, /^title: "First Thaw"$/m);
-    assert.match(md, /^draft: true$/m);
-    assert.match(md, /^medium: "Oil on canvas"$/m);
-    assert.match(md, /^price: 125\.00$/m);
-    // A blank line after the fence matches prettier and the committed files.
-    assert.match(md, /---\n\nLate snow\.\n$/);
-    const round = parsePainting(md);
-    assert.equal(round.title, "First Thaw");
-    assert.equal(round.draft, true);
-    assert.equal(round.medium, "Oil on canvas");
-    assert.equal(round.description, "Late snow.");
-  });
-
-  it("omits medium when blank, publishes when not a draft, and keeps sold", () => {
-    const md = buildMarkdown({
-      ...input,
-      medium: "  ",
-      draft: false,
-      sold: true,
-    });
-    assert.doesNotMatch(md, /^medium:/m);
-    assert.match(md, /^draft: false$/m);
-    assert.match(md, /^sold: true$/m);
-  });
+  const trashed = parsePainting(setTrash(renamed, true, "2026-12-22"));
+  assert.deepEqual(trashed.detailPhotos, detailPhotos);
+  assert.deepEqual(paintingFilePaths("x.md", trashed), [
+    "x.md",
+    "src/content/paintings/first-thaw.jpg",
+    ...detailPhotos.map((f) => "src/content/paintings/" + f),
+  ]);
+  const removed = patchPainting(md, { ...before, detailPhotos: [] });
+  assert.doesNotMatch(removed, /detailPhotos/);
+  assert.throws(() => parsePainting(md.replace(detailPhotos[0], "other.jpg")));
 });
 
 describe("wall models", () => {
@@ -204,10 +164,12 @@ describe("wall models", () => {
       );
   });
 
-  it("allows publishing without a size and rebuilding from the saved photo later", () => {
+  it("keeps the photo and sold status when measurements are added after publication", () => {
     const md = buildMarkdown({
       ...input,
       draft: false,
+      sold: true,
+      medium: "  ",
       widthIn: null,
       heightIn: null,
       depthIn: null,
@@ -216,6 +178,7 @@ describe("wall models", () => {
     });
     const painting = parsePainting(md);
     assert.equal(painting.draft, false);
+    assert.doesNotMatch(md, /^medium:/m);
     assert.equal(painting.widthIn, "");
     assert.equal(painting.heightIn, "");
     assert.equal(needsArRebuild(painting, blank), false);
@@ -224,6 +187,7 @@ describe("wall models", () => {
       patchPainting(md, { ...painting, widthIn: "24", heightIn: "36" }),
     );
     assert.equal(resized.image, painting.image);
+    assert.equal(resized.sold, true);
     assert.equal(resized.widthIn, "24");
     assert.equal(resized.heightIn, "36");
   });
@@ -231,15 +195,14 @@ describe("wall models", () => {
 
 describe("permanent removal", () => {
   const md = "src/content/paintings/2122x2118.md";
-  it("includes the original photo and both local models", () => {
+  it("removes the original photo and local models while ignoring external refs", () => {
+    assert.equal(stemOf(md), "2122x2118");
     assert.deepEqual(paintingFilePaths(md, parsePainting(SAMPLE)), [
       md,
       "src/content/paintings/2122x2118.jpg",
       "public/models/2122x2118.glb",
       "public/models/2122x2118.usdz",
     ]);
-  });
-  it("skips missing files and non-local model references", () => {
     const bare = parsePainting('---\ntitle: "X"\n---\nBody.\n');
     assert.equal(bare.image, "");
     assert.equal(bare.modelGlb, "");
@@ -260,8 +223,6 @@ describe("setOrder", () => {
     const moved = setOrder(placed, 0);
     assert.equal(parsePainting(moved).order, 0);
     assert.equal(setOrder(moved, null), md);
-  });
-  it("garbled numbers parse as unordered", () => {
     assert.equal(
       parsePainting(md.replace("price:", "order: lots\nprice:")).order,
       null,
@@ -270,7 +231,7 @@ describe("setOrder", () => {
 });
 
 describe("trash", () => {
-  it("restamping replaces the date and restoring removes both flags", () => {
+  it("keeps the latest deletion date through edits and clears it on restore", () => {
     const trashed = setTrash(SAMPLE, true, "2026-09-01");
     const next = setTrash(trashed, true, "2026-09-08");
     assert.doesNotMatch(next, /2026-09-01/);
@@ -279,11 +240,8 @@ describe("trash", () => {
     assert.equal(restored, SAMPLE);
     assert.equal(parsePainting(restored).trash, false);
     assert.equal(parsePainting(restored).trashedAt, "");
-  });
-  it("editing a trashed painting preserves its deletion date", () => {
-    const trashed = setTrash(SAMPLE, true, "2026-09-08");
     const saved = parsePainting(
-      patchPainting(trashed, { ...edits, title: "Rain" }),
+      patchPainting(next, { ...edits, title: "Rain" }),
     );
     assert.equal(saved.trash, true);
     assert.equal(saved.trashedAt, "2026-09-08");
@@ -293,31 +251,26 @@ describe("trash", () => {
 describe("scheduled publishing", () => {
   const TODAY = "2026-09-09";
 
-  it("keeps real dates, drops typos and impossible days", () => {
-    assert.equal(normalizePublishOn("2026-09-10"), "2026-09-10");
-    assert.equal(normalizePublishOn(""), "");
-    assert.equal(normalizePublishOn("tomorrow"), "");
-    assert.equal(normalizePublishOn("2026-13-01"), "");
-    assert.equal(normalizePublishOn("2026-02-30"), "");
-    assert.equal(normalizePublishOn("09/10/2026"), "");
-  });
-
-  it("is due on arrival day, not before; garbage never due", () => {
+  it("makes real dates due only on or after the scheduled day", () => {
+    for (const invalid of [
+      "",
+      "tomorrow",
+      "2026-13-01",
+      "2026-02-30",
+      "09/10/2026",
+    ]) {
+      assert.equal(normalizePublishOn(invalid), "", invalid);
+      assert.equal(isPublishDue(invalid, TODAY), false, invalid);
+    }
     assert.equal(isPublishDue("2026-09-09", TODAY), true);
     assert.equal(isPublishDue("2026-09-01", TODAY), true);
     assert.equal(isPublishDue("2026-09-10", TODAY), false);
-    assert.equal(isPublishDue("", TODAY), false);
-    assert.equal(isPublishDue("someday", TODAY), false);
   });
 
-  it("dates a scheduled painting the day it goes live", () => {
+  it("puts the new painting in the gallery on its publication date", () => {
     const md = `---\ntitle: "Slow Thaw"\ndateAdded: 2026-09-01\ndraft: true\npublishOn: "2026-09-15"\n---\n\nBody.\n`;
-    assert.match(publishDue(md, "2026-09-15"), /^dateAdded: 2026-09-15$/m);
-  });
-
-  it("flips a due draft live and drops its date", () => {
-    const md = `---\ntitle: "Slow Thaw"\ndraft: true\npublishOn: "2026-09-01"\nprice: 100.00\n---\n\nBody.\n`;
-    const next = publishDue(md);
+    const next = publishDue(md, "2026-09-15");
+    assert.match(next, /^dateAdded: 2026-09-15$/m);
     assert.match(next, /^draft: false$/m);
     assert.doesNotMatch(next, /^publishOn:/m);
     assert.match(next, /^title: "Slow Thaw"$/m);
@@ -342,7 +295,7 @@ describe("scheduled publishing", () => {
 });
 
 describe("rename history", () => {
-  it("parses quoted lists, drops garbage, dedupes", () => {
+  it("keeps ten unique, valid redirects with the latest first", () => {
     assert.deepEqual(parseSlugHistory('"old-slug, older-slug"'), [
       "old-slug",
       "older-slug",
@@ -352,9 +305,6 @@ describe("rename history", () => {
       "ok",
       "has-caps",
     ]);
-  });
-
-  it("caps at ten, newest first", () => {
     const many = Array.from({ length: 12 }, (_, i) => `s${i}`).join(", ");
     assert.equal(parseSlugHistory(many).length, 10);
     assert.equal(appendSlugHistory("b, c", "a"), "a, b, c");
@@ -415,23 +365,20 @@ describe("frontmatter edits stay in the frontmatter", () => {
     assert.equal(parsePainting(twice)?.title, "Second");
     assert.equal(twice.match(/^title:/gm)?.length, 1);
   });
-  it("adds a medium to the frontmatter, not to a description line", () => {
+
+  it("keeps order and medium changes out of the description", () => {
+    const description = "medium: wax\norder: of things";
     const md = SAMPLE.replace(/^medium:.*\n/m, "").replace(
       /\n---\n[\s\S]*$/,
-      "\n---\n\nmedium: wax\nthen the rest.\n",
+      `\n---\n\n${description}\n`,
     );
-    const next = patchPainting(md, {
-      ...edits,
-      medium: "Acrylic",
-      description: "medium: wax\nthen the rest.",
-    });
-    assert.equal(parsePainting(next)?.medium, "Acrylic");
-    assert.match(next, /\n---\n\nmedium: wax\nthen the rest\.\n$/);
-  });
-  it("sets the gallery order in the frontmatter, not in the description", () => {
-    const md = SAMPLE.replace(/\n---\n[\s\S]*$/, "\n---\n\norder: of things\n");
-    const next = setOrder(md, 3);
-    assert.match(next.split("\n---\n")[0] ?? "", /^order: 3$/m);
-    assert.match(next, /\n---\n\norder: of things\n$/);
+    const next = setOrder(
+      patchPainting(md, { ...edits, medium: "Acrylic", description }),
+      3,
+    );
+    const saved = parsePainting(next);
+    assert.equal(saved.medium, "Acrylic");
+    assert.equal(saved.order, 3);
+    assert.equal(saved.description, description);
   });
 });

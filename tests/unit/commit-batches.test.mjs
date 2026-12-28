@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
   commitBatches,
@@ -9,48 +9,39 @@ import {
 /** Big studio saves split into commits the server accepts. */
 
 const md = (n) => Array.from({ length: n }, (_, i) => ({ path: `p/${i}.md` }));
-const jpg = (n) =>
-  Array.from({ length: n }, (_, i) => ({ path: `p/${i}.jpg` }));
 
-describe("commitBatches", () => {
-  it("keeps a painting's own save in one commit", () => {
-    const files = [{ path: "a.md" }, { path: "a.jpg" }, { path: "a.glb" }];
-    assert.deepEqual(commitBatches(files), [{ files, deletes: [] }]);
-  });
+it("keeps a painting together and skips empty commits", () => {
+  const files = [{ path: "a.md" }, { path: "a.jpg" }, { path: "a.glb" }];
+  assert.deepEqual(commitBatches(files), [{ files, deletes: [] }]);
+  assert.deepEqual(commitBatches([]), []);
+});
 
-  it("splits a big reorder by file count", () => {
-    const batches = commitBatches(md(MAX_FILES * 2 + 5));
-    assert.deepEqual(
-      batches.map((b) => b.files.length),
-      [MAX_FILES, MAX_FILES, 5],
-    );
-  });
+it("splits reorders and trash at the combined file limit without losing entries", () => {
+  const files = md(MAX_FILES + 1);
+  const deletes = md(MAX_FILES).map((f) => "old/" + f.path);
+  const batches = commitBatches(files, deletes);
+  assert.deepEqual(
+    batches.map((b) => b.files.length + b.deletes.length),
+    [MAX_FILES, MAX_FILES, 1],
+  );
+  assert.deepEqual(
+    batches.flatMap((b) => b.files),
+    files,
+  );
+  assert.deepEqual(
+    batches.flatMap((b) => b.deletes),
+    deletes,
+  );
+});
 
-  it("caps photos and models per commit", () => {
-    const batches = commitBatches(jpg(MAX_BINARIES + 1));
-    assert.deepEqual(
-      batches.map((b) => b.files.length),
-      [MAX_BINARIES, 1],
-    );
-  });
-
-  it("splits a big trash emptying", () => {
-    const paths = md(MAX_FILES + 1).map((f) => f.path);
-    const batches = commitBatches([], paths);
-    assert.deepEqual(
-      batches.map((b) => b.deletes.length),
-      [MAX_FILES, 1],
-    );
-  });
-
-  it("treats json translation files as text rather than binary uploads", () => {
-    const jsons = Array.from({ length: MAX_BINARIES + 5 }, (_, i) => ({
-      path: `src/content/translations/${i}.json`,
-    }));
-    assert.deepEqual(commitBatches(jsons), [{ files: jsons, deletes: [] }]);
-  });
-
-  it("sends nothing for nothing", () => {
-    assert.deepEqual(commitBatches([]), []);
-  });
+it("counts photos and models toward the binary limit, excluding translations", () => {
+  const photos = Array.from({ length: MAX_BINARIES }, (_, i) => ({
+    path: `p/${i}.jpg`,
+  }));
+  const model = { path: "p/a.glb" };
+  const words = { path: "src/content/translations/a.json" };
+  assert.deepEqual(commitBatches([...photos, words, model]), [
+    { files: [...photos, words], deletes: [] },
+    { files: [model], deletes: [] },
+  ]);
 });

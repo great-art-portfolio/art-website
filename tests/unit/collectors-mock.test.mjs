@@ -2,8 +2,20 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mockList } from "../../functions/_lib/collectors-mock.ts";
 import { onRequestGet, onRequestPost } from "../../functions/api/collectors.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  collectorsEnv,
+  createCollectorsDb,
+  siteOriginFor,
+} from "../../scripts/studio-collectors.mjs";
 
-/** Dev mock list: localhost only, backed by D1, without Resend. */
+function workspace(t) {
+  const root = mkdtempSync(join(tmpdir(), "gallery-list-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
 
 const FLAG = { COLLECTORS_MOCK: "true" };
 
@@ -15,70 +27,37 @@ function req(url, body) {
   });
 }
 
-function stubDb() {
-  const rows = new Map();
-  return {
-    rows,
-    prepare: (sql) => ({
-      bind: (...args) => ({
-        run: async () => {
-          const text = String(sql);
-          if (text.startsWith("INSERT")) {
-            const [email, token, , created] = args;
-            const prev = rows.get(email);
-            rows.set(email, {
-              token,
-              confirmed_at: prev?.confirmed_at ?? null,
-              created_at: prev?.created_at ?? created,
-            });
-          } else if (text.startsWith("UPDATE")) {
-            const [at, email] = args;
-            const prev = rows.get(email);
-            if (prev !== undefined)
-              rows.set(email, { ...prev, confirmed_at: at });
-          } else if (text.startsWith("DELETE")) {
-            rows.delete(args[0]);
-          }
-          return {};
-        },
-        first: async () => {
-          const text = String(sql);
-          if (text.includes("COUNT(*)"))
-            return {
-              total: [...rows.values()].filter((r) => r.confirmed_at).length,
-            };
-          const row = rows.get(args[0]);
-          return row === undefined ? null : { ...row };
-        },
-      }),
-    }),
-  };
-}
-
-describe("mockList rail", () => {
-  it("opens on localhost with the flag", () => {
-    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
-      assert.equal(
-        mockList(FLAG, new Request(`http://${host}/api/collectors`)),
-        true,
-      );
-    }
-  });
-
-  it("stays shut without the flag or off localhost", () => {
+it("enables mock delivery only with the flag on localhost", () => {
+  for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
     assert.equal(
-      mockList({}, new Request("http://127.0.0.1/api/collectors")),
-      false,
+      mockList(FLAG, new Request(`http://${host}/api/collectors`)),
+      true,
     );
-    assert.equal(
-      mockList(FLAG, new Request("https://barbart.ca/api/collectors")),
-      false,
-    );
-  });
+  }
+  assert.equal(
+    mockList({}, new Request("http://127.0.0.1/api/collectors")),
+    false,
+  );
+  assert.equal(
+    mockList(FLAG, new Request("https://barbart.ca/api/collectors")),
+    false,
+  );
+});
+
+it("forces local delivery settings even when the studio has a key", (t) => {
+  const root = workspace(t);
+  writeFileSync(
+    join(root, ".dev.vars"),
+    '# test\nRESEND_API_KEY=re_test\nARTIST_SENDER="G <a@b.c>"\nCOLLECTORS_MOCK=false\n',
+  );
+  const env = collectorsEnv(root, createCollectorsDb(root));
+  assert.equal(env.COLLECTORS_MOCK, "true");
+  assert.equal(env.RESEND_API_KEY, "re_test");
+  assert.equal(env.ARTIST_SENDER, "G <a@b.c>");
 });
 
 describe("mock endpoint", () => {
-  const endpoint = "http://127.0.0.1/api/collectors";
+  const endpoint = siteOriginFor("127.0.0.1:4333") + "/api/collectors";
   const email = "fan@example.com";
   const post = (env, body) =>
     onRequestPost({ request: req(endpoint, { email, ...body }), env });
@@ -87,23 +66,19 @@ describe("mock endpoint", () => {
     return (await res.json()).total;
   }
 
-  it("rejects a forged token without adding a subscriber", async () => {
-    const env = { ...FLAG, DB: stubDb() };
-    await post(env);
-    const res = await post(env, { action: "confirm", token: "forged" });
-    assert.equal(res.status, 400);
-    assert.equal(await count(env), 0);
-  });
-
-  it("counts only confirmed subscribers, once each, until they leave", async () => {
-    const env = { ...FLAG, DB: stubDb() };
+  it("only counts confirmed subscribers and remembers them after a restart", async (t) => {
+    const root = workspace(t);
+    const env = collectorsEnv(root, createCollectorsDb(root));
     const join = await post(env);
     assert.equal(join.status, 201);
     const data = await join.json();
     assert.equal(data.ok, true);
     const url = new URL(data.devConfirmUrl);
-    assert.ok(url.hostname === "127.0.0.1" || url.hostname === "localhost");
+    assert.equal(url.origin, "http://127.0.0.1:4332");
     assert.equal(url.searchParams.get("email"), email);
+    assert.equal(await count(env), 0);
+    const res = await post(env, { action: "confirm", token: "forged" });
+    assert.equal(res.status, 400);
     assert.equal(await count(env), 0);
     const confirm = await post(env, {
       action: "confirm",
@@ -112,6 +87,15 @@ describe("mock endpoint", () => {
     assert.equal(confirm.status, 200);
     assert.equal(await count(env), 1);
 
+    env.DB = createCollectorsDb(root);
+    const list = await onRequestGet({
+      request: new Request(endpoint + "?list=1"),
+      env,
+    });
+    assert.deepEqual(
+      (await list.json()).contacts.map((c) => c.email),
+      [email],
+    );
     const again = await post(env);
     assert.equal(again.status, 201);
     assert.deepEqual(await again.json(), { ok: true, emailed: true });
@@ -121,12 +105,12 @@ describe("mock endpoint", () => {
     assert.equal(await count(env), 0);
   });
 
-  it("refuses the mock off localhost even with the flag", async () => {
+  it("refuses the dev endpoint off localhost even with the flag", async (t) => {
     const res = await onRequestPost({
       request: req("https://barbart.ca/api/collectors", {
         email: "fan@example.com",
       }),
-      env: { ...FLAG, DB: stubDb() },
+      env: { ...FLAG, DB: createCollectorsDb(workspace(t)) },
     });
     // A deployed site with no spam-check secret refuses before anything
     // else, mock or not.

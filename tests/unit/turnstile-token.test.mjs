@@ -64,22 +64,7 @@ describe("takeTurnstileToken", () => {
     assert.equal(await takeTurnstileToken("#m", 50), "");
   });
 
-  it("hands each send its own token and resets for the next", async () => {
-    stubBrowser("pk");
-    ensureTurnstile("#m");
-    await tick();
-    await tick();
-    rendered.callback("t1");
-    assert.equal(await takeTurnstileToken("#m", 50), "t1");
-    assert.deepEqual(resets, ["w1"]);
-    // The spent token is never handed out twice.
-    const second = takeTurnstileToken("#m", 1000);
-    await tick();
-    rendered.callback("t2");
-    assert.equal(await second, "t2");
-  });
-
-  it("waits for a check that is still loading", async () => {
+  it("waits for the first check and resets to get a fresh token on retry", async () => {
     stubBrowser("pk");
     const pending = takeTurnstileToken("#m", 1000);
     ensureTurnstile("#m");
@@ -87,6 +72,12 @@ describe("takeTurnstileToken", () => {
     await tick();
     rendered.callback("late");
     assert.equal(await pending, "late");
+    assert.deepEqual(resets, ["w1"]);
+    // The spent token is never handed out twice.
+    const second = takeTurnstileToken("#m", 1000);
+    await tick();
+    rendered.callback("t2");
+    assert.equal(await second, "t2");
   });
 
   it("gives up after the wait so the page can ask for the check", async () => {

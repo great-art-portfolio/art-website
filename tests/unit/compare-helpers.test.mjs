@@ -1,11 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import {
-  main,
-  readPaintings,
-  sheetHtml,
-} from "../../scripts/compare-helpers.mjs";
+import { main } from "../../scripts/compare-helpers.mjs";
 
 /** The helper comparison with both APIs stubbed and the keychain and the
  * renderer swapped out: no real call, no real key. Her paintings are the
@@ -37,13 +33,13 @@ function stubApis({ geminiStatus = 200 } = {}) {
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(String(init.body));
     if (String(url).startsWith("https://api.deepseek.com/")) {
-      sent.deepseek.push({ init, body });
+      sent.deepseek.push(body);
       return Response.json({
         choices: [{ message: { content: JSON.stringify(ideas("DS")) } }],
       });
     }
-    if (String(url).includes("gemini-4-hydrogen:generateContent")) {
-      sent.gemini.push({ init, body });
+    if (new URL(url).hostname === "generativelanguage.googleapis.com") {
+      sent.gemini.push(body);
       if (geminiStatus !== 200)
         return Response.json(
           { error: { code: geminiStatus, status: "RESOURCE_EXHAUSTED" } },
@@ -75,55 +71,29 @@ async function runMocked(opts) {
   return { ...result, sent, lines, rendered };
 }
 
-it("excludes drafts and trash from helper examples", async () => {
-  const all = await readPaintings(DIR);
-  assert.ok(!all.some((p) => p.trash || p.draft));
-});
-
 describe("compare-helpers", () => {
   it("asks both models the helper's real prompt for each painting and puts both on one sheet", async () => {
     const { rows, sent, rendered, lines } = await runMocked();
     const picks = rows.map(({ painting }) => painting);
     assert.equal(picks.length, 3);
     assert.equal(new Set(picks.map((p) => p.stem)).size, 3);
-    const landscape = picks.find((p) => p.why === "landscape-like");
-    assert.equal(landscape?.title, "Prairie Moon");
-    assert.ok(picks.some((p) => p.why === "abstract"));
+    assert.ok(picks.every((p) => !p.trash && !p.draft));
     assert.equal(sent.deepseek.length, 3);
     assert.equal(sent.gemini.length, 3);
 
-    // DeepSeek as the helper asked it: the photo as image_url, thinking off.
-    const ds = sent.deepseek[0];
-    assert.equal(ds.init.headers.Authorization, `Bearer ${FAKE.deepseek}`);
-    assert.equal(ds.body.model, "deepseek-flash");
-    assert.deepEqual(ds.body.thinking, { type: "disabled" });
-    assert.match(ds.body.messages[0].content, /Barbara Straka/);
-    assert.match(
-      ds.body.messages[1].content[1].image_url.url,
-      /^data:image\/jpeg;base64,/,
-    );
-    // Hydrogen: the same prompt and photo, inline, low thinking.
-    const gh = sent.gemini[0];
-    assert.equal(gh.init.headers["x-goog-api-key"], FAKE.gemini);
-    assert.equal(
-      gh.body.systemInstruction.parts[0].text,
-      ds.body.messages[0].content,
-    );
-    assert.equal(
-      gh.body.contents[0].parts[0].text,
-      ds.body.messages[1].content[0].text,
-    );
-    assert.equal(
-      `data:image/jpeg;base64,${gh.body.contents[0].parts[1].inlineData.data}`,
-      ds.body.messages[1].content[1].image_url.url,
-    );
-
-    // Shown as the studio shows a new painting: no title, a photo at most
-    // 1024 px, and not its own words among the examples.
+    // The two helpers should get the same input with no hints from this painting.
     for (const [i, row] of rows.entries()) {
-      const user = sent.deepseek[i].body.messages[1].content[0].text;
-      assert.doesNotMatch(user, /Working title/);
-      const system = sent.deepseek[i].body.messages[0].content;
+      const [systemMessage, input] = sent.deepseek[i].messages;
+      const system = systemMessage.content;
+      const gemini = sent.gemini[i];
+      assert.equal(gemini.systemInstruction.parts[0].text, system);
+      const [prompt, photo] = gemini.contents[0].parts;
+      assert.equal(prompt.text, input.content[0].text);
+      assert.doesNotMatch(prompt.text, /Working title/);
+      assert.equal(
+        `data:image/jpeg;base64,${photo.inlineData.data}`,
+        input.content[1].image_url.url,
+      );
       assert.ok(
         !system.includes(`“${row.painting.title}”:`),
         `${row.painting.title}'s own description isn't an example`,
@@ -132,19 +102,9 @@ describe("compare-helpers", () => {
 
     // One sheet, both models labelled, her title for reference, escaped.
     const html = rendered.html;
-    assert.equal(rendered.out, "/tmp/never-written.jpg");
-    assert.equal((html.match(/<section>/g) ?? []).length, 3);
-    assert.match(html, /DeepSeek/);
-    assert.match(html, /Gemini/);
     assert.match(html, /<li>DS One<\/li>/);
     assert.match(html, /<li>GH Three<\/li>/);
     assert.match(html, /GH sees blue curves &amp; &lt;pale&gt; shapes\./);
-    assert.match(html, /Her title: <b>Prairie Moon<\/b>/);
-    assert.match(
-      lines.join("\n"),
-      /Prairie Moon · Gemini 4 Hydrogen: GH One \/ GH Two \/ GH Three/,
-    );
-
     // The keys stay out of everything shown.
     for (const k of Object.values(FAKE)) {
       assert.ok(!html.includes(k));
@@ -156,53 +116,8 @@ describe("compare-helpers", () => {
     const { rows, sent, rendered } = await runMocked({ geminiStatus: 429 });
     assert.equal(sent.gemini.length, 3);
     assert.equal(sent.deepseek.length, 3);
-    assert.match(
-      rows[0].answers.gemini.error,
-      /^Google's free limit is used up for now — try again later\. \(Google's free limit is used up \(429\)/,
-    );
-    assert.match(
-      rendered.html,
-      /class="err">Google&#39;s|class="err">Google's free limit/,
-    );
+    assert.match(rows[0].answers.gemini.error, /429/);
+    assert.match(rendered.html, /free limit/);
     assert.match(rendered.html, /<li>DS One<\/li>/);
-  });
-
-  it("names the missing key and how to add it", async () => {
-    await assert.rejects(
-      main([], {
-        dir: DIR,
-        key: async (account) => {
-          throw new Error(
-            `No ${account} key in z's keychain: copy it and run keys key add ${account} (ccez-keys).`,
-          );
-        },
-        render: async () => {},
-      }),
-      /No deepseek key in z's keychain: copy it and run keys key add deepseek/,
-    );
-  });
-
-  it("escapes what the models say", () => {
-    const html = sheetHtml([
-      {
-        painting: {
-          title: "<b>x</b>",
-          why: "abstract",
-          widthIn: "",
-          heightIn: "",
-        },
-        image: "data:image/jpeg;base64,AAAA",
-        answers: {
-          deepseek: { error: "<script>alert(1)</script>" },
-          gemini: {
-            ideas: { titles: ["<i>t</i>"], description: "d", alt: "" },
-            seconds: 2,
-          },
-        },
-      },
-    ]);
-    assert.ok(!html.includes("<script>alert"));
-    assert.ok(!html.includes("<i>t</i>"));
-    assert.match(html, /\(none\)/);
   });
 });

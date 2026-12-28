@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { todayKey } from "../../src/lib/painting-edit.ts";
 import { publishDueFiles } from "../../scripts/publish-due.mjs";
 
 /** The nightly job publishes scheduled drafts nobody opened the studio
@@ -11,16 +10,6 @@ import { publishDueFiles } from "../../scripts/publish-due.mjs";
 
 const md = (title, extra) =>
   `---\ntitle: "${title}"\nprice: 100.00\n${extra}---\n\nBody.\n`;
-
-describe("studio calendar day", () => {
-  it("is Calgary's date, not UTC's", () => {
-    // 03:00 UTC on Oct 3 is still the evening of Oct 2 in Calgary (MDT).
-    assert.equal(todayKey(new Date("2026-10-03T03:00:00Z")), "2026-10-02");
-    // 07:10 UTC is just past Calgary midnight, summer or winter.
-    assert.equal(todayKey(new Date("2026-10-03T07:10:00Z")), "2026-10-03");
-    assert.equal(todayKey(new Date("2026-01-15T07:10:00Z")), "2026-01-15");
-  });
-});
 
 describe("nightly publish", () => {
   it("publishes only due drafts, leaving the rest byte for byte", async () => {

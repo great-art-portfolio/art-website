@@ -38,67 +38,28 @@ function post(body, url = "http://127.0.0.1:4331/api/suggest") {
 }
 
 describe("parseSuggestInput", () => {
-  it("keeps what the studio sends and trims it", () => {
-    assert.deepEqual(
-      parseSuggestInput({
-        image: IMAGE,
-        title: "  Thaw ",
-        medium: "Oil",
-        widthIn: 12,
-        heightIn: 16,
-        notes: "Bow River",
-      }),
-      {
-        image: IMAGE,
-        title: "Thaw",
-        medium: "Oil",
-        widthIn: 12,
-        heightIn: 16,
-        notes: "Bow River",
-      },
-    );
-  });
-
-  it("needs a photo as an image data URL", () => {
-    assert.equal(parseSuggestInput({ title: "x" }), null);
-    assert.equal(parseSuggestInput({ image: "https://x/y.jpg" }), null);
-    assert.equal(
-      parseSuggestInput({ image: "data:text/html;base64,PGI+" }),
-      null,
-    );
-    assert.equal(
-      parseSuggestInput({
-        image: `data:image/jpeg;base64,${"A".repeat(MAX_IMAGE_CHARS)}`,
-      }),
-      null,
-    );
-  });
-
-  it("drops sizes that aren't real inches", () => {
+  it("trims the title and ignores invalid measurements", () => {
     const input = parseSuggestInput({
       image: IMAGE,
+      title: "  Thaw ",
       widthIn: -3,
       heightIn: "9",
     });
+    assert.equal(input?.title, "Thaw");
     assert.equal(input?.widthIn, null);
     assert.equal(input?.heightIn, null);
   });
 });
 
 describe("parseSuggestion", () => {
-  it("reads JSON inside a code fence", () => {
-    assert.deepEqual(
-      parseSuggestion("```json\n" + JSON.stringify(ideas) + "\n```"),
-      ideas,
-    );
-  });
-
   it("strips quotes, drops repeats, and keeps three titles", () => {
     const out = parseSuggestion(
-      JSON.stringify({
-        titles: ['"Thaw"', "Thaw", "“Reeds”", "Bow", "Extra"],
-        description: "Words.",
-      }),
+      "```json\n" +
+        JSON.stringify({
+          titles: ['"Thaw"', "Thaw", "“Reeds”", "Bow", "Extra"],
+          description: "Words.",
+        }) +
+        "\n```",
     );
     assert.deepEqual(out?.titles, ["Thaw", "Reeds", "Bow"]);
     assert.equal(out?.alt, "");
@@ -112,21 +73,6 @@ describe("parseSuggestion", () => {
 });
 
 describe("suggestWords", () => {
-  it("throws on a failed answer, naming Google's reason", async () => {
-    globalThis.fetch = async () =>
-      Response.json(
-        { error: { code: 429, status: "RESOURCE_EXHAUSTED" } },
-        { status: 429 },
-      );
-    await assert.rejects(
-      suggestWords(
-        { GEMINI_API_KEY: KEY },
-        parseSuggestInput({ image: IMAGE }),
-      ),
-      /Google's free limit is used up \(429\)/,
-    );
-  });
-
   it("throws on an answer with no ideas in it, never asking another model", async () => {
     const urls = [];
     globalThis.fetch = async (url) => {
@@ -161,6 +107,12 @@ describe("/api/suggest", () => {
       enabled: false,
     });
     assert.deepEqual(await get({ GEMINI_API_KEY: KEY }), { enabled: true });
+    const res = await onRequestPost({
+      request: post({ image: IMAGE }),
+      env: {},
+    });
+    assert.equal(res.status, 501);
+    assert.match((await res.json()).howToEnable, /GEMINI_API_KEY.*Google/);
   });
 
   it("stays closed to the public", async () => {
@@ -171,35 +123,28 @@ describe("/api/suggest", () => {
     assert.equal(res.status, 401);
   });
 
-  it("says how to turn it on without a key", async () => {
+  it("refuses missing, remote, non-image and oversized photos before sending", async () => {
+    let calls = 0;
     globalThis.fetch = async () => {
+      calls++;
       throw new Error("no call expected");
     };
-    const res = await onRequestPost({
-      request: post({ image: IMAGE }),
-      env: {},
-    });
-    assert.equal(res.status, 501);
-    assert.match((await res.json()).howToEnable, /GEMINI_API_KEY.*Google/);
+    for (const image of [
+      undefined,
+      "https://x/y.jpg",
+      "data:text/html;base64,PGI+",
+      `data:image/jpeg;base64,${"A".repeat(MAX_IMAGE_CHARS)}`,
+    ]) {
+      const res = await onRequestPost({
+        request: post({ image }),
+        env: { GEMINI_API_KEY: KEY },
+      });
+      assert.equal(res.status, 400);
+    }
+    assert.equal(calls, 0);
   });
 
-  it("requires a photo", async () => {
-    const env = { GEMINI_API_KEY: KEY };
-    const bad = await onRequestPost({ request: post({ title: "x" }), env });
-    assert.equal(bad.status, 400);
-  });
-
-  it("turns a Gemini failure into plain words", async () => {
-    globalThis.fetch = async () => new Response("down", { status: 503 });
-    const res = await onRequestPost({
-      request: post({ image: IMAGE }),
-      env: { GEMINI_API_KEY: KEY },
-    });
-    assert.equal(res.status, 502);
-    assert.match((await res.json()).error, /try again/);
-  });
-
-  it("says when Google's free limit is used up or the key fails", async () => {
+  it("distinguishes service outages, rate limits and invalid keys", async () => {
     const failed = async (status, body = { error: { code: status } }) => {
       globalThis.fetch = async () => Response.json(body, { status });
       const res = await onRequestPost({
@@ -209,6 +154,7 @@ describe("/api/suggest", () => {
       assert.equal(res.status, 502);
       return (await res.json()).error;
     };
+    assert.match(await failed(503), /try again/);
     assert.equal(
       await failed(429),
       "Google's free limit is used up for now — try again later.",

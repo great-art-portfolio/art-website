@@ -10,16 +10,18 @@ import {
 } from "../../src/lib/banner.ts";
 
 describe("announcement files", () => {
-  it("round-trips plain and dated notes, including legacy files", () => {
+  it("reads old and scheduled notes with or without an end date", () => {
     const text = "Find me Sunday!";
     for (const expires of [null, "2026-09-19"]) {
       const raw = formatAnnouncement(text, expires);
       assert.equal(raw, expires ? `expires: ${expires}\n${text}` : text);
       assert.deepEqual(parseAnnouncement(raw), { text, expires });
+      const starts = "2026-09-01";
+      assert.deepEqual(
+        parseAnnouncement(formatAnnouncement(text, expires, starts)),
+        { text, expires, starts },
+      );
     }
-  });
-
-  it("treats a malformed first line as banner text", () => {
     assert.deepEqual(parseAnnouncement("expires: soon\nHi"), {
       text: "expires: soon\nHi",
       expires: null,
@@ -33,13 +35,6 @@ describe("announcement files", () => {
 });
 
 describe("expiry", () => {
-  it("shows through the expiry date, hides after", () => {
-    assert.equal(isExpired("2026-09-19", "2026-09-18"), false);
-    assert.equal(isExpired("2026-09-19", "2026-09-19"), false);
-    assert.equal(isExpired("2026-09-19", "2026-09-20"), true);
-    assert.equal(isExpired(null, "2030-01-01"), false);
-  });
-
   it("counts both endpoints across months, leap days and DST", () => {
     assert.equal(expiryForDuration(1, "2027-02-01"), "2027-02-01");
     assert.equal(expiryForDuration(7, "2027-02-01"), "2027-02-07");
@@ -47,23 +42,13 @@ describe("expiry", () => {
     assert.equal(expiryForDuration(14, "2026-03-08"), "2026-03-21");
   });
 
-  it("rolls over at Calgary midnight in winter and summer", () => {
+  it("rolls over at Calgary midnight before and after the 2026 time change", () => {
+    assert.equal(todayKey(new Date("2026-01-15T06:59:59Z")), "2026-01-14");
+    assert.equal(todayKey(new Date("2026-01-15T07:00:00Z")), "2026-01-15");
     assert.equal(todayKey(new Date("2027-02-08T05:59:59Z")), "2027-02-07");
     assert.equal(todayKey(new Date("2027-02-08T06:00:00Z")), "2027-02-08");
     assert.equal(todayKey(new Date("2027-07-08T05:59:59Z")), "2027-07-07");
     assert.equal(todayKey(new Date("2027-07-08T06:00:00Z")), "2027-07-08");
-  });
-
-  it("preserves a scheduled start with or without an end date", () => {
-    const starts = "2027-02-01";
-    for (const expires of ["2027-02-07", null]) {
-      const raw = formatAnnouncement("Winter show", expires, starts);
-      assert.deepEqual(parseAnnouncement(raw), {
-        text: "Winter show",
-        starts,
-        expires,
-      });
-    }
   });
 
   it("distinguishes scheduled, active and past notes in the studio", () => {
@@ -73,6 +58,10 @@ describe("expiry", () => {
       expires: "2027-02-07",
     };
     assert.match(bannerStatus(note, "2027-01-31"), /^Scheduled from/);
+    assert.equal(isExpired(note.expires, note.starts), false);
+    assert.equal(isExpired(note.expires, note.expires), false);
+    assert.equal(isExpired(note.expires, "2027-02-08"), true);
+    assert.equal(isExpired(null, "2030-01-01"), false);
     assert.match(bannerStatus(note, note.starts), /^Showing now through/);
     assert.match(bannerStatus(note, note.expires), /Today is the last day/);
     assert.match(bannerStatus(note, "2027-02-08"), /^Ended/);

@@ -89,19 +89,14 @@ function confirmLinkOf(email) {
 }
 
 describe("subscribe", () => {
-  it("rejects a bad address before touching Resend", async () => {
-    stubFetch(() => okRes());
-    const res = await onRequestPost(postContext({ email: "nope" }));
-    assert.equal(res.status, 400);
-    assert.equal(calls.length, 0);
-  });
-
-  it("fails loudly without a key", async () => {
-    stubFetch(() => okRes());
-    const res = await onRequestPost(
+  it("rejects bad addresses and missing configuration before contacting Resend", async () => {
+    stubFetch(okRes);
+    const bad = await onRequestPost(postContext({ email: "nope" }));
+    assert.equal(bad.status, 400);
+    const unconfigured = await onRequestPost(
       postContext({ email: "fan@example.com" }, { RESEND_API_KEY: "" }),
     );
-    assert.equal(res.status, 500);
+    assert.equal(unconfigured.status, 500);
     assert.equal(calls.length, 0);
   });
 
@@ -146,13 +141,15 @@ describe("confirm", () => {
     assert.deepEqual(await res.json(), { ok: true });
     // Never deleted first: a failed re-add would drop a subscriber.
     assert.ok(!calls.some((c) => c.init?.method === "DELETE"));
-    assert.ok(
-      calls.some(
-        (c) =>
-          c.url === "https://api.resend.com/contacts" &&
-          c.init.method === "POST",
-      ),
+    const created = calls.find(
+      (c) =>
+        c.url === "https://api.resend.com/contacts" && c.init.method === "POST",
     );
+    assert.ok(created, "confirmation should add the contact");
+    const body = JSON.parse(created.init.body);
+    assert.equal(body.email, address);
+    assert.equal(body.unsubscribed, false);
+    assert.deepEqual(body.segments, [{ id: env.RESEND_SEGMENT_ID }]);
   });
 
   it("says so when Resend won't add them, so they can retry", async () => {
@@ -186,6 +183,15 @@ describe("confirm", () => {
   });
 });
 
+function assertDeleted(email) {
+  const url = `https://api.resend.com/contacts/${encodeURIComponent(email)}`;
+  assert.equal(
+    calls.filter((c) => c.url === url && c.init.method === "DELETE").length,
+    1,
+    email,
+  );
+}
+
 describe("unsubscribe", () => {
   it("says so, and sends no goodbye, when the list refuses the removal", async () => {
     stubFetch((url, init) => {
@@ -213,13 +219,7 @@ describe("unsubscribe", () => {
       postContext({ action: "unsubscribe", email: "fan@example.com", token }),
     );
     assert.equal(res.status, 200);
-    assert.ok(
-      calls.some(
-        (c) =>
-          c.url === "https://api.resend.com/contacts/fan%40example.com" &&
-          c.init.method === "DELETE",
-      ),
-    );
+    assertDeleted("fan@example.com");
     const goodbye = sentEmails().find((m) => m.to.includes("fan@example.com"));
     assert.ok(goodbye);
     assert.match(goodbye.subject, /Removed/);
@@ -240,52 +240,28 @@ describe("unsubscribe", () => {
       env,
     });
     assert.equal(res.status, 200);
-    assert.ok(
-      calls.some(
-        (c) =>
-          c.url === "https://api.resend.com/contacts/fan%40example.com" &&
-          c.init.method === "DELETE",
-      ),
-    );
+    assertDeleted("fan@example.com");
   });
 
-  it("removes a member by address from the modal and says goodbye", async () => {
-    stubFetch((url) => {
-      if (url.includes("/segments/")) {
-        return okJson({
-          object: "list",
-          data: [{ email: "fan@example.com", unsubscribed: false }],
-        });
-      }
-      if (url.endsWith("/emails")) return okRes();
-      if (url.includes("/contacts")) return okRes();
-      return failRes();
-    });
-    const res = await onRequestPost(
-      postContext({ action: "unsubscribe", email: "fan@example.com" }),
+  it("mails only actual members while giving the same unsubscribe response to everyone", async () => {
+    const member = "fan@example.com";
+    stubFetch((url) =>
+      url.includes("/segments/")
+        ? okJson({ data: [{ email: member, unsubscribed: false }] })
+        : okRes(),
     );
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { ok: true });
-    assert.ok(
-      calls.some(
-        (c) =>
-          c.url === "https://api.resend.com/contacts/fan%40example.com" &&
-          c.init.method === "DELETE",
-      ),
+    for (const email of [member, "stranger@example.com"]) {
+      const res = await onRequestPost(
+        postContext({ action: "unsubscribe", email }),
+      );
+      assert.equal(res.status, 200, email);
+      assert.deepEqual(await res.json(), { ok: true });
+    }
+    assertDeleted(member);
+    assert.deepEqual(
+      sentEmails().map((m) => m.to),
+      [[member]],
     );
-    const goodbye = sentEmails().find((m) => m.to.includes("fan@example.com"));
-    assert.ok(goodbye);
-  });
-
-  it("mails nothing to a typed address that isn't on the list", async () => {
-    stubEmptyList();
-    const res = await onRequestPost(
-      postContext({ action: "unsubscribe", email: "stranger@example.com" }),
-    );
-    // Same answer as for a member, so the list can't be probed.
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { ok: true });
-    assert.equal(sentEmails().length, 0);
   });
 
   it("rejects a forged link", async () => {
@@ -298,42 +274,6 @@ describe("unsubscribe", () => {
       }),
     );
     assert.equal(res.status, 400);
-  });
-});
-
-describe("admin count", () => {
-  function getContext(token) {
-    return {
-      request: new Request("https://barbart.ca/api/collectors", {
-        headers: token === null ? {} : { Authorization: `Bearer ${token}` },
-      }),
-      env,
-    };
-  }
-
-  it("counts the segment behind the token", async () => {
-    stubFetch((url) => {
-      if (url.includes("/segments/")) {
-        return okJson({
-          object: "list",
-          data: [
-            { email: "a@example.com", unsubscribed: false },
-            { email: "b@example.com", unsubscribed: true },
-          ],
-        });
-      }
-      return failRes();
-    });
-    const res = await onRequestGet(getContext("admin_test"));
-    // Broadcasts skip the unsubscribed, so the count does too.
-    assert.deepEqual(await res.json(), { total: 1 });
-  });
-
-  it("refuses strangers", async () => {
-    stubFetch(() => okRes());
-    const res = await onRequestGet(getContext("wrong"));
-    assert.equal(res.status, 401);
-    assert.equal(calls.length, 0);
   });
 });
 
@@ -397,37 +337,24 @@ describe("dev mock list", () => {
     assert.ok(mail.text.includes(data.devConfirmUrl));
   });
 
-  it("keeps ordinary addresses local and falls back to English for an unknown language", async () => {
-    stubFetch(() => okRes());
-    const res = await onRequestPost(
+  it("keeps ordinary addresses and tests without a key local", async () => {
+    stubFetch(okRes);
+    for (const context of [
       mockPostContext({ email: "fan@example.com", locale: "xx" }),
-    );
-    assert.equal(res.status, 201);
-    assert.equal(sentEmails().length, 0);
-    const data = await res.json();
-    assert.match(
-      data.devConfirmUrl,
-      /^http:\/\/127\.0\.0\.1:4331\/email\/confirmed\?/,
-    );
-  });
-
-  it("stays fully local without a key", async () => {
-    stubFetch(() => {
-      throw new Error("must not send");
-    });
-    const res = await onRequestPost(
       mockPostContext(
         { email: "delivered+join@resend.dev" },
         { RESEND_API_KEY: "" },
       ),
-    );
-    // Tokens are keyed by the Resend secret, so the mock mints its own.
-    assert.equal(res.status, 201);
-    const data = await res.json();
-    assert.match(
-      data.devConfirmUrl,
-      /^http:\/\/127\.0\.0\.1:4331\/email\/confirmed\?/,
-    );
+    ]) {
+      const res = await onRequestPost(context);
+      assert.equal(res.status, 201);
+      assert.equal(sentEmails().length, 0);
+      const data = await res.json();
+      assert.match(
+        data.devConfirmUrl,
+        /^http:\/\/127\.0\.0\.1:4331\/email\/confirmed\?/,
+      );
+    }
   });
 });
 
@@ -483,51 +410,45 @@ describe("studio list", () => {
       studioPost({ action: "remove", email: "fan@example.com" }),
     );
     assert.equal(res.status, 200);
-    assert.ok(
-      calls.some(
-        (c) =>
-          c.url === "https://api.resend.com/contacts/fan%40example.com" &&
-          c.init.method === "DELETE",
-      ),
-    );
+    assertDeleted("fan@example.com");
     assert.equal(sentEmails().length, 0);
   });
 
-  it("needs her sign-in for invite and remove", async () => {
+  it("needs her sign-in to read or change the list", async () => {
     stubEmptyList();
+    const res = await onRequestGet({
+      request: new Request("https://barbart.ca/api/collectors"),
+      env,
+    });
+    assert.equal(res.status, 401);
     for (const action of ["invite", "remove"]) {
       const res = await onRequestPost(
         studioPost({ action, email: "x@example.com" }, "wrong"),
       );
       assert.equal(res.status, 401);
     }
+    assert.equal(calls.length, 0);
   });
 
-  it("lists everyone with their state", async () => {
+  it("counts only active subscribers but shows the status of every address", async () => {
     stubFetch(() =>
       okJson({
         data: [
-          {
-            id: "1",
-            email: "a@example.com",
-            unsubscribed: false,
-            created_at: "2026-10-01",
-          },
-          {
-            id: "2",
-            email: "b@example.com",
-            unsubscribed: true,
-            created_at: "2026-10-02",
-          },
+          { email: "a@example.com", unsubscribed: false },
+          { email: "b@example.com", unsubscribed: true },
         ],
       }),
     );
-    const res = await onRequestGet({
-      request: new Request("https://barbart.ca/api/collectors?list=1", {
-        headers: { authorization: "Bearer admin_test" },
-      }),
-      env,
-    });
+    const get = (query) =>
+      onRequestGet({
+        request: new Request("https://barbart.ca/api/collectors" + query, {
+          headers: { authorization: "Bearer admin_test" },
+        }),
+        env,
+      });
+    const count = await get("");
+    assert.deepEqual(await count.json(), { total: 1 });
+    const res = await get("?list=1");
     const data = await res.json();
     assert.equal(data.total, 1);
     assert.deepEqual(
