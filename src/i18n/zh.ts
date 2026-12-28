@@ -135,6 +135,8 @@ export const zh: Strings = {
     sent: "谢谢——你的留言已发送给画家。",
     unsentChanges: "你的修改尚未发送。",
     earlierSent: "之前的留言已发送。如需告知对方修改后的内容，请再次发送。",
+    queuedFailed: "一条已保存的留言未能发送，请重新发送。",
+    queuedExpired: "一条留言在 30 天内未能发送，现已过期。请重新发送。",
     savedOffline: "留言已保存在此设备上。联网后，我们会自动重试发送。",
     finishCheck: "还差一步——请先完成上方的快速验证，再点一次“发送咨询”。",
     failed: "没有发送成功——请检查邮箱地址后再试。",

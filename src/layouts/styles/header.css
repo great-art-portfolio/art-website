@@ -184,9 +184,9 @@
 #leave-admin .leave-short {
   display: none;
 }
-/* Studio toast, fixed under the sticky header so it's visible at any
-   scroll position. Hidden while empty. */
-#admin-status {
+/* Keep studio updates and failed delivery notices in view on long pages. */
+#admin-status,
+#outbox-result[data-warning] {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
@@ -209,7 +209,8 @@
 }
 /* Opacity-only fades in and out, so they run under reduced motion. The
    panel re-triggers the fade-in for each new message. */
-#admin-status.toast-in {
+#admin-status.toast-in,
+#outbox-result[data-warning] {
   animation: toast-in 0.25s ease;
 }
 @keyframes toast-in {

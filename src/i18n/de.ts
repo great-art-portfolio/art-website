@@ -146,6 +146,10 @@ export const de: Strings = {
     unsentChanges: "Ihre Änderungen wurden noch nicht gesendet.",
     earlierSent:
       "Ihre vorherige Nachricht wurde gesendet. Senden Sie die Nachricht erneut, um die Änderungen zu übermitteln.",
+    queuedFailed:
+      "Eine gespeicherte Nachricht konnte nicht gesendet werden. Bitte sende sie erneut.",
+    queuedExpired:
+      "Eine Nachricht ist nach 30 Tagen abgelaufen, ohne gesendet zu werden. Bitte sende sie erneut.",
     savedOffline:
       "Auf diesem Gerät gespeichert. Sobald Sie online sind, versuchen wir es automatisch erneut.",
     finishCheck:

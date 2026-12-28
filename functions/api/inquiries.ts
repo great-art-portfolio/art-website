@@ -306,7 +306,10 @@ async function inquiryPainting(
     };
   }
   return {
-    workKey: painting.file || "/slug/" + painting.slug,
+    workKey:
+      painting.uploaded && painting.labelPath
+        ? painting.labelPath
+        : painting.file || "/slug/" + painting.slug,
     slug: painting.slug,
     title: painting.title,
     priceCents: painting.sold ? 0 : painting.priceCents,
@@ -314,8 +317,21 @@ async function inquiryPainting(
 }
 
 function inquiryMatches(catalog: CatalogItem[], body: Record<string, unknown>) {
-  // Match the stable file in the public catalog only. If it disappeared,
-  // a different painting at its old address must never inherit the note.
+  // A printed label survives a rename, but changes when a purged file is
+  // reused. Never fall back to a title or filename after a label mismatch.
+  if ("labelPath" in body)
+    return catalog.filter(
+      (p) =>
+        !!p.labelPath &&
+        p.labelPath === body["labelPath"] &&
+        p.file === body["paintingFile"],
+    );
+
+  // Old outbox entries predate upload IDs. Only a legacy work can safely
+  // inherit a message that identified its painting by filename alone.
+  catalog = catalog.filter(
+    (p) => p.uploaded === false || (!p.labelPath && p.uploaded === undefined),
+  );
   if ("paintingFile" in body)
     return catalog.filter(
       (p) => p.file !== "" && p.file === body["paintingFile"],

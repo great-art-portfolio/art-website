@@ -47,6 +47,18 @@ it("retries only its own upload and recognizes both sides of an interrupted corr
   };
   assert.equal(inspectUpload(photo, original, true).missingPhoto, true);
   assert.equal(inspectUpload(photo, photo.content, true).missingPhoto, false);
+  const detail = {
+    ...upload,
+    content: correction.replace(
+      "price:",
+      'detailPhotos: "detail-00000000-0000-0000-0000-000000000001.jpg"\nprice:',
+    ),
+  };
+  assert.equal(inspectUpload(detail, original, true).missingDetails, true);
+  assert.equal(
+    inspectUpload(detail, detail.content, true).missingDetails,
+    false,
+  );
   assert.equal(check(original.replace('"one"', '"two"')), "occupied");
   assert.equal(check(original.replace("70.00", "90.00")), "changed");
   assert.equal(check(correction, false), "different-visibility");

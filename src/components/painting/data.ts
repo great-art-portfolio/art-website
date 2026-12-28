@@ -13,6 +13,7 @@ export function readPageData() {
     usdz: pageData?.usdz ?? "",
     alt: pageData?.alt ?? "",
     mdPath: pageData?.mdPath ?? "",
+    labelPath: pageData?.labelPath,
     slug: pageData?.slug ?? "",
   };
 }

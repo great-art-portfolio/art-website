@@ -143,6 +143,10 @@ export const ja: Strings = {
     unsentChanges: "変更内容は送信されていません。",
     earlierSent:
       "変更前のメッセージを送信しました。変更内容を伝えるには、もう一度送信してください。",
+    queuedFailed:
+      "保存したメッセージを送信できませんでした。もう一度送信してください。",
+    queuedExpired:
+      "メッセージが未送信のまま30日経過し、期限が切れました。もう一度送信してください。",
     savedOffline:
       "この端末に保存しました。オンラインになったら自動で再送を試みます。",
     finishCheck:

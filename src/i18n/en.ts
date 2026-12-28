@@ -149,6 +149,9 @@ export const en = {
     unsentChanges: "Your changes haven’t been sent.",
     earlierSent:
       "Your earlier note was sent. Send again to share these changes.",
+    queuedFailed: "A saved message couldn’t be sent. Please send it again.",
+    queuedExpired:
+      "A message expired after 30 days without being sent. Please send it again.",
     savedOffline:
       "Saved on this device. We’ll retry automatically when you’re online.",
     finishCheck:

@@ -487,13 +487,18 @@ const offers = Object.fromEntries(
           <p role="status">{s.paintingClient.savedOffline}</p>
           <div id="outbox-turnstile" />
         </div>
-        <p
+        <div
           id="outbox-result"
-          role="status"
           data-sent={s.paintingClient.sent}
-          data-failed={s.paintingClient.failed}
+          data-failed={s.paintingClient.queuedFailed}
+          data-expired={s.paintingClient.queuedExpired}
           hidden
-        />
+        >
+          <span role="status" />
+          <button type="button" aria-label={s.notify.close} hidden>
+            ×
+          </button>
+        </div>
       </>
     )}
     <script src="./client.ts"></script>

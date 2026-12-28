@@ -87,10 +87,16 @@ export function initInquiry() {
       say(status, pageMsg("sending"));
       // The file stays with the work even when another painting takes
       // its old title before a queued inquiry gets through.
-      const { slug, title, priceCents, mdPath } = readPageData();
+      const { slug, title, priceCents, mdPath, labelPath } = readPageData();
       const subject = privacy
         ? { topic: "privacy" }
-        : { paintingFile: mdPath, slug, paintingTitle: title, priceCents };
+        : {
+            paintingFile: mdPath,
+            labelPath,
+            slug,
+            paintingTitle: title,
+            priceCents,
+          };
       const locale = document.getElementById("main")?.dataset.locale ?? "en";
       void inquiryToken()
         .then((turnstileToken) =>

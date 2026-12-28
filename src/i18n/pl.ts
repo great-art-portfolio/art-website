@@ -151,6 +151,10 @@ export const pl: Strings = {
     unsentChanges: "Zmiany nie zostały wysłane.",
     earlierSent:
       "Poprzednia wiadomość została wysłana. Wyślij wiadomość ponownie, aby przekazać zmiany.",
+    queuedFailed:
+      "Nie udało się wysłać zapisanej wiadomości. Wyślij ją ponownie.",
+    queuedExpired:
+      "Wiadomość wygasła po 30 dniach bez wysłania. Wyślij ją ponownie.",
     savedOffline:
       "Wiadomość zapisana na tym urządzeniu. Gdy połączysz się z siecią, automatycznie ponowimy próbę wysłania.",
     finishCheck:

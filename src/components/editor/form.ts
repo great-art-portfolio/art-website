@@ -69,7 +69,12 @@ export function createForm(
 ) {
   type FormState =
     | { kind: "editing" }
-    | { kind: "retry"; upload: PendingUpload; photo: number | null }
+    | {
+        kind: "retry";
+        upload: PendingUpload;
+        photo: number | null;
+        restored: boolean;
+      }
     | { kind: "leaving" };
   let state: FormState = { kind: "editing" };
   /** The "On publish, also email my list" box. */
@@ -277,7 +282,12 @@ export function createForm(
       }
 
       if (pendingUpload)
-        state = { kind: "retry", upload: pendingUpload, photo: null };
+        state = {
+          kind: "retry",
+          upload: pendingUpload,
+          photo: null,
+          restored: true,
+        };
     }
     originals = next.original;
     for (const field of backupTextFields) {
@@ -339,7 +349,11 @@ export function createForm(
       return state.kind === "leaving";
     },
     remember(upload: PendingUpload) {
-      state = { kind: "retry", upload, photo: photos.photoGen };
+      // Retrying a correction records a new main-photo generation, but
+      // cannot restore the close-ups lost when the document reloaded.
+      const restored =
+        state.kind === "retry" && state.restored && upload.before !== undefined;
+      state = { kind: "retry", upload, photo: photos.photoGen, restored };
       return saveBackup();
     },
     reset() {

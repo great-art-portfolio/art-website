@@ -62,6 +62,8 @@ const catalogItemSchema = z.object({
   priceCents: z.number().int().positive(),
   sold: z.boolean(),
   file: z.string(),
+  labelPath: z.string().optional(),
+  uploaded: z.boolean().optional(),
   /** The share copy's built path; older builds have none. */
   image: z.string().default(""),
   announcementId: z.string().optional(),

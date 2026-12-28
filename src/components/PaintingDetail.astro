@@ -43,6 +43,7 @@ export interface PaintingDetailData {
   modelGlb: string;
   modelUsdz: string;
   mdPath: string;
+  labelPath?: string;
   slug: string;
   draft: boolean;
 }
@@ -209,6 +210,7 @@ const comparisons = room
   data-usdz={usdz}
   data-alt={data.alt}
   data-md-path={data.mdPath}
+  data-label-path={data.labelPath}
   data-upload-id={data.uploadId}
   data-photo-version={data.photoVersion}
   data-slug={data.slug}

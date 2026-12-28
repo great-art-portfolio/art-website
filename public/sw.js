@@ -1,7 +1,7 @@
 /* Gallery service worker: offline shell, cached artwork, and outbox replay.
  * Bump the cache version whenever behavior changes.
  */
-const VERSION = "gallery-v7";
+const VERSION = "gallery-v8";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const CODE_CACHE = `${VERSION}-code`;
@@ -153,6 +153,7 @@ async function replayOutbox() {
       req.onerror = () => reject(req.error);
     });
     for (const post of posts) {
+      if (post.notice) continue;
       let sent = false;
       const stale =
         typeof post?.ts === "number" &&
@@ -184,16 +185,28 @@ async function replayOutbox() {
           break; // Still offline.
         }
       }
+      // A failed background send may have no open page to notify. Discard
+      // the contents, keeping just a receipt for the next gallery visit.
+      const notice = !sent && post.path === "/api/inquiries";
       await new Promise((resolve, reject) => {
         const tx = db.transaction("posts", "readwrite");
-        tx.objectStore("posts").delete(post.id);
+        const store = tx.objectStore("posts");
+        if (notice)
+          store.put({
+            id: post.id,
+            path: post.path,
+            ts: 0,
+            body: "",
+            notice: stale ? "expired" : "rejected",
+          });
+        else store.delete(post.id);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
       if (post.path === "/api/inquiries") {
         try {
           const channel = new BroadcastChannel("gallery-inquiry-delivery");
-          channel.postMessage({ id: post.id, sent });
+          channel.postMessage({ id: post.id, sent, notice });
           channel.close();
         } catch {
           // Background receipts are optional on browsers without channels.

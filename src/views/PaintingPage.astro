@@ -7,6 +7,7 @@ import PaintingDetail, {
 } from "../components/PaintingDetail.astro";
 import { sizeFor } from "../lib/dims";
 import instagramRaw from "../content/instagram.txt?raw";
+import { paintingLabelPath } from "../lib/painting-label";
 import { readInstagram } from "../lib/instagram";
 import { SHARE_IMAGE } from "../lib/share-image";
 import {
@@ -71,6 +72,10 @@ const data: PaintingDetailData = {
   modelGlb: painting.data.modelGlb ?? "",
   modelUsdz: painting.data.modelUsdz ?? "",
   mdPath,
+  labelPath: paintingLabelPath(
+    painting.filePath ?? painting.id,
+    painting.data.uploadId,
+  ),
   slug: slugifyTitle(painting.data.title),
   draft: false,
 };

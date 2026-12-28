@@ -33,7 +33,7 @@ function initStudio(): void {
   const photos = createPhotos(main, suggestions.clearSuggestions);
   const { refreshPreview, initShare } = createPreview(photos.sharePhotoUrl);
   const form = createForm(main, refreshPreview, photos);
-  const { whileBusy, beginSave } = createSession(main, form, photos);
+  const { whileBusy, beginSave, details } = createSession(main, form, photos);
   suggestions.initSuggest(photos);
   currentForm = form;
   if (mode === "draft") {
@@ -80,6 +80,8 @@ function initStudio(): void {
   // Wire the buttons now while the file loads. If it fails to load outside
   // dev practice, the buttons are disabled.
   const uploadId = main.dataset.uploadId ?? "";
+  const detailsBox = main.querySelector("fieldset#de-details");
+  if (detailsBox instanceof HTMLFieldSetElement) detailsBox.disabled = true;
   const basePromise = loadEditBaseResult(mdPath, uploadId);
   photos.initPhotoFix(async () => {
     const res = await basePromise;
@@ -91,7 +93,13 @@ function initStudio(): void {
     if (!main.isConnected) return;
     if (baseRes.ok) {
       form.refreshSavedFields(baseRes.parsed);
-      if (!(await photos.refreshSavedPhoto(main, baseRes.parsed))) return;
+      const [photoReady, detailsReady] = await Promise.all([
+        photos.refreshSavedPhoto(main, baseRes.parsed),
+        details.refresh(baseRes.parsed.detailPhotos ?? []),
+      ]);
+      if (detailsReady && detailsBox instanceof HTMLFieldSetElement)
+        detailsBox.disabled = false;
+      if (!photoReady) return;
       if (!main.isConnected) return;
       // Keep sharing hidden until the caption and photo are both current.
       if (!baseRes.parsed.draft && !baseRes.parsed.trash) initShare();
@@ -100,6 +108,8 @@ function initStudio(): void {
     const practice = await useOverlayMode();
     if (!main.isConnected) return;
     if (practice) {
+      if (detailsBox instanceof HTMLFieldSetElement)
+        detailsBox.disabled = false;
       initShare();
       return;
     }
@@ -186,8 +196,9 @@ document.addEventListener("visibilitychange", () => {
 });
 
 window.addEventListener("pageshow", (e) => {
-  if (!e.persisted) return;
-  if (currentForm?.leaving) currentForm.reset();
+  // A successful save changed the file, photo versions and comparison
+  // baselines. Reopen it on Back. Leave unsaved rooms intact.
+  if (e.persisted && currentForm?.leaving) window.location.reload();
 });
 
 initStudio();

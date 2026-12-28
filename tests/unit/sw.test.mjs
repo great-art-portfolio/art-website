@@ -76,6 +76,11 @@ function loadSw({ outboxRows = [], fetchImpl } = {}) {
             };
           }
           return {
+            put(notice) {
+              const i = outboxRows.findIndex((r) => r.id === notice.id);
+              outboxRows[i] = notice;
+              queueMicrotask(() => tx.oncomplete?.());
+            },
             delete(id) {
               const idx = outboxRows.findIndex((r) => r.id === id);
               if (idx !== -1) outboxRows.splice(idx, 1);
@@ -181,7 +186,7 @@ describe("public/sw.js", () => {
       await responsePromise;
       await Promise.all(waits);
     }
-    const codeEntries = stores.get("gallery-v7-code");
+    const codeEntries = stores.get("gallery-v8-code");
     assert.ok(codeEntries);
     assert.equal(codeEntries.size, 60);
     assert.equal(
@@ -194,7 +199,7 @@ describe("public/sw.js", () => {
     );
   });
 
-  it("keeps timeouts and rate limits for retry and drops delivered or rejected notes", async () => {
+  it("retries temporary errors and retains only a notice for a rejected inquiry", async () => {
     const statuses = [408, 425, 429, 400, 201];
     const { listeners, outboxRows } = loadSw({
       outboxRows: statuses.map((id) => ({
@@ -218,8 +223,10 @@ describe("public/sw.js", () => {
     await done;
     assert.deepEqual(
       outboxRows.map((row) => row.id),
-      [408, 425, 429],
+      [408, 425, 429, 400],
     );
+    assert.equal(outboxRows.at(-1).notice, "rejected");
+    assert.equal(outboxRows.at(-1).body, "");
   });
 
   it("closes IndexedDB and drops non-/api/ or stale outbox entries on replay", async () => {
@@ -230,7 +237,7 @@ describe("public/sw.js", () => {
         {
           id: 2,
           path: "/api/inquiries",
-          body: "{}",
+          body: "private message",
           ts: Date.now() - 31 * 24 * 60 * 60 * 1000,
         },
         { id: 3, path: "/api/inquiries", body: "{}", ts: Date.now() },
@@ -252,8 +259,10 @@ describe("public/sw.js", () => {
     assert.deepEqual(fetched, ["/api/inquiries"]);
     assert.deepEqual(
       outboxRows.map((r) => r.id),
-      [3],
+      [2, 3],
     );
+    assert.equal(outboxRows[0].notice, "expired");
+    assert.equal(outboxRows[0].body, "");
     assert.equal(dbClosed(), 1);
   });
 });

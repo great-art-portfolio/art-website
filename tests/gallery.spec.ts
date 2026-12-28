@@ -680,6 +680,7 @@ test("losing signal before opening Interested still saves and retries the note",
     message: "Can I collect it in person?",
     slug: "first-thaw",
     paintingFile: "src/content/paintings/1943x1967.md",
+    labelPath: expect.stringMatching(/^\/q\/[0-9a-f]{16}$/),
   });
   await expect(form.locator("textarea")).toHaveValue(revised);
   await form.locator('button[type="submit"]').click();
@@ -692,8 +693,10 @@ test("losing signal before opening Interested still saves and retries the note",
 });
 
 test("an offline inquiry survives an expired spam check and leaves the outbox on delivery", async ({
-  page,
+  browser,
 }) => {
+  // Keep both requests and retries on the page's mocked connection.
+  const page = await browser.newPage({ serviceWorkers: "block" });
   expect(available.length).toBeGreaterThan(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await stubPreviewRenderer(page);
@@ -717,15 +720,6 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
     });
   });
   await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
-  // iPhones lack Background Sync. Disable the service worker replay so this
-  // tests the flush on reconnect instead.
-  await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.ready;
-    Object.defineProperty(reg, "sync", {
-      value: undefined,
-      configurable: true,
-    });
-  });
   await page.locator("#inquiry-reveal").click();
   await page.locator('#inquiry-form input[name="name"]').fill("Market Buyer");
   await page
@@ -767,6 +761,60 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
       ],
     });
   expect(bodies).toHaveLength(4);
+  await page.close();
+});
+
+test("expired and rejected inquiries stay visible after another note succeeds", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const sent: string[] = [];
+  await page.route("**/api/inquiries", (route) => {
+    const message = route.request().postDataJSON().message;
+    sent.push(message);
+    return route.fulfill({
+      status: message === "unlisted" ? 400 : 201,
+      json: {},
+    });
+  });
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("gallery-outbox", 1);
+      req.onupgradeneeded = () =>
+        req.result.createObjectStore("posts", { keyPath: "id" });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("posts", "readwrite");
+      const store = tx.objectStore("posts");
+      for (const [id, message] of ["old", "unlisted", "delivered"].entries()) {
+        store.add({
+          id: String(id),
+          path: "/api/inquiries",
+          ts: id ? Date.now() : 0,
+          body: JSON.stringify({ message }),
+        });
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.reload();
+  await expect.poll(() => sent).toEqual(["unlisted", "delivered"]);
+  await expect(page.locator("#outbox-pending")).toBeHidden();
+  const result = page.locator("#outbox-result");
+  await expect(result).toBeInViewport();
+  await expect(result).toContainText("30 days");
+  await expect(result).toContainText("couldn’t be sent");
+  await expect(result).not.toContainText("sent to the artist");
+  await result.getByRole("button").click();
+  await expect(result).toBeHidden();
+  await page.reload();
+  await expect(result).toBeHidden();
+  await page.close();
 });
 
 test("every gallery painting fills its mat, edge to edge", async ({ page }) => {

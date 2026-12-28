@@ -144,6 +144,10 @@ export const fr: Strings = {
     unsentChanges: "Vos modifications n’ont pas été envoyées.",
     earlierSent:
       "Votre message précédent a été envoyé. Envoyez à nouveau le message pour transmettre vos modifications.",
+    queuedFailed:
+      "Un message enregistré n’a pas pu être envoyé. Veuillez le renvoyer.",
+    queuedExpired:
+      "Un message a expiré au bout de 30 jours sans avoir été envoyé. Veuillez le renvoyer.",
     savedOffline:
       "Message enregistré sur cet appareil. L’envoi sera retenté automatiquement lorsque vous serez en ligne.",
     finishCheck:

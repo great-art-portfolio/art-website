@@ -169,6 +169,7 @@ export function createPreview(sharePhotoUrl: () => string) {
       }
       sayShare("Opening…");
       const title = maybe("pv-title")?.textContent ?? "Painting";
+      const text = box.value;
       window
         .fetch(url)
         .then((res) => {
@@ -178,28 +179,38 @@ export function createPreview(sharePhotoUrl: () => string) {
         .then((blob) =>
           import("../../lib/image").then(({ asJpeg }) => asJpeg(blob)),
         )
-        .then((blob) =>
-          navigator.share({
+        .then(async (blob) => {
+          if (!section.isConnected) return;
+          if (
+            sharePhotoUrl() !== url ||
+            box.value !== text ||
+            maybe("pv-title")?.textContent !== title
+          ) {
+            sayShare(
+              "The painting changed. Check the photo and words, then tap Share again.",
+            );
+            return;
+          }
+          await navigator.share({
             files: [
               new File([blob], `${slug === "" ? "painting" : slug}.jpg`, {
                 type: "image/jpeg",
               }),
             ],
             title,
-            text: box.value,
-          }),
-        )
-        .then(
-          () => sayShare("Shared."),
-          (err: unknown) => {
-            // The share sheet was dismissed.
-            if (err instanceof DOMException && err.name === "AbortError") {
-              sayShare("");
-              return;
-            }
-            sayShare("That didn't share — save the photo and post it by hand.");
-          },
-        );
+            text,
+          });
+          if (section.isConnected) sayShare("Shared.");
+        })
+        .catch((err: unknown) => {
+          if (!section.isConnected) return;
+          // The share sheet was dismissed.
+          if (err instanceof DOMException && err.name === "AbortError") {
+            sayShare("");
+            return;
+          }
+          sayShare("That didn't share — save the photo and post it by hand.");
+        });
     });
     save.addEventListener("click", () => {
       const url = sharePhotoUrl();

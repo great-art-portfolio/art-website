@@ -141,6 +141,9 @@ export const es: Strings = {
     unsentChanges: "Sus cambios no se han enviado.",
     earlierSent:
       "Se envió su mensaje anterior. Vuelva a enviarlo para compartir los cambios.",
+    queuedFailed: "No se pudo enviar un mensaje guardado. Vuelve a enviarlo.",
+    queuedExpired:
+      "Un mensaje caducó a los 30 días sin haberse enviado. Vuelve a enviarlo.",
     savedOffline:
       "Mensaje guardado en este dispositivo. Volveremos a intentar enviarlo automáticamente cuando tengas conexión.",
     finishCheck:

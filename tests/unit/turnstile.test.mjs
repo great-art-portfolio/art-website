@@ -283,6 +283,24 @@ describe("inquiry subjects", async () => {
     );
     assert.equal(missing.res.status, 400);
     assert.equal(missing.mails.length, 0);
+    // A replaced upload has a different permanent label, even when both
+    // the file and the title are identical. A rename keeps the same label.
+    const note = {
+      ...old,
+      paintingFile: print.file,
+      labelPath: "/q/1234567890123456",
+    };
+    const current = { ...print, uploaded: true, labelPath: note.labelPath };
+    const renamed = await send(note, { paintings: [current] });
+    assert.equal(renamed.res.status, 201);
+    assert.match(renamed.mails[0].subject, /Undercurrent - Print/);
+    for (const stale of [note, { ...old, paintingFile: print.file }]) {
+      const replaced = await send(stale, {
+        paintings: [{ ...current, labelPath: "/q/0000000000000000" }],
+      });
+      assert.equal(replaced.res.status, 400);
+      assert.equal(replaced.mails.length, 0);
+    }
     const ambiguous = await send({ ...old, priceCents: 1 }, listing);
     assert.equal(ambiguous.res.status, 201);
     assert.match(

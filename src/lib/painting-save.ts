@@ -51,6 +51,7 @@ type UploadOutcome =
       content: string;
       parsed: ParsedPainting;
       missingPhoto: boolean;
+      missingDetails: boolean;
     };
 
 export function inspectUpload(
@@ -70,11 +71,20 @@ export function inspectUpload(
     return { kind: "different-visibility", draft: parsed.draft };
   // The last request may have reached the server or failed before writing.
   // Only the new photoVersion proves that the replacement went through.
-  const missingPhoto =
-    content === upload.before &&
-    !!upload.content &&
-    parsePainting(upload.content)?.photoVersion !== parsed.photoVersion;
-  return { kind: "recover", content, parsed, missingPhoto };
+  const attempted =
+    content === upload.before && upload.content
+      ? parsePainting(upload.content)
+      : null;
+  return {
+    kind: "recover",
+    content,
+    parsed,
+    missingPhoto: !!attempted && attempted.photoVersion !== parsed.photoVersion,
+    missingDetails:
+      !!attempted &&
+      (attempted.detailPhotos ?? []).join() !==
+        (parsed.detailPhotos ?? []).join(),
+  };
 }
 
 /** A purged painting's filename can be used again. A new upload always

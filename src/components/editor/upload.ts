@@ -97,10 +97,12 @@ async function recoverUpload(
   const replacePhoto =
     save.photos.preparedBlob !== null &&
     (result.missingPhoto || sentPhoto !== save.photos.photoGen);
-  const extra = save.details.forRetry(
-    existing.detailPhotos ?? [],
-    sentPhoto !== null,
-  );
+  const restored = save.form.retry?.restored ?? true;
+  if (restored && result.missingDetails && !save.details.modified())
+    throw new Error(
+      "The changes to your extra photos weren’t saved. Choose the photos again or open the saved painting from your collection to edit them.",
+    );
+  const extra = save.details.forRetry(existing.detailPhotos ?? [], !restored);
   const edits: PaintingEdits = {
     ...extra.edits,
     title: fields.title,
@@ -250,7 +252,7 @@ export async function saveNew(
     }
     const translation = await finishTranslation(save, translating);
     if (translation !== null) files.push(translation);
-    const sent = { ...upload, content };
+    const sent = { slug, id: upload.id, content };
     save.remember(sent);
     try {
       await api.commitFiles(

@@ -142,6 +142,10 @@ export const nl: Strings = {
     unsentChanges: "Uw wijzigingen zijn nog niet verzonden.",
     earlierSent:
       "Uw eerdere bericht is verzonden. Verstuur het opnieuw om uw wijzigingen door te geven.",
+    queuedFailed:
+      "Een opgeslagen bericht kon niet worden verzonden. Verstuur het opnieuw.",
+    queuedExpired:
+      "Een bericht is na 30 dagen verlopen zonder te zijn verzonden. Verstuur het opnieuw.",
     savedOffline:
       "Opgeslagen op dit apparaat. We proberen het automatisch opnieuw zodra je online bent.",
     finishCheck:

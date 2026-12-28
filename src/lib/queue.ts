@@ -14,6 +14,8 @@ interface QueuedPost {
   path: string;
   body: string;
   ts: number;
+  /** The worker can finish with no open tab. A failure notice has no buyer data. */
+  notice?: "expired" | "rejected";
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -102,7 +104,7 @@ function retryPending(res?: Response): void {
 // Send only the random queue id and outcome, never the buyer's details.
 let receipts: BroadcastChannel | undefined;
 let pendingIds = new Set<string>();
-function receipt(value: unknown): void {
+function receipt(value: unknown, local = false): void {
   if (
     !value ||
     typeof value !== "object" ||
@@ -118,8 +120,13 @@ function receipt(value: unknown): void {
   const formStatus = document.getElementById("inquiry-status");
   const result = document.getElementById("outbox-result");
   if (!result) return;
+  const expired = "expired" in value && value.expired === true;
   const message =
-    (value.sent ? result.dataset.sent : result.dataset.failed) ?? "";
+    (value.sent
+      ? result.dataset.sent
+      : expired
+        ? result.dataset.expired
+        : result.dataset.failed) ?? "";
   if (formStatus && formStatus.dataset.queued === value.id) {
     delete formStatus.dataset.queued;
     if (value.sent && !formStatus.dataset.edited)
@@ -128,8 +135,29 @@ function receipt(value: unknown): void {
       ? (formStatus.dataset.edited ?? message)
       : message;
     delete formStatus.dataset.edited;
-  } else if (tracked) {
-    result.textContent = message;
+  } else if (tracked || local) {
+    // Every outcome can arrive in either order or from a different tab.
+    // Never replace a failure with an unrelated success.
+    if (value.sent && result.hasAttribute("data-warning")) return;
+    if (!value.sent) {
+      if (expired) result.dataset.hasExpired = "1";
+      else result.dataset.hasFailed = "1";
+    }
+    const warnings = [
+      result.dataset.hasFailed && result.dataset.failed,
+      result.dataset.hasExpired && result.dataset.expired,
+    ].filter(Boolean);
+    const text = result.querySelector("[role=status]");
+    const close = result.querySelector("button");
+    if (!text || !close) return;
+    text.textContent = warnings.length ? warnings.join("\n") : message;
+    close.hidden = !warnings.length;
+    close.onclick = () => {
+      result.hidden = true;
+      delete result.dataset.hasFailed;
+      delete result.dataset.hasExpired;
+    };
+    result.toggleAttribute("data-warning", !!warnings.length);
     result.hidden = false;
   }
 }
@@ -175,11 +203,12 @@ export async function flushOutbox(
       req.onsuccess = () => resolve(req.result as QueuedPost[]);
       req.onerror = () => reject(req.error);
     });
+    const cutoff = Date.now() - MAX_AGE_MS;
     const pending = document.getElementById("outbox-pending");
     pendingIds = new Set(
       posts
         .filter(
-          (p) => p.path === "/api/inquiries" && Date.now() - p.ts <= MAX_AGE_MS,
+          (p) => p.path === "/api/inquiries" && !p.notice && p.ts >= cutoff,
         )
         .map((p) => p.id),
     );
@@ -187,6 +216,7 @@ export async function flushOutbox(
     const drop = async (
       { id, path }: QueuedPost,
       sent: boolean,
+      expired = false,
     ): Promise<void> => {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE, "readwrite");
@@ -195,15 +225,18 @@ export async function flushOutbox(
         tx.onerror = () => reject(tx.error);
       });
       if (path === "/api/inquiries") {
-        receipt({ id, sent });
-        receipts?.postMessage({ id, sent });
+        receipt({ id, sent, expired }, true);
+        receipts?.postMessage({ id, sent, expired });
       }
     };
+    // Read notices and clear expired data even if the first network retry fails.
+    const active: QueuedPost[] = [];
     for (const post of posts) {
-      if (Date.now() - post.ts > MAX_AGE_MS) {
-        await drop(post, false);
-        continue;
-      }
+      if (post.notice || post.ts < cutoff)
+        await drop(post, false, post.notice ? post.notice === "expired" : true);
+      else active.push(post);
+    }
+    for (const post of active) {
       try {
         const body =
           freshToken !== undefined && post.path === "/api/inquiries"
@@ -281,7 +314,10 @@ export function armOutboxFlush(freshToken: () => Promise<string>): void {
   if (flushOnPublicPage) return;
   try {
     receipts = new BroadcastChannel("gallery-inquiry-delivery");
-    receipts.onmessage = (event) => receipt(event.data);
+    receipts.onmessage = (event) => {
+      if (event.data?.notice) flushOnPublicPage?.();
+      else receipt(event.data);
+    };
   } catch {
     // Storage restrictions may limit delivery feedback to the sending page.
   }

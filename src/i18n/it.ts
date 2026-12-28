@@ -141,6 +141,10 @@ export const it: Strings = {
     unsentChanges: "Le modifiche non sono state inviate.",
     earlierSent:
       "Il messaggio precedente è stato inviato. Invialo di nuovo per condividere le modifiche.",
+    queuedFailed:
+      "Non è stato possibile inviare un messaggio salvato. Invialo di nuovo.",
+    queuedExpired:
+      "Un messaggio è scaduto dopo 30 giorni senza essere stato inviato. Invialo di nuovo.",
     savedOffline:
       "Messaggio salvato su questo dispositivo. Riproveremo automaticamente quando sarai online.",
     finishCheck:

@@ -214,13 +214,21 @@ test("edits matching an older build survive reload and can't follow a reused fil
     'draft: false\nuploadId: "another-work"',
   );
   for (const id of ["de-save", "de-visibility"]) {
-    await page.locator("#" + id).click();
+    // WebKit can still be restoring the scroll position on reload.
+    // Wait for each check, so the first warning cannot cover a missed second action.
+    await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url().includes("/api/commit?") && r.request().method() === "GET",
+      ),
+      page.locator("#" + id).press("Enter"),
+    ]);
     await expect(page.locator("#de-status")).toContainText("replaced");
     await expect(page.locator("#de-price")).toBeEditable();
   }
   expect(writes).toHaveLength(0);
   current = latest;
-  await page.locator("#de-save").click();
+  await page.locator("#de-save").press("Enter");
   await expect(page).toHaveURL(/\/admin\/?$/);
   const saved = committedText(writes[0], path);
   expect(saved).toContain("sold: false");
@@ -228,9 +236,96 @@ test("edits matching an older build survive reload and can't follow a reused fil
   expect(saved).not.toMatch(/^(width|height|depth)In:/m);
   current = saved;
   await page.goBack();
+  await expect(page.locator("#de-share")).toBeVisible();
   await expect(page.locator("#de-price")).toBeEditable();
+  await expect(page.locator("#de-price")).toHaveJSProperty(
+    "defaultValue",
+    "150",
+  );
+  await expect(page.locator("#de-sold")).toHaveJSProperty(
+    "defaultChecked",
+    false,
+  );
   await expect(page.locator("#de-sold")).toBeEnabled();
   await expect(page.locator("#de-visibility")).toBeEnabled();
+});
+
+test("a close-up saved since the last build can be viewed and edited immediately", async ({
+  page,
+}) => {
+  const path = "src/content/paintings/1943x1967.md";
+  const name = "detail-11111111-1111-1111-1111-111111111111.jpg";
+  const current = paintingFiles["1943x1967.md"]!.replace(
+    "draft: false",
+    `draft: false\ndetailPhotos: "${name}"`,
+  );
+  await stubPreviewRenderer(page);
+  await page.route("**/api/commit*", (r) =>
+    r.fulfill({ json: { content: current } }),
+  );
+  await page.route("**/api/photo?*", (r) =>
+    r.fulfill({
+      path: "tests/fixtures/site/content/paintings/2122x2118.jpg",
+      contentType: "image/jpeg",
+    }),
+  );
+  const writes = await captureDraft(page);
+  await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  await expect(page.locator("#de-detail-list img")).toHaveJSProperty(
+    "naturalWidth",
+    2122,
+  );
+  await page
+    .locator("#de-detail-files")
+    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(committedText(writes[0], path)).toContain(name + ", detail-");
+  expect(writes[0]?.files.filter((f) => f.path.endsWith(".jpg"))).toHaveLength(
+    1,
+  );
+});
+
+test("a delayed Share cannot combine an old photo with newly edited words", async ({
+  page,
+}) => {
+  await stubPreviewRenderer(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { value: () => true });
+    Object.defineProperty(navigator, "share", {
+      value: async (data: ShareData) =>
+        sessionStorage.setItem("shared", data.text ?? ""),
+    });
+  });
+  await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#de-share-send")).toBeVisible();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/_astro/*", async (route) => {
+    if (route.request().resourceType() === "fetch") await held;
+    return route.continue();
+  });
+  try {
+    await page.locator("#de-share-send").click();
+    await expect(page.locator("#de-share-status")).toHaveText("Opening…");
+    await page.locator("#de-price").fill("275");
+  } finally {
+    release();
+  }
+  await expect(page.locator("#de-share-status")).toContainText(
+    "tap Share again",
+  );
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("shared")),
+  ).toBeNull();
+  await page.locator("#de-share-send").click();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("shared")))
+    .toContain("$275 CAD");
 });
 
 test("draft edits update the buyer preview without flashing", async ({
@@ -585,8 +680,14 @@ test("a corrected retry edits the original publication and keeps its single anno
     if (req.method() === "POST") {
       const body = req.postDataJSON();
       expect(body.expected).toEqual({ [path]: saved || null });
-      saved = committedText(body, path);
+      expect(body.delete).toBeUndefined();
       writes.push(body);
+      if (writes.length === 2)
+        return route.fulfill({
+          status: 503,
+          json: { error: "Temporary outage" },
+        });
+      saved = committedText(body, path);
       if (offline) return route.abort();
       return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
     }
@@ -628,10 +729,14 @@ test("a corrected retry edits the original publication and keeps its single anno
     "Late light on the water.",
   );
   await page.locator("#de-title").fill("Copper Bay");
-  page.once("dialog", (dialog) => dialog.accept());
+  page.on("dialog", (dialog) => dialog.accept());
+  await publish.click();
+  await expect(page.locator("#de-status")).toContainText("Temporary outage");
+  // A price correction failed after the reload. Retrying it must keep
+  // the already saved close-up, including the physical photo file.
   await publish.click();
   await expect(page).toHaveURL(/\/admin\/?$/);
-  expect(writes).toHaveLength(2);
+  expect(writes).toHaveLength(3);
   expect(saved).toContain('title: "Copper Bay"');
   expect(saved).toContain("price: 180.00");
   expect(saved).toContain("Late light on the water.");
@@ -639,7 +744,7 @@ test("a corrected retry edits the original publication and keeps its single anno
   expect(saved).toContain('image: "coper-bay.jpg"');
   expect(saved.match(/^announcementId: .+$/gm)).toEqual([announcement]);
   expect(saved.match(/^detailPhotos: .+$/gm)).toEqual([detail]);
-  expect(writes[1]?.files.some((f) => f.path.endsWith(".jpg"))).toBe(false);
+  expect(writes[2]?.files.some((f) => f.path.endsWith(".jpg"))).toBe(false);
 });
 
 test("a failed scheduled save restores her unchecked email choice and cannot publish from Trash", async ({
