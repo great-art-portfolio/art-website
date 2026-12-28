@@ -12,7 +12,7 @@ import { fillDraft, stubPreviewRenderer } from "./painting-fixtures";
 // existing workers so one worker isn't left running every upload and save.
 test.describe.configure({ mode: "parallel" });
 
-test("new paintings are private with no email or publishing date selected", async ({
+test("new drafts start private and require details and a photo to publish", async ({
   page,
 }) => {
   await page.goto("/admin/paintings/new");
@@ -36,6 +36,16 @@ test("new paintings are private with no email or publishing date selected", asyn
   await expect(page.locator("#de-save-draft")).toHaveText("Save draft");
   await expect(page.locator("#de-publish")).toHaveText("Publish painting");
   await expect(page.locator(".crumbs a")).toHaveAttribute("href", "/admin");
+  await page.locator("#de-publish").click();
+  await expect(page.locator("#de-status")).toContainText(
+    "Title and a valid price are required.",
+  );
+  await page.locator("#de-title").fill("No Photo Yet");
+  await page.locator("#de-price").fill("50");
+  await page.locator("#de-publish").click();
+  await expect(page.locator("#de-status")).toContainText(
+    "Choose a photo first.",
+  );
 });
 
 test("a stale autosave never overrides the file", async ({ page }) => {
@@ -89,7 +99,21 @@ test("draft edits update the buyer preview without flashing", async ({
   await page.locator("#de-d").fill("1");
   await page.locator("#de-medium").fill("Oil on canvas");
   await page.locator("#de-alt").fill("Blue waves");
-  await page.locator("#de-desc").fill("First paragraph.\n\nSecond paragraph.");
+  const desc = page.locator("#de-desc");
+  await expect(desc).toBeVisible();
+  const empty = (await desc.boundingBox())?.height ?? 0;
+  await desc.fill(
+    "First paragraph.\n\nSecond paragraph.\nThird.\nFourth.\nFifth.\nSixth.",
+  );
+  await expect
+    .poll(async () => (await desc.boundingBox())?.height ?? 0, {
+      timeout: 5000,
+    })
+    .toBeGreaterThan(empty + 40);
+  // No scrollbar, so all the text stays visible.
+  expect(
+    await desc.evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeLessThanOrEqual(2);
   await expect(page.locator("#pv-price")).toHaveText("$200 CAD");
   await expect(page.locator("#pv-meta")).toHaveText(
     "Oil on canvas · 24 × 36 × 1 in",
@@ -212,20 +236,6 @@ test("dismissing the publish ask keeps the draft", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/paintings\/new/);
 });
 
-test("draft validates before anything uploads", async ({ page }) => {
-  await page.goto("/admin/paintings/new");
-  await page.locator("#de-publish").click();
-  await expect(page.locator("#de-status")).toContainText(
-    "Title and a valid price are required.",
-  );
-  await page.locator("#de-title").fill("No Photo Yet");
-  await page.locator("#de-price").fill("50");
-  await page.locator("#de-publish").click();
-  await expect(page.locator("#de-status")).toContainText(
-    "Choose a photo first.",
-  );
-});
-
 test("draft refuses a title another painting owns", async ({ page }) => {
   await page.route("**/api/commit*", (route) =>
     route.fulfill({
@@ -279,7 +289,7 @@ test("a draft builds a wall preview and waits for dimension edits to settle befo
   await expect(viewer).toHaveJSProperty("loaded", true, { timeout: 15_000 });
 });
 
-test("edit room arrives prefilled with save, visibility, and delete", async ({
+test("the edit room loads the saved painting and blocks an invalid change", async ({
   page,
 }) => {
   await page.goto("/admin/paintings/first-thaw");
@@ -301,10 +311,6 @@ test("edit room arrives prefilled with save, visibility, and delete", async ({
   // Live preview follows edits.
   await page.locator("#de-price").fill("175");
   await expect(page.locator("#pv-price")).toHaveText("$175 CAD");
-});
-
-test("edit room validates before saving", async ({ page }) => {
-  await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#main")).toHaveAttribute(
     "data-studio-wired",
     /edit/,
@@ -420,28 +426,6 @@ test("unsaved typing survives a refresh, silently", async ({ page }) => {
   await expect(page.locator("#de-status")).toBeEmpty();
 });
 
-test("description box grows with its words, never scrolls", async ({
-  page,
-}) => {
-  await page.goto("/admin/paintings/new");
-  const desc = page.locator("#de-desc");
-  await expect(desc).toBeVisible();
-  const empty = (await desc.boundingBox())?.height ?? 0;
-  // After six lines the box grows instead of scrolling.
-  await desc.fill(
-    ["One.", "Two.", "Three.", "Four.", "Five.", "Six."].join("\n"),
-  );
-  await expect
-    .poll(async () => (await desc.boundingBox())?.height ?? 0, {
-      timeout: 5000,
-    })
-    .toBeGreaterThan(empty + 40);
-  // No scrollbar, so all the text stays visible.
-  expect(
-    await desc.evaluate((el) => el.scrollHeight - el.clientHeight),
-  ).toBeLessThanOrEqual(2);
-});
-
 test("a double tap saves one scheduled draft with its email preference", async ({
   page,
 }) => {
@@ -466,10 +450,18 @@ test("a double tap saves one scheduled draft with its email preference", async (
   expect(md).toMatch(/^alertOnPublish: "email"$/m);
 });
 
-test("social words come prefilled and follow edits until she writes her own", async ({
+test("sharing keeps her custom caption for copying and offers the photo download", async ({
   page,
+  context,
 }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: undefined });
+    Object.defineProperty(navigator, "canShare", { value: undefined });
+  });
   await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#de-share")).toBeVisible();
+  await expect(page.locator("#de-share-send")).toBeHidden();
   // Prefilled with the title, price and page link.
   const words = page.locator("#de-share-text");
   await expect(words).toHaveValue(/New in the gallery: “First Thaw”/);
@@ -482,25 +474,10 @@ test("social words come prefilled and follow edits until she writes her own", as
   await words.fill("My own words");
   await page.locator("#de-title").fill("Thaw Again");
   await expect(words).toHaveValue("My own words");
-});
-
-test("without a share sheet she can copy the post and download the photo", async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "share", { value: undefined });
-    Object.defineProperty(navigator, "canShare", { value: undefined });
-  });
-  await page.goto("/admin/paintings/first-thaw");
-  await expect(page.locator("#de-share")).toBeVisible();
-  await expect(page.locator("#de-share-send")).toBeHidden();
-  const words = await page.locator("#de-share-text").inputValue();
   await page.locator("#de-share-copy").click();
   await expect(page.locator("#de-share-status")).toHaveText("Copied.");
   const pasted = await page.evaluate(() => navigator.clipboard.readText());
-  expect(pasted).toBe(words);
+  expect(pasted).toBe("My own words");
   const download = page.waitForEvent("download");
   await page.locator("#de-share-photo").click();
   expect((await download).suggestedFilename()).toMatch(/\.jpe?g$/i);

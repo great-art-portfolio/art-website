@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slugifyTitle } from "../src/lib/site";
 
-// The same frozen collection as build:e2e, independent of studio uploads.
+// The original five paintings plus a sold work, a draft and an unmeasured
+// work. The three extra records reuse photos and models only in this build.
 const dir = fileURLToPath(
   new URL("./fixtures/site/content/paintings/", import.meta.url),
 );

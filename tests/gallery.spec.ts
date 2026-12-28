@@ -9,12 +9,24 @@ test("gallery and sold archive link each published painting once and keep drafts
   page,
 }) => {
   expect(available.length).toBeGreaterThan(0);
+  expect(
+    drafts.length,
+    "a draft must exercise the privacy checks",
+  ).toBeGreaterThan(0);
   await page.goto("/");
+  const catalog = await page.request.get("/catalog.json");
+  expect(catalog.ok()).toBe(true);
+  const { paintings } = await catalog.json();
   for (const draft of drafts) {
     await expect(
-      page.locator(`#main a.card[href="/paintings/${draft.slug}"]`),
+      page.locator(`#main a[href="/paintings/${draft.slug}"]`),
     ).toHaveCount(0);
-    const response = await page.request.get(`/paintings/${draft.slug}`);
+    expect(paintings).not.toContainEqual(
+      expect.objectContaining({ slug: draft.slug }),
+    );
+    const response = await page.request.get(`/paintings/${draft.slug}`, {
+      maxRedirects: 0,
+    });
     expect(response.status(), draft.title).toBe(404);
   }
   // The sold archive has its own cards below the available work.
@@ -27,12 +39,14 @@ test("gallery and sold archive link each published painting once and keep drafts
     await expect(card.locator(".caption-title")).toHaveText(p.title);
     await expect(card.locator("img")).toHaveAttribute("alt", /\S/);
   }
-  if (sold.length === 0) {
-    await expect(page.locator("#sold")).toHaveCount(0);
-    return;
-  }
+  expect(sold.length, "need a sold painting for the archive").toBeGreaterThan(
+    0,
+  );
   await expect(page.locator("#sold .card")).toHaveCount(sold.length);
   for (const p of sold) {
+    expect(paintings).toContainEqual(
+      expect.objectContaining({ slug: p.slug, sold: true }),
+    );
     await expect(
       page.locator(`#sold .card[href="/paintings/${p.slug}"] .badge.sold`),
     ).toHaveCount(1);
@@ -154,15 +168,16 @@ test("a saved painting stays saved through a swipe and returns to the same galle
 
 // Exercise each rendered buyer state once. The grid checks every title and
 // link. The collection tests verify every committed photo and model.
-for (const p of [
-  available.find((item) => item.measured && item.modelGlb !== ""),
-  available.find((item) => !item.measured || item.modelGlb === ""),
-  sold[0],
-]) {
-  if (!p) continue;
-  test(`painting page for "${p.title}" carries its contract`, async ({
-    page,
-  }) => {
+for (const [state, p] of [
+  ["measured", available.find((item) => item.measured && item.modelGlb !== "")],
+  [
+    "unmeasured",
+    available.find((item) => !item.measured && item.modelGlb !== ""),
+  ],
+  ["sold", sold[0]],
+] as const) {
+  test(`buyer controls for ${state} paintings`, async ({ page }) => {
+    if (!p) throw new Error(`Missing ${state} painting fixture`);
     await page.goto(`/paintings/${p.slug}`);
     await expect(page.locator(".info h1")).toHaveText(p.title);
     // Link back to the collection.
@@ -172,6 +187,7 @@ for (const p of [
 
     if (p.sold) {
       await expect(page.locator(".sold-note")).toBeVisible();
+      await expect(page.locator("#buy-box")).toHaveCount(0);
       await expect(page.locator("#inquiry-form")).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Interested?" }),
@@ -194,12 +210,22 @@ for (const p of [
       ).toHaveCount(1);
       // The AR section appears only when the frontmatter lists models and
       // her width and height (unmeasured, the model is only a guess).
-      if (p.modelGlb === "" || !p.measured) {
+      if (!p.measured) {
+        await expect(
+          page.getByRole("button", { name: "Interested?" }),
+        ).toBeVisible();
+        // An estimated model exists. Buyers still need her real measurements.
+        expect((await page.request.head(p.modelGlb)).status()).toBe(200);
         await expect(page.locator("#ar-mount")).toHaveCount(0);
         await expect(page.locator("#room-toggle")).toHaveCount(0);
-        const glb = await page.locator("main.detail").getAttribute("data-glb");
-        expect(glb ?? "").toBe("");
+        await expect(page.locator("#room-view")).toHaveCount(0);
+        for (const attr of ["data-glb", "data-usdz"]) {
+          expect(
+            (await page.locator("main.detail").getAttribute(attr)) ?? "",
+          ).toBe("");
+        }
       } else {
+        await expect(page.locator("#room-toggle")).toBeVisible();
         await expect(page.locator("#ar-mount")).toBeVisible();
         await expect(page.locator("main.detail")).toHaveAttribute(
           "data-glb",
@@ -251,6 +277,13 @@ test("desktop waits for a visitor and loads the right 3D model after navigation"
   await expect(viewer).toHaveAttribute("touch-action", "pan-y");
   await expect(viewer).toHaveAttribute("poster", /.+/);
 
+  // Setting src starts the download. Let the viewer finish loading before
+  // a page transition asks the GPU for a snapshot of the canvas.
+  const stage = page.locator("#ar-stage");
+  await expect(stage).toHaveAttribute("data-state", "ready", {
+    timeout: 15_000,
+  });
+
   // View Transitions keep the page script alive across navigations, so the
   // viewer has to update to the current painting.
   await page.locator('.crumbs a[href="/"]').click();
@@ -259,6 +292,9 @@ test("desktop waits for a visitor and loads the right 3D model after navigation"
   await expect(page).toHaveURL(new RegExp(`/paintings/${second.slug}/?$`));
   await page.locator("#ar-mount").scrollIntoViewIfNeeded();
   await expect(viewer).toHaveAttribute("src", second.modelGlb, {
+    timeout: 15_000,
+  });
+  await expect(stage).toHaveAttribute("data-state", "ready", {
     timeout: 15_000,
   });
 });

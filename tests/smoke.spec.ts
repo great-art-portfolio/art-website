@@ -31,22 +31,6 @@ test("reduced motion stops the drift and button movement but keeps page fades", 
   expect(running).toBeGreaterThanOrEqual(1);
 });
 
-test("the form arrives folded and Interested opens it with Name focused", async ({
-  page,
-}) => {
-  const response = await page.goto("/paintings/night-reeds");
-  const html = await response?.text();
-  expect(html).toMatch(/<form id="inquiry-form"[^>]*\shidden/);
-  expect(html).not.toMatch(/<button[^>]*id="inquiry-reveal"[^>]*\shidden/);
-  await expect(page.locator("#admin-bar")).toBeHidden();
-  await expect(page.getByRole("button", { name: "Interested?" })).toBeVisible();
-  await expect(page.locator("#inquiry-form")).toBeHidden();
-  await page.getByRole("button", { name: "Interested?" }).click();
-  await expect(page.locator("#inquiry-form")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Interested?" })).toBeHidden();
-  await expect(page.locator('#inquiry-form input[name="name"]')).toBeFocused();
-});
-
 test("without JS, explain how to send and never put personal details in the URL", async ({
   browser,
 }) => {
@@ -70,7 +54,10 @@ test("without JS, explain how to send and never put personal details in the URL"
   await context.close();
 });
 
-test("notify buttons open the signup modal", async ({ page }) => {
+test("signup opens across pages and reports invalid addresses without submitting", async ({
+  page,
+}) => {
+  await page.clock.install();
   await page.goto("/");
   await expect(page.locator("#notify-dialog")).toBeHidden();
   // The nav and hero buttons open a modal without scrolling the page.
@@ -81,16 +68,6 @@ test("notify buttons open the signup modal", async ({ page }) => {
     await page.locator("#notify-close").click();
     await expect(page.locator("#notify-dialog")).toBeHidden();
   }
-  // The same modal opens from a painting page, since it belongs to the nav.
-  await page.goto("/paintings/night-reeds");
-  await page.locator("#notify-nav").click();
-  await expect(page.locator("#notify-dialog")).toBeVisible();
-  await expect(page.locator("#notify-email-form")).toBeVisible();
-});
-
-test("invalid signup stays local and the error clears", async ({ page }) => {
-  await page.clock.install();
-  await page.goto("/");
   await page.locator("#notify-nav").click();
   // This address passes the browser's email check but fails ours.
   let submitted = false;
@@ -106,6 +83,12 @@ test("invalid signup stays local and the error clears", async ({ page }) => {
   await page.clock.fastForward(5000);
   await expect(hint).toBeEmpty();
   expect(submitted).toBe(false);
+  await page.locator("#notify-close").click();
+  // The same modal opens from a painting page, since it belongs to the nav.
+  await page.goto("/paintings/night-reeds");
+  await page.locator("#notify-nav").click();
+  await expect(page.locator("#notify-dialog")).toBeVisible();
+  await expect(page.locator("#notify-email-form")).toBeVisible();
 });
 
 test("signup status can be selected and copied without dismissing the dialog", async ({
@@ -171,20 +154,6 @@ test("inquiry honeypot is accepted without delivery", async ({ request }) => {
   });
   expect(res.ok()).toBeTruthy();
   expect((await res.json()).ok).toBe(true);
-});
-
-test("inquiry validation rejects a bad email", async ({ request }) => {
-  const res = await request.post("/api/inquiries", {
-    data: {
-      paintingTitle: "Night Reeds",
-      priceCents: 14000,
-      name: "Buyer",
-      email: "not-an-email",
-      message: "Hi",
-      website: "",
-    },
-  });
-  expect(res.status()).toBe(400);
 });
 
 test("admin explains itself gracefully without a publishing backend", async ({

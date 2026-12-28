@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  drafts,
   fillDraft,
   paintingFiles,
   published as paintings,
@@ -133,8 +134,18 @@ test("published rows link to the buyer page, editor and matching QR card", async
   await expect(page.locator("#collection-search")).toBeHidden();
   await expect(page.locator("#collection-title")).toHaveText("Available");
   await expect(page.locator("#edit-list .row-card")).toHaveCount(
-    paintings.length,
+    paintings.length + drafts.length,
   );
+  for (const draft of drafts) {
+    const row = page
+      .locator('[data-group="drafts"] .row-card')
+      .filter({ hasText: draft.title });
+    await expect(row.locator("a.row-title")).toHaveAttribute(
+      "href",
+      `/admin/paintings/${draft.slug}`,
+    );
+    await expect(row.locator(".row-qr")).toHaveCount(0);
+  }
   for (const { slug } of paintings) {
     const row = page.locator(
       `#edit-list .row-card:has(a.row-title[href="/paintings/${slug}"])`,
@@ -362,36 +373,9 @@ test("trash older than 30 days clears itself", async ({ browser }) => {
   await authed.close();
 });
 
-test("dragging in practice keeps the order in this tab", async ({ page }) => {
-  await page.clock.install();
-  // Without a token on a local preview, saves go to the practice overlay.
-  await stubPaintingFiles(page);
-  await page.goto("/admin");
-  const { n } = await dragFirstOntoLast(page);
-  await expect(page.locator("#admin-status")).toContainText(
-    "kept in this tab",
-    {
-      timeout: 15_000,
-    },
-  );
-  // Practice writes stay in this browser.
-  const overlay = await page.evaluate(() =>
-    window.localStorage.getItem("studio-practice-v1"),
-  );
-  expect(overlay).not.toBe(null);
-  const upserts = (
-    JSON.parse(overlay ?? "{}") as {
-      upserts: Record<string, { order?: number }>;
-    }
-  ).upserts;
-  const orders = Object.values(upserts ?? {}).map((u) => u.order);
-  // As with the live commit, the unmoved last card is skipped, so n-1 rows
-  // reach the overlay, each with a distinct position.
-  expect(orders.length).toBe(n - 1);
-  expect(new Set(orders).size).toBe(n - 1);
-});
-
-test("dropping a card where it already sits stays silent", async ({ page }) => {
+test("practice reordering ignores an unchanged drop and stores a real move locally", async ({
+  page,
+}) => {
   await page.clock.install();
   // Drop the second-to-last card on the last card's center. It's already
   // there, so nothing should change or show a toast. Without a token this
@@ -428,6 +412,29 @@ test("dropping a card where it already sits stays silent", async ({ page }) => {
       window.localStorage.getItem("studio-practice-v1"),
     ),
   ).toBe(null);
+
+  await dragFirstOntoLast(page);
+  await expect(page.locator("#admin-status")).toContainText(
+    "kept in this tab",
+    {
+      timeout: 15_000,
+    },
+  );
+  // Practice writes stay in this browser.
+  const overlay = await page.evaluate(() =>
+    window.localStorage.getItem("studio-practice-v1"),
+  );
+  expect(overlay).not.toBe(null);
+  const upserts = (
+    JSON.parse(overlay ?? "{}") as {
+      upserts: Record<string, { order?: number }>;
+    }
+  ).upserts;
+  const orders = Object.values(upserts ?? {}).map((u) => u.order);
+  // As with the live commit, the unmoved last card is skipped, so n-1 rows
+  // reach the overlay, each with a distinct position.
+  expect(orders.length).toBe(n - 1);
+  expect(new Set(orders).size).toBe(n - 1);
 });
 
 test("collection asks her to sign in again when the API refuses", async ({

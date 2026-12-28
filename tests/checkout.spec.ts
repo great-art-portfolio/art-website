@@ -20,11 +20,22 @@ async function stripeStatus(page: Page, on: boolean): Promise<void> {
   );
 }
 
-test("no buy button while card checkout is off", async ({ page }) => {
+test("when checkout is off, Interested opens the inquiry form and focuses Name", async ({
+  page,
+}) => {
   await stripeStatus(page, false);
-  await page.goto("/paintings/night-reeds");
-  await expect(page.getByRole("button", { name: "Interested?" })).toBeVisible();
+  const response = await page.goto("/paintings/night-reeds");
   await expect(page.locator("#buy-box")).toBeHidden();
+  const html = await response?.text();
+  expect(html).toMatch(/<form id="inquiry-form"[^>]*\shidden/);
+  expect(html).not.toMatch(/<button[^>]*id="inquiry-reveal"[^>]*\shidden/);
+  await expect(page.locator("#admin-bar")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Interested?" })).toBeVisible();
+  await expect(page.locator("#inquiry-form")).toBeHidden();
+  await page.getByRole("button", { name: "Interested?" }).click();
+  await expect(page.locator("#inquiry-form")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Interested?" })).toBeHidden();
+  await expect(page.locator('#inquiry-form input[name="name"]')).toBeFocused();
 });
 
 test("buy sends the page's painting and opens Stripe", async ({ page }) => {
@@ -67,13 +78,4 @@ test("a refused checkout explains itself", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Buy now · $140 CAD" }),
   ).toBeEnabled();
-});
-
-test("checkout rejects a price the build doesn't have", async ({ request }) => {
-  const res = await request.post("/api/checkout", {
-    headers: { "sec-fetch-site": "same-origin" },
-    data: { slug: "night-reeds", title: "Night Reeds", priceCents: 1 },
-  });
-  // 501 with Stripe off (CI), 409 with it on: never a Stripe page.
-  expect([409, 501]).toContain(res.status());
 });

@@ -1,7 +1,8 @@
 /**
  * Builds the site the browser tests run against from fixed paintings
- * (tests/fixtures/site, her collection as of 2026-10-27 morning), so her
- * real uploads, edits and trash never change what the tests see.
+ * (tests/fixtures/site, the 2026-10-27 collection plus a sold painting,
+ * a draft and one without measurements). Her real uploads, edits and
+ * trash never change what the tests see.
  *
  * The build inputs are copied to .e2e/ with the fixtures in place of
  * src/content and public/models, and built there into .e2e/dist. The

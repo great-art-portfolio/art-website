@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { drafts } from "./painting-fixtures";
 
 /** The sitemap and robots.txt expose published paintings, not drafts or the studio. */
 
@@ -12,6 +13,8 @@ test("robots and sitemap point to the live gallery and exclude the studio", asyn
   expect(xml).toContain("https://barbart.ca/");
   expect(xml).not.toContain("localhost");
   expect(xml).not.toContain("/admin");
+  for (const { slug } of drafts)
+    expect(xml).not.toContain(`/paintings/${slug}`);
   const robots = await request.get("/robots.txt");
   expect(robots.status()).toBe(200);
   const txt = await robots.text();

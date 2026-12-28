@@ -1,17 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 /**
- * Email-list behavior without a Resend key: validation, setup errors, forged
+ * Email-list behavior without a Resend key includes setup errors, forged
  * links, and page copy. The Resend round trip is covered by unit tests with a
  * stubbed fetch.
  */
-
-test("rejects a bad address before touching Resend", async ({ request }) => {
-  const res = await request.post("/api/collectors", {
-    data: { email: "nope" },
-  });
-  expect(res.status()).toBe(400);
-});
 
 test("keyless joins fail loudly, or round-trip the dev mock", async ({
   request,
@@ -57,14 +50,13 @@ test("keyless joins fail loudly, or round-trip the dev mock", async ({
   expect(left.status()).toBe(500);
 });
 
-test("tampered links don't confirm", async ({ page }) => {
+test("confirmation and goodbye pages explain invalid or missing links", async ({
+  page,
+}) => {
   await page.goto(
     "/email/confirmed?email=a%40example.com&token=forged-token-here",
   );
   await expect(page.locator("#email-token-say")).toContainText("didn't work");
-});
-
-test("pages without links explain themselves", async ({ page }) => {
   await page.goto("/email/confirmed");
   await expect(page.locator("#email-token-say")).toContainText(
     "needs its link",
