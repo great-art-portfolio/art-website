@@ -2,6 +2,7 @@ import { api } from "../../lib/api";
 import { $, maybe, maybeButton } from "../../lib/dom";
 import { errorMessage } from "../../lib/errors";
 import { translationPath } from "../../i18n/painting-text";
+import { requireSamePainting } from "../../lib/painting-save";
 import { parsePainting } from "../../lib/painting-edit";
 import { practiceDelete } from "../../lib/practice";
 import {
@@ -59,6 +60,7 @@ export function wireRowDelete(
     slug: string,
     title: string,
     mdPath: string,
+    uploadId: string,
   ): Promise<void> {
     if (await useOverlayMode()) {
       practiceDelete(slug);
@@ -71,8 +73,7 @@ export function wireRowDelete(
     const content = await api.getPaintingFile(mdPath);
     if (content === null)
       throw new Error("Couldn't load this painting's file.");
-    const parsed = parsePainting(content);
-    if (parsed === null) throw new Error("Couldn't read this painting's file.");
+    const parsed = requireSamePainting(parsePainting(content), uploadId);
     await api.commitFiles(
       `Move to trash: ${parsed.title}`,
       [{ path: mdPath, blob: setTrash(content, true, todayKey()) }],
@@ -101,9 +102,10 @@ export function wireRowDelete(
       const content = await api.getPaintingFile(md);
       if (content === null)
         throw new Error("Couldn't load this painting's file.");
-      const parsed = parsePainting(content);
-      if (parsed === null)
-        throw new Error("Couldn't read this painting's file.");
+      const parsed = requireSamePainting(
+        parsePainting(content),
+        btn.dataset.uploadId ?? "",
+      );
       if (!parsed.trash) {
         await refreshCollection(false);
         setStatus("This painting has already been restored.");
@@ -263,7 +265,11 @@ export function wireRowDelete(
         ...row,
         mode: "purge",
         targets: currentRows().filter(
-          (r) => r.trash && r.mdPath === row.md && r.slug === row.slug,
+          (r) =>
+            r.trash &&
+            r.mdPath === row.md &&
+            r.slug === row.slug &&
+            r.uploadId === row.btn.dataset.uploadId,
         ),
         busy: "Deleting…",
       },
@@ -339,7 +345,7 @@ export function wireRowDelete(
     btn.textContent = busy;
     const done =
       mode === "trash"
-        ? trashRow(slug, title, md)
+        ? trashRow(slug, title, md, btn.dataset.uploadId ?? "")
         : confirmPurge(targets ?? [], mode);
     void done.catch((err: unknown) => {
       btn.disabled = false;

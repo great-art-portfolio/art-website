@@ -36,7 +36,12 @@ function autosaveKey(mode: string, slug: string, mdPath: string): string {
 function roomKey(main: HTMLElement): string | null {
   const mode = studioMode(main);
   if (mode === null) return null;
-  return autosaveKey(mode, main.dataset.slug ?? "", main.dataset.mdPath ?? "");
+  const key = autosaveKey(
+    mode,
+    main.dataset.slug ?? "",
+    main.dataset.mdPath ?? "",
+  );
+  return main.dataset.uploadId ? `${key}|${main.dataset.uploadId}` : key;
 }
 
 /** One mapping for backup keys (kept stable across releases), DOM ids,
@@ -278,10 +283,20 @@ export function createForm(
     for (const field of backupTextFields) {
       const value = next[field];
       const input = maybe(fieldsByKey[field].id);
-      if (input && value !== undefined) input.value = value;
+      if (!input || value === undefined) continue;
+      // Compare the restored edit with what she saw when typing, even if
+      // the older HTML still being served happens to match the edit.
+      const before = originals?.[field];
+      if (before !== undefined) input.defaultValue = before;
+      input.value = value;
     }
     dateEdited = next.publishOn !== undefined;
-    if (next.sold !== undefined) $("de-sold").checked = next.sold;
+    if (next.sold !== undefined) {
+      // Only changed checkboxes are backed up.
+      const sold = $("de-sold");
+      sold.defaultChecked = !next.sold;
+      sold.checked = next.sold;
+    }
     const email = maybe("de-notify-email");
     if (email !== null && next.email !== undefined) {
       email.checked = next.email;

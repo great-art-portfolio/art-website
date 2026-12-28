@@ -9,6 +9,7 @@ export interface StudioRowInput {
   price: number;
   image: string;
   mdPath: string;
+  uploadId: string;
   /** Drafts link the photo and title to the studio room, since they have
    * no buyer page. */
   draft: boolean;
@@ -67,14 +68,15 @@ export function studioRowHtml(r: StudioRowInput): string {
       ? `<a class="row-qr" href="/admin/qr-codes#qr-${esc(r.slug)}">` +
         `<span class="qr-mini" aria-hidden="true"></span>QR code</a>`
       : "";
+  const target = `data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}" data-upload-id="${esc(r.uploadId)}"`;
   const actions = r.trash
-    ? `<button type="button" class="row-restore" data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}">${undoIcon}Restore</button>` +
-      `<button type="button" class="row-del" data-purge="1" data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}">${trashIcon}Delete forever</button>`
+    ? `<button type="button" class="row-restore" ${target}>${undoIcon}Restore</button>` +
+      `<button type="button" class="row-del" data-purge="1" ${target}>${trashIcon}Delete forever</button>`
     : (r.building
         ? '<span class="hint" role="status">Saved. Preparing the page…</span>'
         : `<a class="row-edit" href="/admin/paintings/${esc(r.slug)}">${pencilIcon}Edit</a>`) +
       qr +
-      `<button type="button" class="row-del" data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}">${trashIcon}Delete</button>`;
+      `<button type="button" class="row-del" ${target}>${trashIcon}Delete</button>`;
   // Scheduled drafts show their publish date.
   const schedule =
     !r.trash && r.draft && r.publishOn !== ""

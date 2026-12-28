@@ -66,6 +66,9 @@ export function initInquiry() {
       });
     }
     let sending = false;
+    const submitEl = form.querySelector('button[type="submit"]');
+    const submitBtn = submitEl instanceof HTMLButtonElement ? submitEl : null;
+    if (submitBtn) submitBtn.disabled = false;
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (sending) return;
@@ -73,8 +76,6 @@ export function initInquiry() {
       if (!form.reportValidity()) return;
       const data = new FormData(form);
       if ((data.get("website") ?? "") !== "") return; // honeypot
-      const submitEl = form.querySelector('button[type="submit"]');
-      const submitBtn = submitEl instanceof HTMLButtonElement ? submitEl : null;
       sending = true;
       const queueId = crypto.randomUUID();
       delete status.dataset.queued;
@@ -147,8 +148,6 @@ export function initInquiry() {
   const reveal = document.getElementById("inquiry-reveal");
   if (reveal !== null && form !== null && reveal.dataset.wired !== "1") {
     reveal.dataset.wired = "1";
-    form.hidden = true;
-    reveal.hidden = false;
     const showInquiry = () => {
       form.hidden = false;
       form.classList.add("revealed");
@@ -171,6 +170,11 @@ export function initInquiry() {
       form.querySelector("textarea")?.removeAttribute("placeholder");
       showInquiry();
       form.scrollIntoView();
+    } else if (reveal.dataset.pending) {
+      // The tap can even precede the form in a streamed response.
+      if (form.hidden) reveal.click();
+      else loadTurnstile();
     }
+    delete reveal.dataset.pending;
   }
 }

@@ -35,7 +35,13 @@ export async function publishDueRows(
     if (!active()) return rows;
     if (content === null) continue;
     const parsed = parsePainting(content);
-    if (parsed === null || !parsed.draft || parsed.trash) continue;
+    if (
+      !parsed ||
+      parsed.uploadId !== r.uploadId ||
+      !parsed.draft ||
+      parsed.trash
+    )
+      continue;
     if (!isPublishDue(parsed.publishOn, today)) continue;
     expected[r.mdPath] = content;
     flipped.set(r.mdPath, publishDue(content, today));

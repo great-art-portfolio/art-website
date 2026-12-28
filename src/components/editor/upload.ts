@@ -90,8 +90,13 @@ async function recoverUpload(
   const { content, parsed: existing } = result;
   const choice = save.form.alertChoice();
   const sentPhoto = save.form.retry?.photo ?? null;
+  if (result.missingPhoto && save.photos.preparedBlob === null)
+    throw new Error(
+      "The replacement photo wasn't saved. Choose the photo again before saving.",
+    );
   const replacePhoto =
-    save.photos.preparedBlob !== null && sentPhoto !== save.photos.photoGen;
+    save.photos.preparedBlob !== null &&
+    (result.missingPhoto || sentPhoto !== save.photos.photoGen);
   const extra = save.details.forRetry(
     existing.detailPhotos ?? [],
     sentPhoto !== null,

@@ -110,4 +110,9 @@ export function initRoom() {
     // On a phone the photo can be scrolled off; bring the swap into view.
     photo.scrollIntoView({ block: "nearest" });
   });
+  if (toggle.dataset.pending) {
+    delete toggle.dataset.pending;
+    toggle.disabled = false;
+    toggle.click();
+  }
 }

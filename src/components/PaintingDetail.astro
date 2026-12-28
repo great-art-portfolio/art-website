@@ -37,6 +37,7 @@ export interface PaintingDetailData {
   depthIn: string;
   /** Absent in draft mode, where the upload tile replaces the photo. */
   image?: ImageMetadata;
+  uploadId?: string;
   photoVersion?: string;
   detailPhotos?: { name: string; photo: ImageMetadata }[] | undefined;
   modelGlb: string;
@@ -208,6 +209,7 @@ const comparisons = room
   data-usdz={usdz}
   data-alt={data.alt}
   data-md-path={data.mdPath}
+  data-upload-id={data.uploadId}
   data-photo-version={data.photoVersion}
   data-slug={data.slug}
   data-draft={data.draft ? "1" : ""}
@@ -1066,7 +1068,7 @@ const comparisons = room
               aria-hidden="true"
             />
             <div id="turnstile-mount" />
-            <button type="submit" class="btn-primary">
+            <button type="submit" class="btn-primary" disabled>
               {s.painting.send}
             </button>
             <p id="inquiry-status" role="status" />

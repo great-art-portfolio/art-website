@@ -4,6 +4,7 @@ import { parsePainting } from "../../src/lib/painting-edit.ts";
 import {
   checkEdit,
   inspectUpload,
+  requireSamePainting,
   mergePainting,
   visibilityChange,
 } from "../../src/lib/painting-save.ts";
@@ -39,6 +40,13 @@ it("retries only its own upload and recognizes both sides of an interrupted corr
   assert.equal(check(null), "missing");
   assert.equal(check(original), "recover");
   assert.equal(check(correction), "recover");
+  assert.equal(inspectUpload(upload, original, true).missingPhoto, false);
+  const photo = {
+    ...upload,
+    content: correction.replace("price:", 'photoVersion: "new"\nprice:'),
+  };
+  assert.equal(inspectUpload(photo, original, true).missingPhoto, true);
+  assert.equal(inspectUpload(photo, photo.content, true).missingPhoto, false);
   assert.equal(check(original.replace('"one"', '"two"')), "occupied");
   assert.equal(check(original.replace("70.00", "90.00")), "changed");
   assert.equal(check(correction, false), "different-visibility");
@@ -48,6 +56,10 @@ it("retries only its own upload and recognizes both sides of an interrupted corr
 it("rechecks trash and publication on every edit, and the photo when replacing it", () => {
   const opened = parsePainting(original);
   const newer = { ...opened, photoVersion: "second" };
+  assert.equal(requireSamePainting(newer, opened.uploadId), newer);
+  for (const id of ["", "different"]) {
+    assert.throws(() => requireSamePainting(newer, id), /replaced/);
+  }
   assert.equal(checkEdit(newer, true, null), "ready");
   assert.equal(checkEdit(newer, true, opened), "photo");
   assert.equal(checkEdit({ ...opened, trash: true }, true, null), "trash");

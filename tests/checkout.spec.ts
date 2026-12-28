@@ -5,6 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
  * nothing reaches Stripe; the real flow is checked by hand in test mode.
  */
 
+test.use({ serviceWorkers: "block" });
+
 async function stripeStatus(page: Page, on: boolean): Promise<void> {
   await page.route("**/api/status", (route) =>
     route.fulfill({
@@ -58,6 +60,39 @@ test("when checkout is off, Interested opens the inquiry form and focuses Name",
   expect(sent).toEqual([limit]);
 });
 
+test("early taps open the inquiry and queue one room preview while scripts load", async ({
+  page,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/_astro/*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const room = page.locator("#room-toggle");
+  const form = page.locator("#inquiry-form");
+  const name = form.locator('[name="name"]');
+  const send = form.locator("button[type=submit]");
+  try {
+    await page.goto("/paintings/night-reeds", { waitUntil: "commit" });
+    await room.click();
+    await expect(room).toHaveAttribute("aria-busy", "true");
+    await page.locator("#inquiry-reveal").click();
+    await expect(name).toBeFocused();
+    await name.fill("Sam");
+    await expect(send).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(send).toBeEnabled();
+  await expect(name).toHaveValue("Sam");
+  await expect(page.locator("#room-options")).toBeVisible();
+  await room.click();
+  await expect(page.locator("#room-options")).toBeHidden();
+});
+
 test("buy sends the page's painting and opens Stripe", async ({ page }) => {
   await stripeStatus(page, true);
   let sent: unknown = null;
@@ -82,20 +117,41 @@ test("buy sends the page's painting and opens Stripe", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Thank you!" })).toBeVisible();
 });
 
-test("a refused checkout explains itself", async ({ page }) => {
+test("a late checkout cannot redirect the next painting, which can still report a refusal", async ({
+  page,
+}) => {
   await stripeStatus(page, true);
-  await page.route("**/api/checkout", (route) =>
-    route.fulfill({
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/checkout", async (route) => {
+    if (route.request().postDataJSON().slug === "night-reeds") {
+      await held;
+      return route.fulfill({ json: { url: "/thanks?painting=night-reeds" } });
+    }
+    return route.fulfill({
       status: 409,
       json: { error: "Sorry, this painting has just sold." },
-    }),
-  );
+    });
+  });
   await page.goto("/paintings/night-reeds");
-  await page.getByRole("button", { name: "Buy now · $140 CAD" }).click();
+  const response = page.waitForResponse("**/api/checkout");
+  try {
+    await Promise.all([
+      page.waitForRequest("**/api/checkout"),
+      page.locator("#buy-now").click(),
+    ]);
+    await page.locator("[data-neighbour=next]").click();
+    await expect(page).toHaveURL(/\/paintings\/indigo-tide$/);
+  } finally {
+    release();
+  }
+  await (await response).finished();
+  await page.locator("#buy-now").click();
   await expect(page.locator("#buy-status")).toHaveText(
     "Sorry, this painting has just sold.",
   );
-  await expect(
-    page.getByRole("button", { name: "Buy now · $140 CAD" }),
-  ).toBeEnabled();
+  await expect(page.locator("#buy-now")).toBeEnabled();
+  await expect(page).toHaveURL(/\/paintings\/indigo-tide$/);
 });

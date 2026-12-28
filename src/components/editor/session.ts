@@ -43,22 +43,24 @@ export function createSession(
       if (control !== btn) control.setAttribute("disabled", "");
     const idle = btn.textContent ?? "";
     btn.dataset.busy = "";
-    btn.dataset.idleLabel = idle;
     btn.setAttribute("aria-busy", "true");
     btn.textContent = label;
+    // A cached page keeps the exact controls we locked, including their
+    // disabled state. Leave any already-disabled controls alone on Back.
+    const unlock = () => {
+      for (const control of controls) control.removeAttribute("disabled");
+      delete btn.dataset.busy;
+      btn.removeAttribute("aria-busy");
+      btn.textContent = idle;
+    };
     try {
       if ((await photos.photoSettled()) && btn.isConnected) await run(save);
     } finally {
       // A successful save in a second tab may have cleared this room's
       // backup while we waited for the response.
       if (!form.leaving && btn.isConnected) form.saveBackup();
-      if (!form.leaving || !btn.isConnected) {
-        for (const control of controls) control.removeAttribute("disabled");
-        delete btn.dataset.busy;
-        delete btn.dataset.idleLabel;
-        btn.removeAttribute("aria-busy");
-        btn.textContent = idle;
-      }
+      if (!form.leaving || !btn.isConnected) unlock();
+      else window.addEventListener("pageshow", unlock, { once: true });
     }
   }
 

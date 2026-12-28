@@ -10,6 +10,7 @@ import {
   groupByAvailability,
   slugifyTitle,
 } from "../../lib/site";
+import { requireSamePainting } from "../../lib/painting-save";
 import { parsePainting, setOrder } from "../../lib/painting-edit";
 import {
   clearPracticeOverlay,
@@ -63,6 +64,7 @@ export interface LocalPainting {
   medium: string;
   /** Repo path for live deletes ("" for unsaved practice rows). */
   mdPath: string;
+  uploadId: string;
   /** Views over the past 30 days. 0 when unknown, which hides the count. */
   views: number;
   /** Gallery position from `order:` frontmatter. Null until first reordered. */
@@ -81,6 +83,7 @@ function pageReady(row: LocalPainting, baked: BakedRow | undefined): boolean {
   return (
     !!baked &&
     baked.slug === row.slug &&
+    baked.uploadId === row.uploadId &&
     !baked.trash &&
     baked.draft === row.draft
   );
@@ -161,6 +164,7 @@ function seedLocalRows(raw: BakedRow[]): LocalPainting[] {
       // The baked list doesn't include medium.
       medium: "",
       mdPath: r.mdPath,
+      uploadId: r.uploadId,
       views: 0,
       order: r.order,
     }));
@@ -183,6 +187,7 @@ function mergePractice(
       trashedAt: "",
       image: prev?.image ?? "",
       mdPath: prev?.mdPath ?? "",
+      uploadId: prev?.uploadId ?? "",
       views: prev?.views ?? 0,
       order: p.order ?? prev?.order ?? null,
     };
@@ -261,6 +266,7 @@ function rowsKey(rows: LocalPainting[]): string {
         r.trashedAt,
         r.image,
         r.mdPath,
+        r.uploadId,
         r.building === true,
         r.order,
       ]),
@@ -452,6 +458,7 @@ async function persistOrder(
       if (content === null) {
         throw new Error(`Couldn't load "${row.title}".`);
       }
+      requireSamePainting(parsePainting(content), row.uploadId);
       expected[row.mdPath] = content;
       files.push({ path: row.mdPath, blob: setOrder(content, i) });
     }
@@ -581,14 +588,18 @@ async function refreshCollection(cleanup = true): Promise<void> {
       trash: p.trash,
       trashedAt: p.trashedAt,
       ...(p.trash ? { trashSnapshot: content } : {}),
-      image: builtPages.get(mdPath)?.image ?? "",
+      image:
+        builtPages.get(mdPath)?.uploadId === p.uploadId
+          ? (builtPages.get(mdPath)?.image ?? "")
+          : "",
       alt: p.alt,
       description: p.description,
       widthIn: p.widthIn,
       heightIn: p.heightIn,
       depthIn: p.depthIn,
       medium: p.medium,
-      mdPath: `src/content/paintings/${f}`,
+      mdPath,
+      uploadId: p.uploadId,
       views: viewsBySlug[slug] ?? 0,
       order: p.order,
     });

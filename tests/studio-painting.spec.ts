@@ -1,7 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
-import { fillDraft, stubPreviewRenderer } from "./painting-fixtures";
+import {
+  fillDraft,
+  paintingFiles,
+  stubPreviewRenderer,
+} from "./painting-fixtures";
 
 /**
  * Studio painting rooms. /admin/paintings/new (draft) and
@@ -177,6 +181,56 @@ test("a restored partial price cannot silently replace a later save in another t
   await expect(other).toHaveURL(/\/admin\/?$/);
   expect(current).toContain("price: 250.00");
   expect(current).toContain('medium: "Oil on canvas"');
+});
+
+test("edits matching an older build survive reload and can't follow a reused file", async ({
+  page,
+}) => {
+  const path = "src/content/paintings/winter-light.md";
+  const latest = paintingFiles["winter-light.md"]!.replace(
+    "price: 150.00",
+    "price: 175.00\nwidthIn: 12\nheightIn: 14\ndepthIn: 1",
+  ).replace("sold: false", "sold: true");
+  let current = latest;
+  await stubPreviewRenderer(page);
+  await page.route("**/api/commit*", (route) =>
+    route.fulfill({ json: { content: current } }),
+  );
+  const writes = await captureDraft(page);
+  await page.goto("/admin/paintings/winter-light");
+  await expect(page.locator("#de-price")).toHaveValue("175");
+  await page.locator("#de-price").fill("150");
+  await page.locator("#de-sold").uncheck();
+  for (const key of ["w", "h", "d"]) await page.locator("#de-" + key).fill("");
+  await page.reload();
+  await expect(page.locator("#de-share")).toBeVisible();
+  await expect(page.locator("#de-price")).toHaveValue("150");
+  await expect(page.locator("#de-sold")).not.toBeChecked();
+  for (const key of ["w", "h", "d"])
+    await expect(page.locator("#de-" + key)).toHaveValue("");
+
+  current = latest.replace(
+    "draft: false",
+    'draft: false\nuploadId: "another-work"',
+  );
+  for (const id of ["de-save", "de-visibility"]) {
+    await page.locator("#" + id).click();
+    await expect(page.locator("#de-status")).toContainText("replaced");
+    await expect(page.locator("#de-price")).toBeEditable();
+  }
+  expect(writes).toHaveLength(0);
+  current = latest;
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  const saved = committedText(writes[0], path);
+  expect(saved).toContain("sold: false");
+  expect(saved).toContain("price: 150.00");
+  expect(saved).not.toMatch(/^(width|height|depth)In:/m);
+  current = saved;
+  await page.goBack();
+  await expect(page.locator("#de-price")).toBeEditable();
+  await expect(page.locator("#de-sold")).toBeEnabled();
+  await expect(page.locator("#de-visibility")).toBeEnabled();
 });
 
 test("draft edits update the buyer preview without flashing", async ({
@@ -467,6 +521,55 @@ test("a lost upload response recovers the original draft without a second commit
   await page.locator("#de-save-draft").click();
   await expect(page).toHaveURL(/\/admin\/?$/);
   expect(attempts).toBe(1);
+});
+
+test("a failed photo correction resends the replacement instead of confirming the first save", async ({
+  page,
+}) => {
+  await prepareDraft(page, "Morning Mist");
+  const path = "src/content/paintings/morning-mist.md";
+  const attempts: PaintingCommit[] = [];
+  let saved = "";
+  let offline = true;
+  await page.route("**/api/commit*", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const body = req.postDataJSON();
+      expect(body.expected[path]).toBe(saved || null);
+      attempts.push(body);
+      if (attempts.length === 2)
+        return route.fulfill({ status: 503, json: { error: "Try later" } });
+      saved = committedText(body, path);
+      if (offline) return route.abort();
+      return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+    }
+    if (req.method() !== "GET") return route.fallback();
+    return offline
+      ? route.fulfill({ status: 503, json: { error: "Offline" } })
+      : route.fulfill({ json: { content: saved } });
+  });
+  const save = page.locator("#de-save-draft");
+  await save.click();
+  await expect(page.locator("#de-status")).toContainText("Offline");
+  offline = false;
+  const preview = page.locator("#de-photo-preview");
+  const before = await preview.getAttribute("src");
+  await page
+    .locator("#de-photo")
+    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+  await expect(preview).not.toHaveAttribute("src", before ?? "");
+  page.on("dialog", (dialog) => dialog.accept());
+  await save.click();
+  await expect(page.locator("#de-status")).toContainText("Try later");
+  await save.click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(attempts).toHaveLength(3);
+  const photos = attempts.map(
+    (body) => body.files.find((f) => f.path.endsWith(".jpg"))?.contentBase64,
+  );
+  expect(photos[1]).toBeTruthy();
+  expect(photos[2] === photos[1] && photos[2] !== photos[0]).toBe(true);
+  expect(saved).toContain("photoVersion:");
 });
 
 test("a corrected retry edits the original publication and keeps its single announcement", async ({

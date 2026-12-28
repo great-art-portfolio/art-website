@@ -18,6 +18,7 @@ import {
   type VisibilityChange,
   visibilityChange,
   checkEdit,
+  requireSamePainting,
 } from "../../lib/painting-save";
 import type { PaintingSave } from "./session";
 import {
@@ -39,14 +40,13 @@ type EditBaseResult =
  * unavailable. */
 export async function loadEditBaseResult(
   mdPath: string,
+  uploadId: string,
 ): Promise<EditBaseResult> {
   try {
     const content = await api.getPaintingFile(mdPath);
     if (content === null) return { ok: false, err: null };
-    const parsed = parsePainting(content);
-    return parsed === null
-      ? { ok: false, err: null }
-      : { ok: true, content, parsed };
+    const parsed = requireSamePainting(parsePainting(content), uploadId);
+    return { ok: true, content, parsed };
   } catch (err: unknown) {
     return { ok: false, err };
   }
@@ -58,11 +58,11 @@ async function latestForEdit(
   save: PaintingSave,
   mdPath: string,
   draft: boolean,
-  replacing: ParsedPainting | null,
+  opened: ParsedPainting,
 ): Promise<SavedPainting | null> {
   // The latest copy in git, not the one from when the room opened: a sale
   // or another save may have landed since.
-  const latest = await loadEditBaseResult(mdPath);
+  const latest = await loadEditBaseResult(mdPath, opened.uploadId);
   if (!save.active) return null;
   if (!latest.ok) {
     if (latest.err !== null) throw latest.err;
@@ -70,7 +70,9 @@ async function latestForEdit(
   }
   const base = { content: latest.content, parsed: latest.parsed };
 
-  switch (checkEdit(base.parsed, draft, replacing)) {
+  switch (
+    checkEdit(base.parsed, draft, save.photos.photoReplaced ? opened : null)
+  ) {
     case "ready":
       return base;
     case "trash":
@@ -144,12 +146,7 @@ export async function saveEdit(
   if (action === "save")
     save.status(draft ? "Saving draft…" : "Saving… (live in a few minutes)");
   try {
-    const base = await latestForEdit(
-      save,
-      mdPath,
-      draft,
-      save.photos.photoReplaced ? baseRes.parsed : null,
-    );
+    const base = await latestForEdit(save, mdPath, draft, baseRes.parsed);
     if (!base) return;
     const choice = save.form.alertChoice(base.parsed.alertOnPublish);
     const merged = save.form.mergedFields(base.parsed, fields);

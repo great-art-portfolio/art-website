@@ -259,14 +259,31 @@ const offers = Object.fromEntries(
     <script is:inline>
       // Both buttons can be tapped before the deferred modules arrive.
       // Keep the dialog ahead of them even when the HTML arrives in chunks.
-      if (!window.__notifyOpenerWired) {
-        window.__notifyOpenerWired = true;
+      if (!window.__openersWired) {
+        window.__openersWired = true;
         document.addEventListener("click", (event) => {
-          if (
-            !(event.target instanceof Element) ||
-            !event.target.closest("#notify-nav, #notify-hero")
-          )
+          if (!(event.target instanceof Element)) return;
+          const button = event.target.closest("button");
+          if (!button || button.dataset.wired === "1") return;
+          // Keep early taps on their own painting during a page swap.
+          // A room needs its images decoded. A buyer can start typing now.
+          if (button.id === "room-toggle") {
+            button.dataset.pending = "1";
+            button.disabled = true;
+            button.setAttribute("aria-busy", "true");
             return;
+          }
+          if (button.id === "inquiry-reveal") {
+            button.dataset.pending = "1";
+            const form = document.getElementById("inquiry-form");
+            if (!form) return;
+            form.hidden = false;
+            form.classList.add("revealed");
+            button.hidden = true;
+            form.querySelector('input[name="name"]')?.focus();
+            return;
+          }
+          if (!button.matches("#notify-nav, #notify-hero")) return;
           const dialog = document.getElementById("notify-dialog");
           if (!dialog || dialog.open) return;
           if (typeof dialog.showModal === "function") dialog.showModal();

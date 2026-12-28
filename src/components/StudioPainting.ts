@@ -2,7 +2,7 @@
  * editor matches the buyer page. Saving commits the .md, photo, and AR
  * models. Local dev without a token uses the practice overlay. */
 import { api } from "../lib/api";
-import { parsePainting, setTrash, todayKey } from "../lib/painting-edit";
+import { setTrash, todayKey } from "../lib/painting-edit";
 import { $, maybe, studioMode } from "../lib/dom";
 import { errorMessage } from "../lib/errors";
 import { practiceDelete } from "../lib/practice";
@@ -79,7 +79,8 @@ function initStudio(): void {
   const draft = (main.dataset.draft ?? "") === "1";
   // Wire the buttons now while the file loads. If it fails to load outside
   // dev practice, the buttons are disabled.
-  const basePromise = loadEditBaseResult(mdPath);
+  const uploadId = main.dataset.uploadId ?? "";
+  const basePromise = loadEditBaseResult(mdPath, uploadId);
   photos.initPhotoFix(async () => {
     const res = await basePromise;
     if (!res.ok) return null;
@@ -151,12 +152,12 @@ function initStudio(): void {
         return;
       }
       // The latest copy, so trash (and a later restore) keeps every save.
-      const baseRes = await loadEditBaseResult(mdPath);
+      const baseRes = await loadEditBaseResult(mdPath, uploadId);
       if (!baseRes.ok) {
         if (baseRes.err !== null) throw baseRes.err;
         throw new Error("Couldn't load this painting's file.");
       }
-      const parsed = parsePainting(baseRes.content) ?? baseRes.parsed;
+      const { parsed } = baseRes;
       await api.commitFiles(
         `Move to trash: ${parsed.title}`,
         [{ path: mdPath, blob: setTrash(baseRes.content, true, todayKey()) }],
@@ -187,15 +188,6 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pageshow", (e) => {
   if (!e.persisted) return;
   if (currentForm?.leaving) currentForm.reset();
-  for (const el of document.querySelectorAll<HTMLButtonElement>(
-    ".studio-toolbar button[data-busy]",
-  )) {
-    const idle = el.dataset.idleLabel;
-    delete el.dataset.busy;
-    delete el.dataset.idleLabel;
-    el.removeAttribute("aria-busy");
-    if (idle !== undefined && idle !== "") el.textContent = idle;
-  }
 });
 
 initStudio();

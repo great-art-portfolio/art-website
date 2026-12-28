@@ -46,7 +46,12 @@ type UploadOutcome =
   | { kind: "occupied" }
   | { kind: "changed" }
   | { kind: "different-visibility"; draft: boolean }
-  | { kind: "recover"; content: string; parsed: ParsedPainting };
+  | {
+      kind: "recover";
+      content: string;
+      parsed: ParsedPainting;
+      missingPhoto: boolean;
+    };
 
 export function inspectUpload(
   upload: PendingUpload,
@@ -63,7 +68,26 @@ export function inspectUpload(
     return { kind: "changed" };
   if (parsed.draft !== draft)
     return { kind: "different-visibility", draft: parsed.draft };
-  return { kind: "recover", content, parsed };
+  // The last request may have reached the server or failed before writing.
+  // Only the new photoVersion proves that the replacement went through.
+  const missingPhoto =
+    content === upload.before &&
+    !!upload.content &&
+    parsePainting(upload.content)?.photoVersion !== parsed.photoVersion;
+  return { kind: "recover", content, parsed, missingPhoto };
+}
+
+/** A purged painting's filename can be used again. A new upload always
+ * has an ID, even when the original predates upload IDs. */
+export function requireSamePainting(
+  latest: ParsedPainting | null,
+  uploadId: string,
+) {
+  if (!latest || latest.uploadId !== uploadId)
+    throw new Error(
+      "This painting has been replaced or is no longer available. Reopen it from the collection before making changes.",
+    );
+  return latest;
 }
 
 /** Ordinary edits and visibility changes share the same latest-file guard.
@@ -77,7 +101,6 @@ export function checkEdit(
   if (
     replacing &&
     (latest.image !== replacing.image ||
-      latest.uploadId !== replacing.uploadId ||
       latest.photoVersion !== replacing.photoVersion)
   )
     return "photo";

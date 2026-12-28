@@ -66,6 +66,8 @@ export function initBuy() {
             locale,
             fallbackError: pageMsg("checkoutUnavailable"),
           }).then((result) => {
+            // A later painting has its own checkout, even on the same URL.
+            if (!btn.isConnected) return;
             if ("url" in result) {
               window.location.assign(result.url);
               return;
