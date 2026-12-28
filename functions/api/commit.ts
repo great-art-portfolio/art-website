@@ -1,4 +1,8 @@
 import {
+  titleConflict,
+  titleConflictMessage,
+} from "../../src/lib/painting-titles";
+import {
   commitFiles,
   gitConfig,
   headSha,
@@ -152,14 +156,25 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     // null means create only. Never rebase a stale painting over a later sale.
     const parent =
       paintings.length || removals.length ? await headSha(config) : undefined;
-    for (const { path } of paintings) {
+    const changes = [];
+    for (const item of paintings) {
+      if (!("text" in item)) continue;
+      const { path } = item;
       const expected = body.expected[path];
       if (
         expected === undefined ||
         (await readTextFile(config, path, parent)) !== expected
       )
         return changed();
+      changes.push({ path, before: expected, after: item.text });
     }
+    const duplicate = await titleConflict(
+      changes,
+      () => listDir(config, "src/content/paintings", parent),
+      (path) => readTextFile(config, path, parent),
+    );
+    if (duplicate)
+      return json({ error: titleConflictMessage(duplicate) }, { status: 409 });
     if (removals.length > 0) {
       const purge = body.purge;
       if (!purge || inputs.length > 0 || removals.length > 20) return changed();

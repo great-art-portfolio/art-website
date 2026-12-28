@@ -578,6 +578,9 @@ test("without background sync the homepage retries a pending inquiry with a fres
   await expect.poll(() => notes.length).toBe(3);
   expect(notes[2]?.turnstileToken).toBe("new-token");
   await expect(page.locator("#outbox-pending")).toBeHidden();
+  await expect(page.locator("#outbox-result")).toContainText(
+    "sent to the artist",
+  );
   await page.close();
 });
 
@@ -590,8 +593,9 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
   const bodies: string[] = [];
   await page.route("**/api/inquiries", async (route) => {
     bodies.push(route.request().postData() ?? "");
-    // Offline first; then the saved token has expired (403); then it goes.
-    if (bodies.length === 1) return route.abort("failed");
+    // Timeout on submit, expired spam check, temporary rate limit, then success.
+    if (bodies.length === 1) return route.fulfill({ status: 408, body: "" });
+    if (bodies.length === 3) return route.fulfill({ status: 429, body: "" });
     if (bodies.length === 2) {
       return route.fulfill({
         status: 403,
@@ -633,8 +637,13 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
   // The note was kept, not dropped as bad input: the next flush sends it.
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => bodies.length, { timeout: 10_000 }).toBe(3);
-  expect(bodies[2]).toContain("Market Buyer");
-  expect(bodies[2]).toContain("Love this piece.");
+  await expect(page.locator("#outbox-pending")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator("#inquiry-status")).toContainText(
+    "sent to the artist",
+  );
+  expect(bodies[3]).toContain("Market Buyer");
+  expect(bodies[3]).toContain("Love this piece.");
   // Wait for deletion from IndexedDB, not just the HTTP response.
   await expect
     .poll(() => page.context().storageState({ indexedDB: true }))
@@ -650,7 +659,7 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
         },
       ],
     });
-  expect(bodies).toHaveLength(3);
+  expect(bodies).toHaveLength(4);
 });
 
 test("every gallery painting fills its mat, edge to edge", async ({ page }) => {

@@ -181,7 +181,7 @@ describe("public/sw.js", () => {
       await responsePromise;
       await Promise.all(waits);
     }
-    const codeEntries = stores.get("gallery-v5-code");
+    const codeEntries = stores.get("gallery-v6-code");
     assert.ok(codeEntries);
     assert.equal(codeEntries.size, 60);
     assert.equal(
@@ -191,6 +191,34 @@ describe("public/sw.js", () => {
     assert.equal(
       codeEntries.has("https://barbart.ca/_astro/chunk-64.js"),
       true,
+    );
+  });
+
+  it("keeps timeouts and rate limits for retry and drops delivered or rejected notes", async () => {
+    const statuses = [408, 425, 429, 400, 201];
+    const { listeners, outboxRows } = loadSw({
+      outboxRows: statuses.map((id) => ({
+        id,
+        path: "/api/inquiries",
+        body: "{}",
+        ts: Date.now(),
+      })),
+      fetchImpl: async () => {
+        const status = statuses.shift();
+        return { status, ok: status === 201 };
+      },
+    });
+    let done;
+    listeners.get("sync")({
+      tag: "gallery-outbox",
+      waitUntil(p) {
+        done = p;
+      },
+    });
+    await done;
+    assert.deepEqual(
+      outboxRows.map((row) => row.id),
+      [408, 425, 429],
     );
   });
 

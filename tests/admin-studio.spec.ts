@@ -89,7 +89,7 @@ function stubMd(title: string, extra = "", sold = false): string {
   );
 }
 
-test("drafts open in the studio and fold independently of sold paintings", async ({
+test("drafts wait for their editor and fold independently of sold paintings", async ({
   page,
 }) => {
   await stubPaintingFiles(page, {
@@ -98,9 +98,41 @@ test("drafts open in the studio and fold independently of sold paintings", async
     "another.md": stubMd("Another", "draft: true\n"),
     "sold.md": stubMd("Sold Seed", "", true),
   });
+  await page.clock.install();
   await page.goto("/admin");
   const row = page.locator(".row-card", { hasText: "Drafty" });
+  await expect(row).toContainText("Preparing the page");
+  await expect(row.locator("a")).toHaveCount(0);
+  // The next build contains the new draft. Links appear without reloading.
+  const published = await page.evaluate(() => {
+    const rows = JSON.parse(
+      document.getElementById("local-collection")?.textContent ?? "[]",
+    );
+    return JSON.stringify([
+      {
+        ...rows[0],
+        mdPath: "src/content/paintings/drafty.md",
+        slug: "drafty",
+        draft: true,
+        trash: false,
+      },
+    ]);
+  });
+  await page.route("**/admin", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body:
+        '<script type="application/json" id="local-collection">' +
+        published +
+        "</script>",
+    }),
+  );
+  await page.clock.fastForward(11000);
   await expect(row.locator(".row-title")).toHaveAttribute(
+    "href",
+    "/admin/paintings/drafty",
+  );
+  await expect(row.locator(".row-edit")).toHaveAttribute(
     "href",
     "/admin/paintings/drafty",
   );
@@ -279,6 +311,7 @@ test("delete moves to trash, restore brings it back, purge destroys", async ({
   await expect(page.locator("#admin-status")).toContainText(
     "30 days to change your mind",
   );
+  await expect(page.locator(".trash-fold .row-card a")).toHaveCount(0);
   // Restore brings it back without a confirmation.
   await page.locator("#edit-list .trash-fold summary").click();
   await page.locator('[data-group="trash"] .row-restore').click();
@@ -1028,6 +1061,10 @@ test("scheduled drafts whose day has come publish themselves", async ({
   const { commits } = await stubPaintingFiles(page, {
     "soon.md": stubMd("Soon", `draft: true\npublishOn: "2000-01-01"\n`),
     "later.md": stubMd("Later", `draft: true\npublishOn: "2999-01-01"\n`),
+    "held.md": stubMd(
+      "Held",
+      `draft: true\ntrash: true\npublishOn: "2000-01-01"\nalertOnPublish: "email"\n`,
+    ),
   });
   await page.goto("/admin");
   // Loading the page publishes the due draft in one commit.
@@ -1045,6 +1082,16 @@ test("scheduled drafts whose day has come publish themselves", async ({
   await expect(page.locator('[data-group="drafts"] .row-card')).toHaveCount(1);
   await expect(page.locator('[data-group="drafts"] .row-card')).toContainText(
     "goes live 2999-01-01",
+  );
+  // Restore must not approve a publication or a mailing.
+  await page.locator(".trash-fold summary").click();
+  await page.locator(".row-restore").click();
+  await expect(page.locator('[data-group="drafts"] .row-card')).toHaveCount(2);
+  expect(commits()).toHaveLength(2);
+  const restored = commits()[1]?.blobs[0] ?? "";
+  expect(restored).toContain("draft: true");
+  expect(restored).not.toMatch(
+    /trash:|publishOn:|alertOnPublish:|announcementId:/,
   );
   await authed.close();
 });

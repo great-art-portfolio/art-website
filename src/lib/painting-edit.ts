@@ -341,7 +341,14 @@ export function setTrash(
   trash: boolean,
   date: string | null,
 ): string {
-  if (!trash) return dropKey(dropKey(md, "trash"), "trashedAt");
+  if (!trash) {
+    // Restoring a draft must never release it or email the list, even if
+    // the scheduled day passed while it was in Trash.
+    const restored = dropKey(dropKey(md, "trash"), "trashedAt");
+    return parsePainting(md)?.draft
+      ? dropKey(dropKey(restored, "publishOn"), "alertOnPublish")
+      : restored;
+  }
   let next = patchKey(dropKey(md, "announcementId"), "trash", "true");
   // Quoted because Astro's YAML loader parses a bare date as a Date, which
   // fails the string schema at build time.

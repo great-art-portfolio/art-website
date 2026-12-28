@@ -13,13 +13,18 @@ afterEach(() => {
 const env = { GITHUB_TOKEN: "k", GITHUB_REPO: "o/r" };
 const b64 = (s) => Buffer.from(s).toString("base64");
 
-function stubGitHub({ content, moved = false } = {}) {
+function stubGitHub({ content, moved = false, others = {} } = {}) {
   const calls = { blobs: [], trees: [], refs: [], updates: 0 };
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     const body = init.body ? JSON.parse(init.body) : null;
     if (u.includes("/contents/")) {
       calls.refs.push(new URL(u).searchParams.get("ref"));
+      const path = decodeURIComponent(new URL(u).pathname);
+      if (path.endsWith("/contents/src/content/paintings"))
+        return Response.json(Object.keys(others).map((name) => ({ name })));
+      const other = others[path.split("/").at(-1)];
+      if (other) return new Response(other);
       return new Response(content, {
         status: content === undefined ? 404 : 200,
       });
@@ -154,6 +159,26 @@ describe("POST /api/commit", () => {
     );
     assert.deepEqual(race.refs, ["base"]);
     assert.equal(race.updates, 1);
+  });
+
+  it("checks creates and renames against the titles at the exact commit parent", async () => {
+    const md = (title) => `---\ntitle: "${title}"\n---\n`;
+    const path = "src/content/paintings/lake.md";
+    for (const content of [undefined, md("Lake")]) {
+      const calls = stubGitHub({
+        content,
+        others: { "hills.md": md("Café Hill") },
+      });
+      const result = await post({
+        message: "Save",
+        files: [{ path, contentBase64: b64(md("Cafe-Hill!")) }],
+        expected: { [path]: content ?? null },
+      });
+      assert.equal(result.status, 409);
+      assert.match((await result.json()).error, /already called/);
+      assert.deepEqual(calls.refs, ["base", "base", "base"]);
+      assert.equal(calls.trees.length, 0);
+    }
   });
 
   it("accepts a big reorder of text files", async () => {

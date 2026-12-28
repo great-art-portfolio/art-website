@@ -81,6 +81,7 @@ describe("slugifyTitle", () => {
     assert.equal(slugifyTitle("Café du Lac"), "cafe-du-lac");
     assert.equal(slugifyTitle("Create"), "create-painting");
     assert.equal(slugifyTitle("Edit"), "edit-painting");
+    assert.equal(slugifyTitle("New!"), "new-painting");
   });
 
   it("gives letterless titles a stable, non-empty link", () => {

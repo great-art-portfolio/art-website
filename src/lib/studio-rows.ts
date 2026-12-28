@@ -14,9 +14,9 @@ export interface StudioRowInput {
   draft: boolean;
   /** Scheduled publish date ("YYYY-MM-DD", "" when none), shown on drafts. */
   publishOn: string;
-  /** Trashed rows also link to the room, and offer Restore and Delete
-   * forever instead of Delete. */
+  /** Trashed rows offer Restore and Delete forever only. */
   trash: boolean;
+  building?: boolean;
   /** Views over the past 30 days. 0 when unknown, which hides the count. */
   views: number;
 }
@@ -38,18 +38,21 @@ export function studioRowHtml(r: StudioRowInput): string {
     s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const cents = dollarsToCents(Number(r.price));
   const price = cents === null ? "Price?" : formatPriceCAD(cents);
-  // Photo and title link to the buyer page, or to the studio room for
-  // saved drafts and trashed rows, which have no buyer page. Unsaved
-  // practice rows link to the buyer page.
-  const roomHref = r.mdPath !== "" && (r.draft || r.trash);
-  const viewHref = roomHref
-    ? `/admin/paintings/${esc(r.slug)}`
-    : `/paintings/${esc(r.slug)}`;
+  const viewHref =
+    r.mdPath && r.draft
+      ? `/admin/paintings/${esc(r.slug)}`
+      : `/paintings/${esc(r.slug)}`;
+  const link = (cls: string, content: string): string =>
+    r.trash || r.building
+      ? `<span class="${cls}">${content}</span>`
+      : `<a class="${cls}" href="${viewHref}" aria-label="${esc(r.title)}">${content}</a>`;
   const photo =
     r.image === ""
       ? ""
-      : `<a class="row-photo" href="${viewHref}" aria-label="${esc(r.title)}">` +
-        `<img class="thumb" src="${esc(r.image)}" alt="" loading="lazy" /></a>`;
+      : link(
+          "row-photo",
+          `<img class="thumb" src="${esc(r.image)}" alt="" loading="lazy" />`,
+        );
   // View counts load separately and are patched into this span, which is
   // hidden until then so the row doesn't shift.
   const views =
@@ -60,15 +63,16 @@ export function studioRowHtml(r: StudioRowInput): string {
   // and Delete, which moves to trash for 30 days. Published rows also link
   // to their printable QR card.
   const qr =
-    !r.trash && !r.draft
+    !r.trash && !r.draft && !r.building
       ? `<a class="row-qr" href="/admin/qr-codes#qr-${esc(r.slug)}">` +
         `<span class="qr-mini" aria-hidden="true"></span>QR code</a>`
       : "";
   const actions = r.trash
-    ? `<a class="row-edit" href="/admin/paintings/${esc(r.slug)}">${pencilIcon}Edit</a>` +
-      `<button type="button" class="row-restore" data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}">${undoIcon}Restore</button>` +
+    ? `<button type="button" class="row-restore" data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}">${undoIcon}Restore</button>` +
       `<button type="button" class="row-del" data-purge="1" data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}">${trashIcon}Delete forever</button>`
-    : `<a class="row-edit" href="/admin/paintings/${esc(r.slug)}">${pencilIcon}Edit</a>` +
+    : (r.building
+        ? '<span class="hint" role="status">Saved. Preparing the page…</span>'
+        : `<a class="row-edit" href="/admin/paintings/${esc(r.slug)}">${pencilIcon}Edit</a>`) +
       qr +
       `<button type="button" class="row-del" data-slug="${esc(r.slug)}" data-title="${esc(r.title)}" data-md="${esc(r.mdPath)}">${trashIcon}Delete</button>`;
   // Scheduled drafts show their publish date.
@@ -78,7 +82,7 @@ export function studioRowHtml(r: StudioRowInput): string {
       : "";
   return (
     `<li class="row-card">${photo}<span class="row-body">` +
-    `<a class="row-title" href="${viewHref}"><strong>${esc(r.title)}</strong></a>` +
+    link("row-title", `<strong>${esc(r.title)}</strong>`) +
     // Price, schedule, and views share one line under the title.
     `<span class="row-meta">${price}${schedule}${views}</span>` +
     `<span class="row-actions">${actions}</span></span></li>`

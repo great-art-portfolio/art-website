@@ -439,10 +439,19 @@ const offers = Object.fromEntries(
     )}
 
     {wordmark === "signature" && (
-      <div id="outbox-pending" hidden>
-        <p role="status">{s.paintingClient.savedOffline}</p>
-        <div id="outbox-turnstile" />
-      </div>
+      <>
+        <div id="outbox-pending" hidden>
+          <p role="status">{s.paintingClient.savedOffline}</p>
+          <div id="outbox-turnstile" />
+        </div>
+        <p
+          id="outbox-result"
+          role="status"
+          data-sent={s.paintingClient.sent}
+          data-failed={s.paintingClient.failed}
+          hidden
+        />
+      </>
     )}
     <script>
       import { armOutboxFlush } from "../lib/queue";
@@ -1638,7 +1647,8 @@ const offers = Object.fromEntries(
     }
   }
 
-  #outbox-pending {
+  #outbox-pending,
+  #outbox-result {
     max-width: 36rem;
     margin: 0 auto;
     padding: 0 1.25rem 1.5rem;

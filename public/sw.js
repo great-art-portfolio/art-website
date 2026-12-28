@@ -1,7 +1,7 @@
 /* Gallery service worker: offline shell, cached artwork, and outbox replay.
  * Bump the cache version whenever behavior changes.
  */
-const VERSION = "gallery-v5";
+const VERSION = "gallery-v6";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const CODE_CACHE = `${VERSION}-code`;
@@ -143,6 +143,7 @@ async function replayOutbox() {
       req.onerror = () => reject(req.error);
     });
     for (const post of posts) {
+      let sent = false;
       const stale =
         typeof post?.ts === "number" &&
         Date.now() - post.ts > OUTBOX_MAX_AGE_MS;
@@ -157,6 +158,9 @@ async function replayOutbox() {
             headers: { "Content-Type": "application/json" },
             body: post.body,
           });
+          sent = res.ok;
+          // Like the page outbox, keep temporary refusals for another try.
+          if ([408, 425, 429].includes(res.status)) continue;
           if (res.status === 403) {
             // Failed spam check: the saved token expired. Keep the note; the
             // next painting page visit resends it with a fresh token.
@@ -176,6 +180,15 @@ async function replayOutbox() {
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
+      if (post.path === "/api/inquiries") {
+        try {
+          const channel = new BroadcastChannel("gallery-inquiry-delivery");
+          channel.postMessage({ id: post.id, sent });
+          channel.close();
+        } catch {
+          // Background receipts are optional on browsers without channels.
+        }
+      }
     }
   } finally {
     db.close();

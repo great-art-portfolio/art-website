@@ -15,6 +15,7 @@ import { openPhotoFix } from "./PhotoFix";
 
 import { dollarsToCents, formatPriceCAD } from "../lib/money";
 import { formatDimensions } from "../lib/dims";
+import { titleConflictMessage } from "../lib/painting-titles";
 import { isTitleTaken, slugifyTitle } from "../lib/site";
 import { buildShareCaption } from "../lib/share-caption";
 import {
@@ -701,8 +702,13 @@ async function whileBusy(
     setStatus("Wait for the extra photos to finish, then try again.", true);
     return;
   }
-  const editor = document.getElementById("de-details");
-  if (editor instanceof HTMLFieldSetElement) editor.disabled = true;
+  // Don't accept edits that the in-flight commit cannot include. Leave
+  // the busy button focusable and restore only previously enabled fields.
+  const controls = document.querySelectorAll(
+    "#main :is(input,textarea,button,select):enabled",
+  );
+  for (const control of controls)
+    if (control !== btn) control.setAttribute("disabled", "");
   const idle = btn.textContent ?? "";
   btn.dataset.busy = "";
   btn.dataset.idleLabel = idle;
@@ -715,7 +721,7 @@ async function whileBusy(
     // backup while we waited for the response.
     if (!leaving && btn.isConnected) saveBackup();
     if (!leaving || !btn.isConnected) {
-      if (editor instanceof HTMLFieldSetElement) editor.disabled = false;
+      for (const control of controls) control.removeAttribute("disabled");
       delete btn.dataset.busy;
       delete btn.dataset.idleLabel;
       btn.removeAttribute("aria-busy");
@@ -735,7 +741,12 @@ function goAdmin(flash: string): void {
   window.clearTimeout(autosaveTimer);
   try {
     const key = roomKey();
-    if (key !== null) window.localStorage.removeItem(key);
+    if (key !== null) {
+      const own = sessionStorage.getItem(key);
+      sessionStorage.removeItem(key);
+      if (own !== null && localStorage.getItem(key) === own)
+        localStorage.removeItem(key);
+    }
   } catch {
     // ignore
   }
@@ -744,6 +755,7 @@ function goAdmin(flash: string): void {
 
 /** The "On publish, also email my list" box. */
 let emailEdited = false;
+let dateEdited = false;
 
 function alertChoice(latest = ""): AlertChoice {
   return emailEdited
@@ -885,7 +897,7 @@ function mergedFields(
     depthIn: dim("de-d", fields.depthIn, fresh.depthIn),
     medium: edited("de-medium") ? fields.medium : fresh.medium,
     sold: edited("de-sold") ? fields.sold : fresh.sold,
-    publishOn: edited("de-publish-on") ? fields.publishOn : fresh.publishOn,
+    publishOn: dateEdited ? fields.publishOn : fresh.publishOn,
   };
 }
 
@@ -955,11 +967,19 @@ function saveBackup(): void {
     for (const field of backupTextFields) {
       const id = backupIds[field];
       const input = $(id);
-      if (edited(id) && !input.validity.badInput) snap[field] = input.value;
+      if (
+        (field === "publishOn" ? dateEdited : edited(id)) &&
+        !input.validity.badInput
+      )
+        snap[field] = input.value;
     }
     if (edited("de-sold")) snap.sold = $("de-sold").checked;
     if (emailEdited) snap.email = alertChoice().email;
-    window.localStorage.setItem(key, JSON.stringify(snap));
+    // A tab keeps its own draft through a reload, even if another tab
+    // saves the same painting. The shared copy is for crash recovery.
+    const raw = JSON.stringify(snap);
+    window.sessionStorage.setItem(key, raw);
+    window.localStorage.setItem(key, raw);
   } catch {
     // Storage is full or blocked. Saving still works.
   }
@@ -973,7 +993,11 @@ function restoreAutosave(): void {
   let key: string | null;
   try {
     key = roomKey();
-    raw = key === null ? null : window.localStorage.getItem(key);
+    raw =
+      key === null
+        ? null
+        : (window.sessionStorage.getItem(key) ??
+          window.localStorage.getItem(key));
   } catch {
     return;
   }
@@ -981,7 +1005,8 @@ function restoreAutosave(): void {
   const next = readBackup(raw, Date.now());
   if (next === null) {
     try {
-      window.localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+      if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
     } catch {
       // Storage is blocked, so there's nothing to clean up.
     }
@@ -991,6 +1016,7 @@ function restoreAutosave(): void {
     const value = next[field];
     if (value !== undefined) $(backupIds[field]).value = value;
   }
+  dateEdited = next.publishOn !== undefined;
   if (next.sold !== undefined) $("de-sold").checked = next.sold;
   const email = maybe("de-notify-email");
   if (email !== null && next.email !== undefined) {
@@ -1041,40 +1067,14 @@ async function modelBlobs(
   }
 }
 
-/** Page URLs come from titles, so duplicate titles are rejected. */
-/** Every painting's title, fetched when the room opens so Save doesn't wait
- * on it. Refetched once it's a couple of minutes old. */
-type Listing = ReturnType<typeof existingTitles>;
-let titlesCache: { at: number; titles: Listing } | null = null;
-const TITLES_FRESH_MS = 2 * 60 * 1000;
-
-function prefetchTitles(): Listing {
-  if (titlesCache === null || Date.now() - titlesCache.at > TITLES_FRESH_MS) {
-    const titles = existingTitles();
-    titlesCache = { at: Date.now(), titles };
-    // A failed listing isn't kept: the next save asks again.
-    titles.catch(() => {
-      if (titlesCache?.titles === titles) titlesCache = null;
-    });
-  }
-  return titlesCache.titles;
-}
-
-/** Return the checked listing, or null to stop the save. New uploads
- * always need a fresh listing. Practice saves never commit. */
-async function checkedFiles(
-  title: string,
-  ownSlug: string | null,
-): Promise<string[] | null> {
+/** For an upload, check the title before preparing the photo and choose
+ * the destination from that listing. The server checks creates and renames
+ * again at the exact commit parent. An ordinary edit needs no directory read. */
+async function checkedFiles(title: string): Promise<string[] | null> {
   try {
-    const { titles, files } = await (ownSlug === null
-      ? existingTitles()
-      : prefetchTitles());
-    if (isTitleTaken(titles, title, ownSlug)) {
-      setStatus(
-        `Another painting is already called "${title}" — give this one its own title.`,
-        true,
-      );
+    const { titles, files } = await existingTitles();
+    if (isTitleTaken(titles, title, null)) {
+      setStatus(titleConflictMessage(title), true);
       return null;
     }
     return files;
@@ -1167,7 +1167,7 @@ async function saveNew(draft: boolean): Promise<void> {
     setStatus("Choose a photo first.", true);
     return;
   }
-  const listing = await checkedFiles(fields.title, null);
+  const listing = await checkedFiles(fields.title);
   if (listing === null) return;
   if (!draft && !confirmPublish(fields.title)) return;
   if (await useOverlayMode()) {
@@ -1409,6 +1409,15 @@ async function saveEdit(
   const fields = readFields();
   if (fields === null) return;
   if ((await useOverlayMode()) || !baseRes.ok) {
+    if (baseRes.ok && baseRes.parsed.trash) {
+      setStatus(
+        "This painting is in Trash. Restore it from the collection to make changes.",
+      );
+      for (const id of ["de-save", "de-visibility", "de-del"] as const) {
+        const control = maybeButton(id);
+        if (control) control.hidden = true;
+      }
+    }
     if (!baseRes.ok && !(await useOverlayMode())) {
       setStatus(
         baseRes.err !== null
@@ -1429,7 +1438,6 @@ async function saveEdit(
     );
     return;
   }
-  if ((await checkedFiles(fields.title, slug)) === null) return;
   setStatus("Saving… (live in a few minutes)");
   let previewNote: string | null = null;
   try {
@@ -1772,6 +1780,7 @@ function initStudio(): void {
 
   refreshPreview();
   emailEdited = false;
+  dateEdited = false;
   restoreAutosave();
   maybe("de-notify-email")?.addEventListener("change", () => {
     emailEdited = true;
@@ -1789,6 +1798,7 @@ function initStudio(): void {
     "de-publish-on",
   ]) {
     $(id).addEventListener("input", () => {
+      if (id === "de-publish-on") dateEdited = true;
       refreshPreview();
       scheduleAutosave();
     });
@@ -1878,6 +1888,12 @@ function initStudio(): void {
     if (runRoom !== roomGen || !main.isConnected) return;
     // A scheduled draft shows the alerts it will send on its day.
     if (baseRes.ok && draft) {
+      // The deployed page may predate her last schedule change.
+      if (!dateEdited) {
+        const date = $("de-publish-on");
+        date.defaultValue = baseRes.parsed.publishOn;
+        date.value = baseRes.parsed.publishOn;
+      }
       const saved = parseAlerts(baseRes.parsed.alertOnPublish);
       const email = maybe("de-notify-email");
       if (email !== null && !emailEdited) email.checked = saved.email;
@@ -1900,7 +1916,6 @@ function initStudio(): void {
       }
     }
   });
-  void prefetchTitles();
   maybe("de-save")?.addEventListener(
     "click",
     () =>
@@ -1941,7 +1956,6 @@ function initStudio(): void {
               );
               return;
             }
-            if ((await checkedFiles(fields.title, slug)) === null) return;
             // Publishing asks first, as in the new room. Unpublishing doesn't.
             if (draft && !confirmPublish(fields.title)) return;
             await photoSettled();

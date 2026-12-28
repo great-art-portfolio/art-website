@@ -1452,6 +1452,13 @@ const comparisons = room
         const submitBtn =
           submitEl instanceof HTMLButtonElement ? submitEl : null;
         sending = true;
+        const queueId = crypto.randomUUID();
+        delete status.dataset.queued;
+        // Hold the exact words and contact details the buyer submitted.
+        const fields = form.querySelectorAll(
+          'input[name="name"],input[name="email"],textarea[name="message"]',
+        );
+        for (const field of fields) field.setAttribute("readonly", "");
         if (submitBtn !== null) submitBtn.disabled = true;
         say(status, pageMsg("sending"));
         const { slug, title, priceCents } = readPageData();
@@ -1461,16 +1468,21 @@ const comparisons = room
         const locale = document.getElementById("main")?.dataset.locale ?? "en";
         void Promise.all([import("../lib/queue"), inquiryToken()])
           .then(([{ queuePost }, turnstileToken]) =>
-            queuePost("/api/inquiries", {
-              ...subject,
-              name: String(data.get("name") ?? ""),
-              email: String(data.get("email") ?? ""),
-              message: String(data.get("message") ?? ""),
-              website: "",
-              turnstileToken,
-              // So she knows which language they read the page in.
-              locale,
-            }).then((result) => {
+            queuePost(
+              "/api/inquiries",
+              {
+                ...subject,
+                name: String(data.get("name") ?? ""),
+                email: String(data.get("email") ?? ""),
+                message: String(data.get("message") ?? ""),
+                website: "",
+                turnstileToken,
+                // So she knows which language they read the page in.
+                locale,
+              },
+              queueId,
+            ).then((result) => {
+              if (result === "queued") status.dataset.queued = queueId;
               say(
                 status,
                 result === "sent"
@@ -1497,6 +1509,7 @@ const comparisons = room
           })
           .finally(() => {
             sending = false;
+            for (const field of fields) field.removeAttribute("readonly");
             if (submitBtn !== null && submitBtn.isConnected) {
               submitBtn.disabled = false;
             }

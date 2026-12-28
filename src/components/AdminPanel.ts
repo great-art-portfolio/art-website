@@ -139,6 +139,7 @@ interface LocalPainting {
   trash: boolean;
   trashedAt: string;
   trashSnapshot?: string;
+  building?: boolean;
   image: string;
   alt: string;
   description: string;
@@ -157,8 +158,70 @@ interface LocalPainting {
 /** Collection baked into the page, seeded once per visit. The practice
  * overlay merges over it. */
 let localRows: LocalPainting[] | null = null;
-/** Built thumbnail URLs by repo file, parsed once from the baked-in list. */
-let thumbByMd: Record<string, string> | null = null;
+/** Git updates before the static pages. Match both file and URL so an
+ * old URL reused by a different painting never opens the wrong room. */
+let builtPages: Map<string, BakedRow> | null = null;
+let pageCheck = 0;
+
+function pageReady(row: LocalPainting, baked: BakedRow | undefined): boolean {
+  return (
+    !!baked &&
+    baked.slug === row.slug &&
+    !baked.trash &&
+    baked.draft === row.draft
+  );
+}
+
+function waitForPages(
+  list: HTMLElement,
+  rows: LocalPainting[],
+  attempt = 0,
+): void {
+  window.clearTimeout(pageCheck);
+  if (!rows.some((row) => row.building)) return;
+  // Re-read only the built page. No GitHub calls or publishing side effects.
+  pageCheck = window.setTimeout(
+    async () => {
+      const active = () => list.isConnected && rows === lastRenderedRows;
+      if (!active()) return;
+      try {
+        if (document.visibilityState === "visible") {
+          const res = await fetch("/admin", {
+            cache: "no-store",
+            redirect: "error",
+          });
+          if (res.ok) {
+            const doc = new DOMParser().parseFromString(
+              await res.text(),
+              "text/html",
+            );
+            const baked = parseBakedCollection(
+              doc.getElementById("local-collection")?.textContent ?? "",
+            );
+            if (!active()) return;
+            if (baked) {
+              builtPages = new Map(baked.map((row) => [row.mdPath, row]));
+              let changed = false;
+              for (const row of rows) {
+                const ready = builtPages.get(row.mdPath);
+                if (row.building && ready && pageReady(row, ready)) {
+                  row.building = false;
+                  row.image = ready.image;
+                  changed = true;
+                }
+              }
+              if (changed) return renderRows(rows);
+            }
+          }
+        }
+      } catch {
+        // A deployment or network change can interrupt this optional refresh.
+      }
+      if (active()) waitForPages(list, rows, attempt + 1);
+    },
+    attempt < 12 ? 10000 : 60000,
+  );
+}
 
 /** Normalizes baked rows for editing. Numeric dimensions become strings. */
 function seedLocalRows(raw: BakedRow[]): LocalPainting[] {
@@ -284,6 +347,7 @@ function rowsKey(rows: LocalPainting[]): string {
         r.trashedAt,
         r.image,
         r.mdPath,
+        r.building === true,
         r.order,
       ]),
   );
@@ -379,6 +443,7 @@ function renderRows(rows: LocalPainting[]): void {
   const list = $("edit-list");
   $("collection-refresh").hidden = true;
   lastRenderedRows = rows;
+  waitForPages(list, rows);
   // These are idempotent, so they also cover the server-rendered first paint.
   wireReorder(list);
   wireReorderHint(list);
@@ -856,6 +921,11 @@ async function restoreRow(btn: HTMLButtonElement): Promise<void> {
       throw new Error("Couldn't load this painting's file.");
     const parsed = parsePainting(content);
     if (parsed === null) throw new Error("Couldn't read this painting's file.");
+    if (!parsed.trash) {
+      await refreshCollection(false);
+      setStatus("This painting has already been restored.");
+      return;
+    }
     await api.commitFiles(
       `Restore painting: ${parsed.title}`,
       [{ path: md, blob: setTrash(content, false, null) }],
@@ -863,7 +933,11 @@ async function restoreRow(btn: HTMLButtonElement): Promise<void> {
       { [md]: content },
     );
     await refreshCollection();
-    setStatus(`Restored "${parsed.title}" — back in the collection.`);
+    setStatus(
+      parsed.draft
+        ? `Restored "${parsed.title}" as a private draft. Choose a new date to schedule it.`
+        : `Restored "${parsed.title}" — back in the collection.`,
+    );
   } catch (err: unknown) {
     btn.disabled = false;
     btn.textContent = idle;
@@ -1253,18 +1327,11 @@ async function refreshCollection(cleanup = true): Promise<void> {
     renderRows([]);
     return;
   }
-  // Thumbnails come from the baked list, matched by repo file so renamed
-  // paintings keep their photo. Rows without a match show no thumbnail.
-  if (thumbByMd === null) {
-    thumbByMd = {};
-    const el = document.getElementById("local-collection");
-    const baked =
-      el === null ? null : parseBakedCollection(el.textContent ?? "");
-    if (baked !== null) {
-      for (const r of baked) {
-        thumbByMd[r.mdPath] = r.image;
-      }
-    }
+  if (builtPages === null) {
+    const text = document.getElementById("local-collection")?.textContent ?? "";
+    builtPages = new Map(
+      (parseBakedCollection(text) ?? []).map((row) => [row.mdPath, row]),
+    );
   }
   // Fetch all files in parallel. Sequential fetches took seconds per visit.
   let contents: Array<{ f: string; content: string | null }>;
@@ -1296,7 +1363,7 @@ async function refreshCollection(cleanup = true): Promise<void> {
       trash: p.trash,
       trashedAt: p.trashedAt,
       ...(p.trash ? { trashSnapshot: content } : {}),
-      image: (thumbByMd ?? {})[mdPath] ?? "",
+      image: builtPages.get(mdPath)?.image ?? "",
       alt: p.alt,
       description: p.description,
       widthIn: p.widthIn,
@@ -1336,6 +1403,8 @@ async function refreshCollection(cleanup = true): Promise<void> {
       return refreshCollection(false);
     setStatus(errorMessage(err), true);
   }
+  for (const row of live)
+    row.building = !row.trash && !pageReady(row, builtPages?.get(row.mdPath));
   renderRows(live);
   void catchUpTranslations(live);
 }
@@ -2401,6 +2470,7 @@ function init(): void {
     // Clear stale module caches so ClientRouter swaps never leave pre-edit SSR
     // rows or old practice state onscreen when returning to the dashboard.
     lastRowsKey = null;
+    builtPages = null;
     localRows = null;
     // Clear any tooltip left from the previous page.
     hideReorderHint();

@@ -314,10 +314,12 @@ test("a failed scheduled save restores her unchecked email choice and cannot pub
   await page.goto("/admin/paintings/hidden-study");
   const email = page.locator("#de-notify-email");
   await expect(email).toBeChecked();
+  await expect(page.locator("#de-publish-on")).toHaveValue("2999-04-01");
   await email.uncheck();
   await page.locator("#de-publish-on").fill("2999-05-01");
   await page.locator("#de-save").click();
   await expect(page.locator("#de-status")).toContainText("Simulated outage");
+  await expect(page.locator("#de-desc")).toBeEditable();
   await page.reload();
   await expect(page.locator("#de-publish-on")).toHaveValue("2999-05-01");
   await expect(email).not.toBeChecked();
@@ -554,6 +556,8 @@ test("a double tap saves one scheduled draft with its email preference", async (
   await btn.click();
   await expect(btn).toHaveText("Saving…");
   await expect(btn).toHaveAttribute("aria-busy", "true");
+  await expect(page.locator("#de-desc")).not.toBeEditable();
+  await expect(page.locator("#de-notify-email")).toBeDisabled();
   await btn.click({ force: true });
   await expect.poll(() => commits.length, { timeout: 15_000 }).toBe(1);
   release();

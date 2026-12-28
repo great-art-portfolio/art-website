@@ -1,3 +1,7 @@
+import {
+  titleConflict,
+  titleConflictMessage,
+} from "../src/lib/painting-titles.ts";
 /**
  * Local studio backend for `pnpm dev:studio`. It serves the same
  * /api/commit and /api/photo contract as the Pages Functions, backed by the
@@ -132,6 +136,7 @@ export function createStudioDevApi(root) {
       );
     }
     const writes = [];
+    const changes = [];
     for (const input of inputs) {
       if (
         typeof input !== "object" ||
@@ -192,6 +197,11 @@ export function createStudioDevApi(root) {
             },
             { status: 409 },
           );
+        changes.push({
+          path: input.path,
+          before: current,
+          after: bytes.toString("utf8"),
+        });
       }
       writes.push({ abs, bytes });
     }
@@ -225,6 +235,23 @@ export function createStudioDevApi(root) {
       }
     }
     try {
+      const duplicate = await titleConflict(
+        changes,
+        async () => {
+          try {
+            return await readdir(resolve(root, PAINTINGS_DIR));
+          } catch (err) {
+            if (err.code === "ENOENT") return [];
+            throw err;
+          }
+        },
+        (path) => readText(resolve(root, path)),
+      );
+      if (duplicate)
+        return json(
+          { error: titleConflictMessage(duplicate) },
+          { status: 409 },
+        );
       for (const w of writes) {
         await mkdir(dirname(w.abs), { recursive: true });
         await writeFile(w.abs, w.bytes);

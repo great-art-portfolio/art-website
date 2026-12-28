@@ -169,11 +169,12 @@ export function isRefRace(err: unknown): boolean {
 export async function listDir(
   config: GitHubConfig,
   path: string,
+  ref: string = config.branch,
 ): Promise<string[]> {
   const data = parseGitHubDir(
     await gh(
       config,
-      `/repos/${config.repo}/contents/${encodeURIComponent(path)}?ref=${encodeURIComponent(config.branch)}`,
+      `/repos/${config.repo}/contents/${encodeURIComponent(path)}?ref=${encodeURIComponent(ref)}`,
       undefined,
       { allow404: true },
     ),
