@@ -5,7 +5,6 @@ import PaintingDetail, {
   type PaintingDetailData,
 } from "../../../components/PaintingDetail.astro";
 import { formatDimensions } from "../../../lib/dims";
-import { modelGlbOrEmpty } from "../../../lib/model-files";
 import { slugifyTitle } from "../../../lib/site";
 
 // Every painting, published or draft, gets a buyer-view preview under
@@ -21,11 +20,6 @@ export async function getStaticPaths() {
 
 const { painting } = Astro.props;
 const { Content } = await render(painting);
-// As buyers will see it: no wall preview until she's entered a width and
-// height (PaintingPage.astro).
-const measured =
-  (painting.data.widthIn ?? 0) > 0 && (painting.data.heightIn ?? 0) > 0;
-const modelGlb = measured ? modelGlbOrEmpty(painting.data.modelGlb) : "";
 const meta = [
   painting.data.medium,
   formatDimensions(
@@ -56,8 +50,8 @@ const data: PaintingDetailData = {
     painting.data.depthIn === undefined ? "" : String(painting.data.depthIn),
   image: painting.data.image,
   detailPhotos: painting.data.detailPhotos,
-  modelGlb,
-  modelUsdz: modelGlb === "" ? "" : (painting.data.modelUsdz ?? ""),
+  modelGlb: painting.data.modelGlb ?? "",
+  modelUsdz: painting.data.modelUsdz ?? "",
   mdPath: `src/content/paintings/${painting.id.endsWith(".md") ? painting.id : `${painting.id}.md`}`,
   slug,
   draft: isDraft,

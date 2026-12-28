@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,13 +17,20 @@ export const paintingFiles: Record<string, string> = Object.fromEntries(
 );
 const paintings = Object.values(paintingFiles).map((raw) => {
   const title = raw.match(/^title:\s*"([^"]+)"/m)?.[1] ?? "";
+  const modelGlb = raw.match(/^modelGlb:\s*"([^"]+)"/m)?.[1] ?? "";
   return {
     slug: slugifyTitle(title),
     title,
     sold: /^sold:\s*true/m.test(raw),
     draft: /^draft:\s*true/m.test(raw),
     price: raw.match(/^price:\s*([\d.]+)/m)?.[1] ?? "0",
-    modelGlb: raw.match(/^modelGlb:\s*"([^"]+)"/m)?.[1] ?? "",
+    modelGlb,
+    modelSrc: modelGlb
+      ? `${modelGlb}?v=${createHash("sha256")
+          .update(readFileSync(join(dir, "../..", modelGlb)))
+          .digest("hex")
+          .slice(0, 12)}`
+      : "",
     measured:
       /^widthIn:\s*[\d.]*[1-9]/m.test(raw) &&
       /^heightIn:\s*[\d.]*[1-9]/m.test(raw),

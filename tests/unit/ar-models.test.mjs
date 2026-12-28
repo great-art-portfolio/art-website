@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parsePainting } from "../../src/lib/painting-edit.ts";
-import { modelGlbOrEmpty } from "../../src/lib/model-files.ts";
+import { modelUrl } from "../../src/lib/model-files.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dir = join(root, "src", "content", "paintings");
@@ -23,7 +23,7 @@ it("artwork filenames are lowercase", () => {
 
 it("leaves the viewer off for dangling, empty or absent model references", () => {
   for (const ref of ["/models/no-such-painting.glb", "/models/", "", undefined])
-    assert.equal(modelGlbOrEmpty(ref), "");
+    assert.equal(modelUrl(ref), "");
 });
 
 it("every painting has its photos and models at the measured size when supplied", () => {
@@ -36,11 +36,13 @@ it("every painting has its photos and models at the measured size when supplied"
       assert.ok(fm, "Missing frontmatter");
       for (const name of [fm.image, ...(fm.detailPhotos ?? [])])
         assert.ok(files.includes(name), `Missing photo ${name}`);
+      // A failed rebuild deliberately removes both references until retry.
+      if (!fm.modelGlb && !fm.modelUsdz) return;
       assert.ok(
         fm.modelGlb.endsWith(".glb") && modelPaths.has(fm.modelGlb),
         `Missing GLB ${fm.modelGlb}`,
       );
-      assert.equal(modelGlbOrEmpty(fm.modelGlb), fm.modelGlb);
+      assert.equal(modelUrl(fm.modelGlb).split("?")[0], fm.modelGlb);
       if (fm.modelUsdz)
         assert.ok(
           fm.modelUsdz.endsWith(".usdz") && modelPaths.has(fm.modelUsdz),

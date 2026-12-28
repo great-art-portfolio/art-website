@@ -21,7 +21,8 @@ import {
   appendSlugHistory,
   buildMarkdown,
   formatAlerts,
-  needsArRebuild,
+  measurement,
+  modelUpdate,
   parseAlerts,
   normalizePublishOn,
   parsePainting,
@@ -39,7 +40,7 @@ import {
   loadModelViewer,
   wireWallAr,
 } from "../lib/vendor-loader";
-import { readBackup } from "../lib/autosave";
+import { backupTextFields, readBackup, type RoomBackup } from "../lib/autosave";
 import { sendPublishAlerts } from "../lib/alerts";
 import {
   languagesLabel,
@@ -102,13 +103,6 @@ function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 }
 
-const numOrNull = (raw: string): number | null => {
-  const t = raw.trim();
-  if (t === "") return null;
-  const n = Number(t);
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null;
-};
-
 // Photo state: the prepared upload blob, its rotation, and the preview models
 // built from it. The models are rebuilt whenever any of these change.
 let loadedImage: HTMLImageElement | null = null;
@@ -151,9 +145,9 @@ const stemOf = (mdPath: string): string =>
 
 function readDims(): Dims {
   return {
-    widthIn: numOrNull($("de-w").value),
-    heightIn: numOrNull($("de-h").value),
-    depthIn: numOrNull($("de-d").value),
+    widthIn: measurement($("de-w").value),
+    heightIn: measurement($("de-h").value),
+    depthIn: measurement($("de-d").value),
   };
 }
 
@@ -597,7 +591,7 @@ async function autoBuildAr(): Promise<void> {
     previewModels = null;
     stage.innerHTML =
       '<p class="ar-waiting">The 3D preview didn\u2019t build — you can still save without it.</p>';
-    console.error(err);
+    reportError("studio.model_preview", err);
   }
 }
 
@@ -732,7 +726,8 @@ function goAdmin(flash: string): void {
   } catch {
     // ignore
   }
-  // Saved or deleted, so the autosave backup is no longer needed.
+  // A pending timer must not recreate the backup after a successful save.
+  window.clearTimeout(autosaveTimer);
   try {
     const key = roomKey();
     if (key !== null) window.localStorage.removeItem(key);
@@ -817,6 +812,19 @@ function readFields(): FieldSet | null {
   ) {
     setStatus("Title and a valid price are required.", true);
     return null;
+  }
+  // Number inputs also report "" during an incomplete entry such as "-".
+  // Only an intentionally blank field should remove a saved measurement.
+  for (const id of ["de-w", "de-h", "de-d"] as const) {
+    const input = $(id);
+    if (
+      input.validity.badInput ||
+      (input.value !== "" && measurement(input.value) === null)
+    ) {
+      setStatus("Enter a positive measurement or leave it blank.", true);
+      input.focus();
+      return null;
+    }
   }
   return {
     title,
@@ -914,57 +922,34 @@ function roomKey(): string | null {
   return autosaveKey(mode, main.dataset.slug ?? "", main.dataset.mdPath ?? "");
 }
 
-/** Raw input values as typed, or null outside a painting room. */
-function snapshotInputs(): Record<string, string | boolean> | null {
-  const title = maybe("de-title");
-  const price = maybe("de-price");
-  const medium = maybe("de-medium");
-  const alt = maybe("de-alt");
-  const desc = maybe("de-desc");
-  const w = maybe("de-w");
-  const h = maybe("de-h");
-  const d = maybe("de-d");
-  const sold = maybe("de-sold");
-  const publishOn = maybe("de-publish-on");
-  if (
-    title === null ||
-    price === null ||
-    medium === null ||
-    alt === null ||
-    desc === null ||
-    w === null ||
-    h === null ||
-    d === null ||
-    sold === null ||
-    publishOn === null
-  ) {
-    return null;
-  }
-  return {
-    title: title.value,
-    price: price.value,
-    medium: medium.value,
-    alt: alt.value,
-    desc: desc.value,
-    w: w.value,
-    h: h.value,
-    d: d.value,
-    sold: sold.checked,
-    publishOn: publishOn.value,
-  };
-}
+const backupIds = {
+  title: "de-title",
+  price: "de-price",
+  medium: "de-medium",
+  alt: "de-alt",
+  desc: "de-desc",
+  w: "de-w",
+  h: "de-h",
+  d: "de-d",
+  publishOn: "de-publish-on",
+} as const;
 
 function scheduleAutosave(): void {
   window.clearTimeout(autosaveTimer);
   autosaveTimer = window.setTimeout(() => {
     try {
       const key = roomKey();
-      const snap = snapshotInputs();
-      if (key === null || snap === null) return;
-      window.localStorage.setItem(
-        key,
-        JSON.stringify({ ...snap, savedAt: Date.now() }),
-      );
+      if (key === null || leaving) return;
+      // A fresh build may bring a sale or a new size while she is writing.
+      // Back up only what she changed, including an intentional blank.
+      const snap: RoomBackup = { savedAt: Date.now() };
+      for (const field of backupTextFields) {
+        const id = backupIds[field];
+        const input = $(id);
+        if (edited(id) && !input.validity.badInput) snap[field] = input.value;
+      }
+      if (edited("de-sold")) snap.sold = $("de-sold").checked;
+      window.localStorage.setItem(key, JSON.stringify(snap));
     } catch {
       // Storage is full or blocked. Saving still works.
     }
@@ -993,39 +978,11 @@ function restoreAutosave(): void {
     }
     return;
   }
-  const snap = snapshotInputs();
-  if (snap === null) return;
-  let differs = false;
-  for (const k of Object.keys(next)) {
-    if (k === "savedAt") continue;
-    if (snap[k] !== next[k as keyof typeof next]) {
-      differs = true;
-      break;
-    }
+  for (const field of backupTextFields) {
+    const value = next[field];
+    if (value !== undefined) $(backupIds[field]).value = value;
   }
-  if (!differs) return;
-  const set = (id: string, v: string | boolean): void => {
-    const el = maybe(id);
-    if (el === null) return;
-    if (typeof v === "boolean") {
-      if (el instanceof HTMLInputElement) el.checked = v;
-    } else if (
-      el instanceof HTMLInputElement ||
-      el instanceof HTMLTextAreaElement
-    ) {
-      el.value = v;
-    }
-  };
-  set("de-title", next["title"] ?? "");
-  set("de-price", next["price"] ?? "");
-  set("de-medium", next["medium"] ?? "");
-  set("de-alt", next["alt"] ?? "");
-  set("de-desc", next["desc"] ?? "");
-  set("de-w", next["w"] ?? "");
-  set("de-h", next["h"] ?? "");
-  set("de-d", next["d"] ?? "");
-  set("de-sold", next["sold"] ?? false);
-  set("de-publish-on", next["publishOn"] ?? "");
+  if (next.sold !== undefined) $("de-sold").checked = next.sold;
   refreshPreview();
 }
 
@@ -1034,14 +991,13 @@ function restoreAutosave(): void {
 async function modelBlobs(
   /** The size the saved file will carry, when it isn't the form's own
    * (fields she didn't touch keep git's newer values). */
-  size: Dims | null = null,
+  size: Dims,
 ): Promise<{ glb: Blob; usdz: Blob } | null> {
   const typed = readDims();
   const same =
-    size === null ||
-    (size.widthIn === typed.widthIn &&
-      size.heightIn === typed.heightIn &&
-      size.depthIn === typed.depthIn);
+    size.widthIn === typed.widthIn &&
+    size.heightIn === typed.heightIn &&
+    size.depthIn === typed.depthIn;
   const want = modelSig();
   if (
     same &&
@@ -1052,23 +1008,20 @@ async function modelBlobs(
     return { glb: previewModels.glb, usdz: previewModels.usdz };
   }
   if (preparedBlob === null) return null;
-  setStatus("Building wall preview… (true size, about 5 seconds)");
+  const source = preparedBlob;
+  setStatus("Building wall preview… (about 5 seconds)");
   try {
     const { buildArModels, estimateDims } = await loadArTooling();
-    const source = preparedBlob;
     const arImg = await loadImageFile(
       blobToFile(source, "ar-source.jpg", "image/jpeg"),
     );
-    const sig = same ? modelSig() : null;
-    const { widthIn, heightIn, depthIn } = same ? typed : size;
-    const dims = estimateDims(arImg, widthIn, heightIn, depthIn);
+    const dims = estimateDims(arImg, size.widthIn, size.heightIn, size.depthIn);
     const models = await buildArModels(arImg, dims.w, dims.h, dims.d);
-    if (same)
-      previewModels =
-        sig === null ? null : { sig, glb: models.glb, usdz: models.usdz };
+    if (same && want !== null && modelSig() === want)
+      previewModels = { sig: want, ...models };
     return { glb: models.glb, usdz: models.usdz };
   } catch (err) {
-    console.error(err);
+    reportError("studio.model_build", err);
     setStatus("Wall preview build failed — saving without it.", true);
     return null;
   }
@@ -1167,7 +1120,7 @@ async function saveNew(draft: boolean): Promise<void> {
       fields,
     );
     const imageFile = `${slug}.jpg`;
-    const models = await modelBlobs();
+    const models = await modelBlobs(fields);
     const files: Array<{ path: string; blob: Blob | string }> = [
       {
         path: `src/content/paintings/${slug}.md`,
@@ -1215,8 +1168,8 @@ async function saveNew(draft: boolean): Promise<void> {
       : await publishAlerts(`src/content/paintings/${slug}.md`);
     const scheduled = draft && fields.publishOn !== "";
     const noPreview =
-      models === null
-        ? " The wall preview couldn't be built — open the painting and save again to retry."
+      models === null && fields.widthIn !== null && fields.heightIn !== null
+        ? ` ${retryPreview}`
         : "";
     goAdmin(
       (scheduled
@@ -1290,7 +1243,11 @@ function practiceFromInputs(slug: string, draft: boolean): PracticePainting {
   };
 }
 
-/** Patches .md and rebuilds AR models only when dimensions changed or missing. */
+const retryPreview =
+  "The wall preview is hidden. Open the painting and save again to retry.";
+
+/** A resize must never expose the last model at its old size. Save the
+ * measurements even if the photo, tools or exporter are unavailable. */
 async function buildEditedFiles(
   mdPath: string,
   base: { content: string; parsed: ParsedPainting },
@@ -1299,37 +1256,39 @@ async function buildEditedFiles(
   files: Array<{ path: string; blob: Blob | string }>;
   note: string | null;
 }> {
-  if (!needsArRebuild(base.parsed, edits)) {
-    return {
-      files: [{ path: mdPath, blob: patchPainting(base.content, edits) }],
-      note: null,
-    };
+  const action = modelUpdate(base.parsed, edits);
+  // Keep both references absent unless this size already has matching
+  // models or we successfully generate a new pair below.
+  let fields =
+    action === "keep" ? edits : { ...edits, modelGlb: "", modelUsdz: "" };
+  let models: Array<{ path: string; blob: Blob }> = [];
+  let note: string | null = null;
+  if (action === "rebuild") {
+    try {
+      const tools = await loadArTooling();
+      const result = await tools.rebuildForDimFix(
+        api.getPhoto,
+        mdPath,
+        base.parsed,
+        edits,
+        () =>
+          setStatus("Rebuilding wall preview… (true size, about 5 seconds)"),
+      );
+      if (result.note !== null) throw new Error(result.note);
+      fields = result.edits;
+      models = result.files;
+    } catch (err) {
+      // Loading the tools can fail before the model builder even starts.
+      reportError("studio.model_rebuild", err, { mdPath });
+      note = retryPreview;
+    }
   }
-  // Dimension changes rebuild the models from the repo file. A failed build,
-  // or 3D tools that didn't load, never costs her the edit: the words still
-  // save, and the note says what didn't update.
-  const tools = await import("../lib/vendor-loader")
-    .then((m) => m.loadArTooling())
-    .catch(() => null);
-  if (tools === null) {
-    return {
-      files: [{ path: mdPath, blob: patchPainting(base.content, edits) }],
-      note: "the 3D tools didn't load.",
-    };
-  }
-  const fix = await tools.rebuildForDimFix(
-    api.getPhoto,
-    mdPath,
-    base.parsed,
-    edits,
-    () => setStatus("Rebuilding wall preview… (true size, about 5 seconds)"),
-  );
   return {
     files: [
-      { path: mdPath, blob: patchPainting(base.content, fix.edits) },
-      ...fix.files,
+      { path: mdPath, blob: patchPainting(base.content, fields) },
+      ...models,
     ],
-    note: fix.note,
+    note,
   };
 }
 
@@ -1406,9 +1365,9 @@ async function saveEdit(
     if (photoReplaced && preparedBlob !== null) {
       // New photo: build its models and commit everything together.
       const models = await modelBlobs({
-        widthIn: numOrNull(merged.widthIn),
-        heightIn: numOrNull(merged.heightIn),
-        depthIn: numOrNull(merged.depthIn),
+        widthIn: measurement(merged.widthIn),
+        heightIn: measurement(merged.heightIn),
+        depthIn: measurement(merged.depthIn),
       });
       // Named after the painting's file, which never changes, not its
       // title: after a rename, a new painting with the old title would
@@ -1433,8 +1392,8 @@ async function saveEdit(
         },
         { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
       );
-      if (models === null)
-        previewNote = "it couldn't be built for the new photo.";
+      if (models === null && merged.widthIn && merged.heightIn)
+        previewNote = retryPreview;
       if (models !== null) {
         const stem = (ref: string): string => ref.replace(/^\/models\//, "");
         files.push(
@@ -1459,11 +1418,7 @@ async function saveEdit(
       draft && merged.publishOn !== ""
         ? `Saved "${merged.title}" — goes live ${merged.publishOn}.${alertsLater(alertChoice())}`
         : `Saved "${merged.title}" — live in a few minutes.`;
-    goAdmin(
-      previewNote === null
-        ? saved
-        : `${saved} The wall preview wasn't updated: ${previewNote}`,
-    );
+    goAdmin(previewNote === null ? saved : `${saved} ${previewNote}`);
   } catch (err) {
     setStatus(errorMessage(err), true);
   }
@@ -1906,9 +1861,7 @@ function initStudio(): void {
                 ? `Published "${fields.title}" — live in a few minutes.${alerts}`
                 : `Unpublished "${fields.title}" — off the site in a few minutes.`;
               goAdmin(
-                previewNote === null
-                  ? baseMsg
-                  : `${baseMsg} The wall preview wasn't updated: ${previewNote}`,
+                previewNote === null ? baseMsg : `${baseMsg} ${previewNote}`,
               );
             } catch (err: unknown) {
               setStatus(errorMessage(err), true);

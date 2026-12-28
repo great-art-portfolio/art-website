@@ -1,8 +1,7 @@
 /** On-demand loader for the vendored 3D bundles, which keeps about 1.4MB out
  * of Vite's graph. Uses <script> tags because Vite dev won't serve /public
  * files as modules. */
-import type { ArModels, DimFixResult } from "./ar";
-import type { PaintingEdits, ParsedPainting } from "./painting-edit";
+import type * as Ar from "./ar";
 import { reportError } from "./report";
 import { VENDOR_HASHES } from "./vendor-hashes";
 import type { WallArWords } from "./wall-ar";
@@ -11,27 +10,10 @@ export const MODEL_VIEWER_URL = `/js/model-viewer.js?v=${VENDOR_HASHES["model-vi
 export const AR_TOOLING_URL = `/js/ar-tooling.js?v=${VENDOR_HASHES["ar-tooling.js"]}`;
 
 /** The ar-tooling entry points used by the admin flows. */
-export interface ArTooling {
-  buildArModels(
-    img: HTMLImageElement,
-    widthIn: number,
-    heightIn: number,
-    depthIn: number,
-  ): Promise<ArModels>;
-  estimateDims(
-    img: HTMLImageElement,
-    widthIn: number | null,
-    heightIn: number | null,
-    depthIn: number | null,
-  ): { w: number; h: number; d: number };
-  rebuildForDimFix(
-    getPhoto: (path: string) => Promise<Blob | null>,
-    mdPath: string,
-    before: ParsedPainting,
-    edits: PaintingEdits,
-    onRebuildStart?: () => void,
-  ): Promise<DimFixResult>;
-}
+export type ArTooling = Pick<
+  typeof Ar,
+  "buildArModels" | "estimateDims" | "rebuildForDimFix"
+>;
 
 const pending = new Map<string, Promise<void>>();
 

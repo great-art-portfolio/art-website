@@ -8,7 +8,6 @@ import PaintingDetail, {
 import { sizeFor } from "../lib/dims";
 import instagramRaw from "../content/instagram.txt?raw";
 import { readInstagram } from "../lib/instagram";
-import { modelGlbOrEmpty } from "../lib/model-files";
 import { SHARE_IMAGE } from "../lib/share-image";
 import {
   ARTIST_NAME,
@@ -28,12 +27,6 @@ interface Props {
 const { painting, locale = "en" } = Astro.props;
 const s = t(locale);
 const { Content } = await render(painting);
-// Without a model file, omit the wall preview instead of showing an empty
-// viewer. Without her width and height too: the model is then a 24-inch-wide
-// guess, and a buyer would hang the wrong size on their wall.
-const measured =
-  (painting.data.widthIn ?? 0) > 0 && (painting.data.heightIn ?? 0) > 0;
-const modelGlb = measured ? modelGlbOrEmpty(painting.data.modelGlb) : "";
 const mdPath =
   painting.filePath ??
   `src/content/paintings/${painting.id.endsWith(".md") ? painting.id : `${painting.id}.md`}`;
@@ -75,8 +68,8 @@ const data: PaintingDetailData = {
     painting.data.depthIn === undefined ? "" : String(painting.data.depthIn),
   image: painting.data.image,
   detailPhotos: painting.data.detailPhotos,
-  modelGlb,
-  modelUsdz: modelGlb === "" ? "" : (painting.data.modelUsdz ?? ""),
+  modelGlb: painting.data.modelGlb ?? "",
+  modelUsdz: painting.data.modelUsdz ?? "",
   mdPath,
   slug: slugifyTitle(painting.data.title),
   draft: false,

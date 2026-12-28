@@ -29,9 +29,8 @@ describe("readBackup", () => {
     ])
       assert.equal(readBackup(raw, NOW), null, String(raw));
   });
-  it("defaults wrong-typed fields instead of failing", () => {
-    const got = readBackup(backup({ title: 7, sold: "yes" }), NOW);
-    assert.equal(got?.title, "");
-    assert.equal(got?.sold, false);
+  it("ignores missing or malformed fields and keeps a deliberate blank", () => {
+    const got = readBackup(backup({ title: 7, sold: "yes", w: "" }), NOW);
+    assert.deepEqual(got, { savedAt: NOW, w: "" });
   });
 });

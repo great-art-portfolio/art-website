@@ -11,19 +11,24 @@
 /** Backups older than this don't override the file. */
 export const AUTOSAVE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-export interface RoomBackup {
-  title: string;
-  price: string;
-  medium: string;
-  alt: string;
-  desc: string;
-  w: string;
-  h: string;
-  d: string;
-  sold: boolean;
-  publishOn: string;
+// Absent means untouched. An explicitly empty string means she cleared it.
+export const backupTextFields = [
+  "title",
+  "price",
+  "medium",
+  "alt",
+  "desc",
+  "w",
+  "h",
+  "d",
+  "publishOn",
+] as const;
+export type RoomBackup = Partial<
+  Record<(typeof backupTextFields)[number], string>
+> & {
+  sold?: boolean;
   savedAt: number;
-}
+};
 
 /** Parses a stored backup. Returns null when missing, malformed, or too
  * old, and callers then drop the entry. */
@@ -40,18 +45,11 @@ export function readBackup(raw: string | null, now: number): RoomBackup | null {
   const savedAt = rec["savedAt"];
   if (typeof savedAt !== "number" || now - savedAt > AUTOSAVE_MAX_AGE_MS)
     return null;
-  const str = (v: unknown): string => (typeof v === "string" ? v : "");
-  return {
-    title: str(rec["title"]),
-    price: str(rec["price"]),
-    medium: str(rec["medium"]),
-    alt: str(rec["alt"]),
-    desc: str(rec["desc"]),
-    w: str(rec["w"]),
-    h: str(rec["h"]),
-    d: str(rec["d"]),
-    sold: rec["sold"] === true,
-    publishOn: str(rec["publishOn"]),
-    savedAt,
-  };
+  const backup: RoomBackup = { savedAt };
+  for (const key of backupTextFields) {
+    const value = rec[key];
+    if (typeof value === "string") backup[key] = value;
+  }
+  if (typeof rec["sold"] === "boolean") backup.sold = rec["sold"];
+  return backup;
 }

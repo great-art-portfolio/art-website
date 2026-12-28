@@ -3,6 +3,7 @@
  * the editor matches the buyer page. The inline script skips any part whose
  * elements are absent. */
 import { getImage, Picture } from "astro:assets";
+import { modelUrl } from "../lib/model-files";
 import Favourite from "./Favourite.astro";
 import { publicPaintings } from "../lib/collection";
 import { sizeFor } from "../lib/dims";
@@ -73,6 +74,11 @@ const {
 } = Astro.props;
 const s = t(locale);
 const studio = mode !== "buy";
+// Estimated models are for the editor only. The public page and its studio
+// preview need both tape measurements and a real model file.
+const measured = Number(data.widthIn) > 0 && Number(data.heightIn) > 0;
+const glb = studio || measured ? modelUrl(data.modelGlb) : "";
+const usdz = glb ? modelUrl(data.modelUsdz) : "";
 const details = await Promise.all(
   (data.detailPhotos ?? []).map(async ({ name, photo: src }) => ({
     name,
@@ -177,8 +183,8 @@ const comparisons = room
   data-locale={locale}
   data-msgs={mode === "buy" ? JSON.stringify(s.paintingClient) : undefined}
   data-price-cents={Math.round(data.price * 100)}
-  data-glb={data.modelGlb}
-  data-usdz={data.modelUsdz}
+  data-glb={glb}
+  data-usdz={usdz}
   data-alt={data.alt}
   data-md-path={data.mdPath}
   data-slug={data.slug}
@@ -569,11 +575,12 @@ const comparisons = room
       {studio && !data.sold && (
         <div id="ar-mount">
           <h2>3D Model Preview</h2>
-          {data.modelGlb !== "" ? (
+          {glb !== "" ? (
             <>
               <p class="hint">
-                About true size — on your phone, point it at the wall where it
-                would hang.
+                {measured
+                  ? "This preview uses the saved size. Save any changes to update it."
+                  : "This is an estimate for you. Buyers will see the wall preview once you save the width and height."}
               </p>
               <div id="ar-stage">
                 <div class="ar-skeleton" aria-hidden="true" />
@@ -583,9 +590,11 @@ const comparisons = room
             <>
               <div class="ar-waiting" id="de-ar-waiting">
                 <p>
-                  Waiting for a photo — once one arrives, the 3D model takes
-                  about 5 seconds to build. You'll see it here, and on a phone
-                  you can also view it in AR.
+                  {mode === "draft"
+                    ? "Choose a photo to build a 3D preview. It takes about 5 seconds."
+                    : measured
+                      ? "The wall preview is hidden. Save changes to try building it again."
+                      : "Add width and height and save to build a wall preview."}
                 </p>
               </div>
               <div id="ar-stage" hidden />
@@ -787,8 +796,8 @@ const comparisons = room
               </label>
             </div>
             <p class="hint">
-              Measure with a tape — buyers ask, shippers need it, and the wall
-              preview needs it for true size.
+              Measure with a tape for a true-size preview. Leave width or height
+              blank to hide room and wall previews. Depth is optional.
             </p>
             <label>
               Medium (optional, e.g. Oil on canvas)
@@ -1006,7 +1015,7 @@ const comparisons = room
           </form>
         </>
       )}
-      {!studio && !data.sold && data.modelGlb !== "" && (
+      {!studio && !data.sold && glb !== "" && (
         <div id="ar-mount">
           <h2>
             <span class="ar-wall">{s.painting.wallTitle}</span>

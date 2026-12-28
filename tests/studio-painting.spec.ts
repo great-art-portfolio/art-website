@@ -48,13 +48,15 @@ test("new drafts start private and require details and a photo to publish", asyn
   );
 });
 
-test("a stale autosave never overrides the file", async ({ page }) => {
-  // Uses the title rather than the sold flag, so no fixture has to be sold.
+test("autosave drops expired backups and restores only edited fields", async ({
+  page,
+}) => {
+  await stubPreviewRenderer(page);
   await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#de-title")).toHaveValue("First Thaw");
   // Plant an older backup with a different title. The file says First Thaw,
   // so the file wins and the stale backup is discarded.
-  await page.evaluate(() => {
+  const backupKey = await page.evaluate(() => {
     const main = document.getElementById("main");
     const key = `studio-autosave-v1|edit|${main?.dataset.slug}|${main?.dataset.mdPath}`;
     window.localStorage.setItem(
@@ -64,15 +66,29 @@ test("a stale autosave never overrides the file", async ({ page }) => {
         savedAt: Date.now() - 25 * 3600 * 1000,
       }),
     );
+    return key;
   });
   await page.reload();
   await expect(page.locator("#de-title")).toHaveValue("First Thaw");
-  const leftover = await page.evaluate(() =>
-    Object.keys(window.localStorage).filter((k) =>
-      k.startsWith("studio-autosave-v1|"),
-    ),
-  );
-  expect(leftover).toEqual([]);
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), backupKey))
+    .toBeNull();
+  // A caption edit and an intentional blank must survive a refresh without
+  // bringing back a previous width or undoing a sale in a newer build.
+  await page.locator("#de-desc").fill("Snow on water");
+  await page.locator("#de-d").fill("");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key) ?? "{}"),
+        backupKey,
+      ),
+    )
+    .toEqual({ desc: "Snow on water", d: "", savedAt: expect.any(Number) });
+  await page.reload();
+  await expect(page.locator("#de-desc")).toHaveValue("Snow on water");
+  await expect(page.locator("#de-d")).toHaveValue("");
+  await expect(page.locator("#de-w")).toHaveValue("12");
 });
 
 test("draft edits update the buyer preview without flashing", async ({

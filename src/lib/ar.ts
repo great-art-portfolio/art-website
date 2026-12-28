@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { USDZExporter } from "three/addons/exporters/USDZExporter.js";
 import {
-  needsArRebuild,
+  measurement,
+  modelUpdate,
   type PaintingEdits,
   type ParsedPainting,
 } from "./painting-edit";
@@ -161,13 +162,8 @@ export function stemOf(mdPath: string): string {
   return mdPath.replace(/^src\/content\/paintings\//, "").replace(/\.md$/, "");
 }
 
-function numOrNull(raw: string): number | null {
-  const n = Number(raw);
-  return raw.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
-}
-
 export interface DimFixResult {
-  /** Edits with new model refs when rebuilt, otherwise unchanged. */
+  /** Only a successful rebuild may link to models after a size change. */
   edits: PaintingEdits;
   /** Model files to add to the commit. Empty when nothing was rebuilt. */
   files: Array<{ path: string; blob: Blob }>;
@@ -185,13 +181,17 @@ export async function rebuildForDimFix(
   edits: PaintingEdits,
   onRebuildStart?: () => void,
 ): Promise<DimFixResult> {
-  const next = {
-    w: numOrNull(edits.widthIn) ?? numOrNull(before.widthIn),
-    h: numOrNull(edits.heightIn) ?? numOrNull(before.heightIn),
-    d: numOrNull(edits.depthIn) ?? numOrNull(before.depthIn),
-  };
-  if (!needsArRebuild(before, edits))
+  const action = modelUpdate(before, edits);
+  if (action === "keep")
     return { edits, files: [], rebuilt: false, note: null };
+  const cleared = { ...edits, modelGlb: "", modelUsdz: "" };
+  if (action === "clear")
+    return { edits: cleared, files: [], rebuilt: false, note: null };
+  const next = {
+    w: measurement(edits.widthIn),
+    h: measurement(edits.heightIn),
+    d: measurement(edits.depthIn),
+  };
   try {
     if (onRebuildStart !== undefined) onRebuildStart();
     const photoPath =
@@ -214,7 +214,7 @@ export async function rebuildForDimFix(
     };
   } catch (err) {
     return {
-      edits,
+      edits: cleared,
       files: [],
       rebuilt: false,
       note: err instanceof Error ? err.message : "AR preview wasn't rebuilt.",

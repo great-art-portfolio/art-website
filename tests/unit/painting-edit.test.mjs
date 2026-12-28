@@ -6,7 +6,7 @@ import {
   buildMarkdown,
   formatSlugHistory,
   isPublishDue,
-  needsArRebuild,
+  modelUpdate,
   normalizePublishOn,
   paintingFilePaths,
   parsePainting,
@@ -153,13 +153,21 @@ describe("wall models", () => {
   const blank = { widthIn: "", heightIn: "", depthIn: "" };
 
   it("reuses models for unchanged sizes and rebuilds for a missing file or a resize", () => {
-    assert.equal(needsArRebuild(measured, edits), false);
-    assert.equal(needsArRebuild(measured, blank), false);
-    assert.equal(needsArRebuild(measured, { ...edits, widthIn: "30" }), true);
+    assert.equal(modelUpdate(measured, edits), "keep");
+    assert.equal(modelUpdate(measured, { ...edits, widthIn: "30" }), "rebuild");
+    assert.equal(modelUpdate(measured, { ...edits, depthIn: "" }), "rebuild");
+    for (const fields of [blank, { widthIn: "" }, { heightIn: "" }]) {
+      const next = { ...edits, ...fields };
+      assert.equal(modelUpdate(measured, next), "clear");
+      const saved = parsePainting(patchPainting(SAMPLE, next));
+      for (const key of Object.keys(blank)) assert.equal(saved[key], next[key]);
+      assert.equal(modelUpdate(saved, next), "keep");
+      assert.equal(modelUpdate(saved, edits), "rebuild");
+    }
     for (const key of ["modelGlb", "modelUsdz"])
       assert.equal(
-        needsArRebuild({ ...measured, [key]: "" }, edits),
-        true,
+        modelUpdate({ ...measured, [key]: "" }, edits),
+        "rebuild",
         key,
       );
   });
@@ -181,8 +189,8 @@ describe("wall models", () => {
     assert.doesNotMatch(md, /^medium:/m);
     assert.equal(painting.widthIn, "");
     assert.equal(painting.heightIn, "");
-    assert.equal(needsArRebuild(painting, blank), false);
-    assert.equal(needsArRebuild(painting, edits), true);
+    assert.equal(modelUpdate(painting, blank), "keep");
+    assert.equal(modelUpdate(painting, edits), "rebuild");
     const resized = parsePainting(
       patchPainting(md, { ...painting, widthIn: "24", heightIn: "36" }),
     );

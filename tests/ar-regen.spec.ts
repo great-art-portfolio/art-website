@@ -45,7 +45,8 @@ async function stubApi(
   { stem, photo }: { stem: string; photo: string },
 ) {
   const name = `${stem}.md`;
-  const localMd = paintingFiles[name];
+  const mdPath = `src/content/paintings/${name}`;
+  let localMd = paintingFiles[name];
   if (!localMd) throw new Error(`Missing fixture ${name}`);
   const localJpg = readFileSync(
     new URL(`./fixtures/site/content/paintings/${photo}`, import.meta.url),
@@ -60,6 +61,7 @@ async function stubApi(
     const method = route.request().method();
     if (method === "POST") {
       posted = route.request().postDataJSON() as Posted;
+      localMd = mdBody(posted, mdPath);
       await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
     } else if (method === "PUT") {
       await route.fulfill({ json: { files: [name] } });
@@ -86,7 +88,6 @@ async function stubApi(
       },
     });
   });
-  const mdPath = `src/content/paintings/${name}`;
   return { posted: () => posted, mdPath };
 }
 
@@ -164,4 +165,84 @@ test("studio room save without dimension changes commits only the .md", async ({
 
   const posted = api.posted();
   expect(posted?.files.map((f) => f.path)).toEqual([api.mdPath]);
+});
+
+test("clearing a saved size removes the measurements and models without fetching the photo", async ({
+  page,
+}) => {
+  const api = await stubApi(page, firstThaw);
+  const photos: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/photo?")) photos.push(request.url());
+  });
+  await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#main")).toHaveAttribute(
+    "data-studio-wired",
+    /^edit\|first-thaw\|/,
+  );
+  await page.locator("#de-w").fill("0");
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-status")).toContainText(
+    "positive measurement",
+  );
+  expect(api.posted()).toBeNull();
+  for (const id of ["de-w", "de-h", "de-d"])
+    await page.locator("#" + id).fill("");
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(photos).toEqual([]);
+  expect(api.posted()?.files.map((f) => f.path)).toEqual([api.mdPath]);
+  const md = mdBody(api.posted(), api.mdPath);
+  expect(md).not.toMatch(/^(widthIn|heightIn|depthIn|modelGlb|modelUsdz):/m);
+  expect(parsePainting(md)?.image).toBe(firstThaw.photo);
+});
+
+test("a failed resize hides stale models and a plain save retries with the latest dimensions", async ({
+  page,
+}) => {
+  const api = await stubApi(page, firstThaw);
+  await page.route("**/api/photo*", (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  const open = async () => {
+    await page.goto("/admin/paintings/first-thaw");
+    await expect(page.locator("#main")).toHaveAttribute(
+      "data-studio-wired",
+      /^edit\|first-thaw\|/,
+    );
+  };
+  await open();
+  await page.locator("#de-w").fill("21");
+  await page.locator("#de-d").fill("");
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  await expect(page.locator("#admin-status")).toContainText(
+    "save again to retry",
+  );
+  const failed = api.posted();
+  expect(failed?.files.map((f) => f.path)).toEqual([api.mdPath]);
+  const md = mdBody(failed, api.mdPath);
+  expect(md).not.toMatch(/^(modelGlb|modelUsdz|depthIn):/m);
+  const size = { widthIn: "21", heightIn: "12", depthIn: "" };
+  expect(parsePainting(md)).toMatchObject(size);
+
+  // The site has not rebuilt yet. The untouched form still shows 12 and 1.
+  await open();
+  await expect(page.locator("#de-w")).toHaveValue("12");
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 30_000 });
+  const retried = api.posted();
+  const saved = parsePainting(mdBody(retried, api.mdPath));
+  expect(saved).toMatchObject({
+    ...size,
+    modelGlb: "/models/1943x1967.glb",
+    modelUsdz: "/models/1943x1967.usdz",
+  });
+  const file = (ext: string) =>
+    Buffer.from(
+      retried?.files.find((f) => f.path.endsWith(ext))?.contentBase64 ?? "",
+      "base64",
+    );
+  assertGlb(file(".glb"), size);
+  assertUsdz(file(".usdz"));
 });

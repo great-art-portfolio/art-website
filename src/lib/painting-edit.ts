@@ -338,8 +338,7 @@ function patchKey(md: string, key: string, value: string): string {
   );
 }
 
-/** Applies edits to a .md file. Empty dimension strings leave keys
- * untouched. */
+/** Applies the merged fields. An empty measurement deliberately removes it. */
 export function patchPainting(md: string, edits: PaintingEdits): string {
   let next = md;
   if (edits.detailPhotos !== undefined)
@@ -405,12 +404,9 @@ export function patchPainting(md: string, edits: PaintingEdits): string {
     ["heightIn", edits.heightIn],
     ["depthIn", edits.depthIn],
   ] as const) {
-    // Rounded before the check: 0.04 would round to 0, which the content
-    // schema rejects and the whole build with it.
-    const n = Math.round(Number(raw) * 10) / 10;
-    if (raw.trim() !== "" && Number.isFinite(n) && n > 0) {
-      next = patchKey(next, key, String(n));
-    }
+    const n = measurement(raw);
+    if (raw.trim() === "") next = dropKey(next, key);
+    else if (n !== null) next = patchKey(next, key, String(n));
   }
   // Keep a blank line after the closing fence so saved files pass
   // `format:check`.
@@ -425,24 +421,27 @@ export function patchPainting(md: string, edits: PaintingEdits): string {
   return next;
 }
 
-/** True when dimensions changed or either AR model ref is missing. */
-export function needsArRebuild(
+/** Round before checking positivity so tiny values never save as zero. */
+export function measurement(raw: string): number | null {
+  const n = Math.round(Number(raw) * 10) / 10;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Untouched fields already carry the latest saved values. Never fall back
+ * to the old dimensions when she has cleared an input. */
+export function modelUpdate(
   before: ParsedPainting,
   edits: Pick<PaintingEdits, "widthIn" | "heightIn" | "depthIn">,
-): boolean {
-  const dim = (raw: string): number | null => {
-    const n = Math.round(Number(raw) * 10) / 10;
-    return raw.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
-  };
-  const prevW = dim(before.widthIn);
-  const prevH = dim(before.heightIn);
-  const prevD = dim(before.depthIn);
-  const nextW = dim(edits.widthIn) ?? prevW;
-  const nextH = dim(edits.heightIn) ?? prevH;
-  const nextD = dim(edits.depthIn) ?? prevD;
-  const changed = nextW !== prevW || nextH !== prevH || nextD !== prevD;
-  const missing = before.modelGlb === "" || before.modelUsdz === "";
-  return changed || missing;
+): "keep" | "clear" | "rebuild" {
+  const changed = (["widthIn", "heightIn", "depthIn"] as const).some(
+    (key) => measurement(before[key]) !== measurement(edits[key]),
+  );
+  if (
+    measurement(edits.widthIn) === null ||
+    measurement(edits.heightIn) === null
+  )
+    return changed ? "clear" : "keep";
+  return changed || !before.modelGlb || !before.modelUsdz ? "rebuild" : "keep";
 }
 
 /** Builds the .md for a new painting, draft or published. */

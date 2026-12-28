@@ -31,7 +31,9 @@ test("iPhone buyer gets a valid Quick Look USDZ handoff", async ({
 
   const main = page.locator("#main");
   const usdz = (await main.getAttribute("data-usdz")) ?? "";
-  expect(usdz, "data-usdz handoff").toMatch(/^\/models\/.+\.usdz$/);
+  expect(usdz, "data-usdz handoff").toMatch(
+    /^\/models\/.+\.usdz\?v=[a-f0-9]{12}$/,
+  );
 
   await page.locator("#ar-mount").scrollIntoViewIfNeeded();
   const viewer = page.locator("#ar-stage model-viewer");

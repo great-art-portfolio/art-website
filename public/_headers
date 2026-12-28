@@ -37,8 +37,7 @@
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
 
-# Wall-preview models keep their name when a size changes, so they're
-# rechecked hourly rather than kept for a year.
+# The gallery versions model URLs by content. Keep direct links short-lived.
 /models/*
   Cache-Control: public, max-age=3600
 

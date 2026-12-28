@@ -229,7 +229,7 @@ for (const [state, p] of [
         await expect(page.locator("#ar-mount")).toBeVisible();
         await expect(page.locator("main.detail")).toHaveAttribute(
           "data-glb",
-          p.modelGlb,
+          p.modelSrc,
         );
       }
     }
@@ -270,7 +270,7 @@ test("desktop waits for a visitor and loads the right 3D model after navigation"
   await expect(viewer).toHaveCount(0);
 
   await page.mouse.move(200, 200);
-  await expect(viewer).toHaveAttribute("src", target.modelGlb, {
+  await expect(viewer).toHaveAttribute("src", target.modelSrc, {
     timeout: 15_000,
   });
   await expect(viewer).toHaveAttribute("loading", "lazy");
@@ -291,7 +291,7 @@ test("desktop waits for a visitor and loads the right 3D model after navigation"
   await page.locator(`#main a.card[href="/paintings/${second.slug}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/paintings/${second.slug}/?$`));
   await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-  await expect(viewer).toHaveAttribute("src", second.modelGlb, {
+  await expect(viewer).toHaveAttribute("src", second.modelSrc, {
     timeout: 15_000,
   });
   await expect(stage).toHaveAttribute("data-state", "ready", {
@@ -307,7 +307,7 @@ test("3D model waits for the visitor to scroll to it", async ({ page }) => {
   const requests = watchModelRequests(page);
   await page.goto(`/paintings/${target.slug}`);
   const mount = page.locator("#ar-mount");
-  await expect(mount).toHaveAttribute("data-wired-src", target.modelGlb);
+  await expect(mount).toHaveAttribute("data-wired-src", target.modelSrc);
   await expect(mount).toBeVisible();
   await expect(mount).not.toBeInViewport();
   // Seeing just the heading or the top edge below the inquiry form
@@ -333,7 +333,11 @@ test("3D model waits for the visitor to scroll to it", async ({ page }) => {
   expect(requests).toEqual([]);
 
   // A dropped model download needs a real second request on retry.
-  await page.route("**/*.glb", (route) => route.abort(), { times: 1 });
+  await page.route(
+    (url) => url.pathname.endsWith(".glb"),
+    (route) => route.abort(),
+    { times: 1 },
+  );
   await mount.scrollIntoViewIfNeeded();
   await expect(page.locator("#ar-retry")).toBeVisible({ timeout: 15_000 });
   await page.locator("#ar-retry").click();
