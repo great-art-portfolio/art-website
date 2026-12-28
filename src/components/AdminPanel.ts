@@ -2696,21 +2696,24 @@ function wireBroadcast(): void {
     fadeIn(status);
     void api.emailSubscriberCount().then((total) => {
       if (!btn.isConnected) return;
-      // Ask for confirmation unless the list is known to be empty. A failed
-      // count load still asks.
+      // Never post without confirmation, even if the first subscriber
+      // joins between this count and the server's final check.
+      if (total === 0) {
+        status.textContent = "Nobody to email yet — no addresses subscribed.";
+        btn.disabled = false;
+        return;
+      }
       const question =
         total === null
           ? "Couldn't load the subscriber count — send anyway?"
-          : total > 0
-            ? `This will email ${total} subscribers. Are you sure?`
-            : null;
-      if (question !== null && !window.confirm(question)) {
+          : `This will email ${total} ${total === 1 ? "subscriber" : "subscribers"}. Are you sure?`;
+      if (!window.confirm(question)) {
         if (status.isConnected) status.textContent = "";
         btn.disabled = false;
         return;
       }
       api
-        .sendCollectorEmail(readEmailCopy())
+        .sendCollectorEmail(readEmailCopy(), total)
         .then((r) => {
           if (!status.isConnected || !btn.isConnected) return;
           if (r.failed) {
@@ -2719,6 +2722,8 @@ function wireBroadcast(): void {
           } else if (r.emailTotal === 0) {
             status.textContent =
               "Nobody to email yet — no addresses subscribed.";
+          } else if (r.repeat) {
+            status.textContent = "Already emailed. No second copy was sent.";
           } else if (r.emailed) {
             status.textContent = `Emailed ${r.emailTotal === 1 ? "1 subscriber" : `${r.emailTotal} subscribers`}.`;
           } else {
@@ -2730,7 +2735,10 @@ function wireBroadcast(): void {
         })
         .catch((err: unknown) => {
           if (status.isConnected) {
-            status.textContent = `Couldn't email: ${errorMessage(err)}`;
+            status.textContent =
+              err instanceof ApiError
+                ? err.message
+                : "Couldn't confirm delivery. Try again with the same words to check this send.";
             fadeIn(status);
           }
           btn.disabled = false;

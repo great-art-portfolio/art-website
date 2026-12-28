@@ -68,6 +68,26 @@ function adminHeaders(): HeadersInit {
   return token === "" ? {} : { Authorization: `Bearer ${token}` };
 }
 
+// Keep an unacknowledged send across reloads. Store only a fingerprint and
+// random request id, never her draft. An acknowledged send frees the same
+// wording for a future newsletter.
+const pendingMail = new Map<string, string>();
+async function mailingKey(copy: {
+  subject: string;
+  body: string;
+}): Promise<string> {
+  const data = new TextEncoder().encode(
+    JSON.stringify([copy.subject, copy.body]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return (
+    "studio-mail-" +
+    Array.from(new Uint8Array(digest), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("")
+  );
+}
+
 /** HTTP failure carrying the status, so callers can tell a 401 from other
  * errors. */
 export class ApiError extends Error {
@@ -385,17 +405,33 @@ export const api = {
    * Emails the whole list. Blank fields use the standard text. The server
    * fans out the send and reports how many addresses it reached.
    */
-  async sendCollectorEmail(copy: {
-    subject: string;
-    body: string;
-  }): Promise<{ emailed: boolean; emailTotal: number; failed: boolean }> {
+  async sendCollectorEmail(
+    copy: {
+      subject: string;
+      body: string;
+    },
+    confirmedCount: number | null,
+  ) {
+    const key = await mailingKey(copy);
+    let sendId = pendingMail.get(key) ?? crypto.randomUUID();
+    try {
+      sendId = localStorage.getItem(key) ?? sendId;
+      localStorage.setItem(key, sendId);
+    } catch {
+      // Private browsing may restrict storage. Keep retries in this tab.
+    }
+    pendingMail.set(key, sendId);
     const data = await request("/api/notify", notifySchema, {
       method: "POST",
       headers: { ...adminHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: { subject: copy.subject, body: copy.body },
-      }),
+      body: JSON.stringify({ email: copy, sendId, confirmedCount }),
     });
+    pendingMail.delete(key);
+    try {
+      if (localStorage.getItem(key) === sendId) localStorage.removeItem(key);
+    } catch {
+      // The server can still recognize the previous send.
+    }
     return data;
   },
   /**

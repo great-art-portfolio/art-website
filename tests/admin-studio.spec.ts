@@ -721,13 +721,15 @@ test("studio navigation and collection fit phones, tablets and desktop", async (
 test("send email button confirms the list before broadcasting", async ({
   page,
 }) => {
+  let total = 3;
+  let sends = 0;
   await page.goto("/admin/email");
   // With three addresses on the list, the button asks before sending.
   await page.route("**/api/collectors", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ total: 3 }),
+      body: JSON.stringify({ total }),
     });
   });
   await page.route("**/api/notify", async (route) => {
@@ -744,6 +746,7 @@ test("send email button confirms the list before broadcasting", async ({
       });
       return;
     }
+    sends++;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -775,6 +778,12 @@ test("send email button confirms the list before broadcasting", async ({
   await expect.poll(() => asked.length).toBe(2);
   await expect(status).toContainText("Emailed 3 subscribers.");
   await expect(btn).toBeEnabled();
+  // A zero count must not start an unconfirmed send to a changing list.
+  total = 0;
+  await btn.click();
+  await expect(status).toContainText("Nobody to email");
+  expect(sends).toBe(1);
+  expect(asked).toHaveLength(2);
 });
 
 test("send email asks even when the count didn't load", async ({ page }) => {
@@ -820,10 +829,14 @@ test("send email asks even when the count didn't load", async ({ page }) => {
 });
 
 test("email page previews the exact email buyers get", async ({ page }) => {
-  let posted: unknown = null;
+  const posts: unknown[] = [];
+  await page.route("**/api/collectors", (route) =>
+    route.fulfill({ json: { total: 1 } }),
+  );
   await page.route("**/api/notify", async (route) => {
     if (route.request().method() === "POST") {
-      posted = route.request().postDataJSON() as typeof posted;
+      posts.push(route.request().postDataJSON());
+      if (posts.length === 1) return route.abort();
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -832,6 +845,7 @@ test("email page previews the exact email buyers get", async ({ page }) => {
           total: 1,
           emailed: true,
           emailTotal: 1,
+          repeat: true,
         }),
       });
       return;
@@ -892,9 +906,19 @@ test("email page previews the exact email buyers get", async ({ page }) => {
   });
   await page.locator("#email-send").click();
   await expect(page.locator("#email-status")).toContainText(
-    "Emailed 1 subscriber.",
+    "Couldn't confirm delivery",
   );
-  expect(posted).toEqual({
+  await page.reload();
+  await page.locator("#email-body").fill("Fresh off the easel");
+  await page.locator("#email-send").click();
+  await expect(page.locator("#email-status")).toContainText(
+    "No second copy was sent",
+  );
+  expect(posts).toHaveLength(2);
+  expect(posts[1]).toEqual(posts[0]);
+  expect(posts[0]).toEqual({
+    confirmedCount: 1,
+    sendId: expect.any(String),
     email: {
       subject: "New painting at Barbara Straka's studio",
       body: "Fresh off the easel",

@@ -13,6 +13,11 @@ afterEach(() => {
 });
 
 const env = { ADMIN_API_TOKEN: "admin" };
+const newsletter = {
+  email: { subject: "Open studio", body: "Saturday" },
+  sendId: crypto.randomUUID(),
+  confirmedCount: 2,
+};
 const call = (body) =>
   onRequestPost({
     request: new Request("https://barbart.ca/api/notify", {
@@ -30,15 +35,9 @@ describe("POST /api/notify", () => {
       calls++;
       return Response.error();
     };
-    const res = await call({
-      email: { subject: "Open studio", body: "Saturday" },
-    });
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), {
-      emailed: false,
-      emailTotal: 0,
-      failed: false,
-    });
+    const res = await call(newsletter);
+    assert.equal(res.status, 503);
+    assert.match((await res.json()).error, /isn't set up/);
     const off = await call({ email: false });
     assert.deepEqual(await off.json(), { emailed: false, emailTotal: 0 });
     assert.equal(calls, 0);
@@ -56,7 +55,7 @@ describe("POST /api/notify", () => {
   });
 });
 
-describe("POST /api/notify for a painting", () => {
+describe("POST /api/notify with a mailing list", () => {
   const md = [
     "---",
     'title: "Prairie Moon"',
@@ -84,6 +83,7 @@ describe("POST /api/notify for a painting", () => {
   const mailEnv = (catalog = [entry], pageStatus = 200) => {
     const db = new DatabaseSync(":memory:");
     db.exec(readFileSync("migrations/0010_painting_announcements.sql", "utf8"));
+    db.exec(readFileSync("migrations/0011_newsletter_sends.sql", "utf8"));
     return {
       DB: {
         prepare: (sql) => ({
@@ -156,11 +156,40 @@ describe("POST /api/notify for a painting", () => {
       404,
     );
     assert.equal(sent.length, 0);
-    const note = await post(mailEnv(), {
-      email: { subject: "Open studio", body: "Saturday" },
+  });
+
+  it("requires a confirmed audience and returns one receipt across concurrent newsletter retries", async () => {
+    const { sent } = stub();
+    const e = mailEnv();
+    for (const count of [undefined, 0, 1]) {
+      const res = await post(e, { ...newsletter, confirmedCount: count });
+      assert.equal(res.status, count === 1 ? 409 : 400);
+    }
+    assert.equal((await post(e, { ...newsletter, sendId: "" })).status, 400);
+    assert.equal(sent.length, 0);
+    const send = () => post(e, newsletter);
+    const results = await Promise.all([send(), send()]);
+    assert.ok(results.some((r) => r.ok));
+    assert.deepEqual(await (await send()).json(), {
+      emailed: true,
+      emailTotal: 2,
+      repeat: true,
+      failed: false,
     });
-    assert.equal((await note.json()).emailed, true);
+    assert.equal(sent.length, 1);
     assert.equal(sent[0].subject, "Open studio");
+    // An intentionally new mailing can use the same words.
+    assert.equal(
+      (
+        await post(e, {
+          ...newsletter,
+          sendId: crypto.randomUUID(),
+          confirmedCount: null,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(sent.length, 2);
   });
 
   it("rejects a deleted, trashed, withdrawn or replaced release even with a live page", async () => {
@@ -200,6 +229,9 @@ describe("POST /api/notify for a painting", () => {
     assert.equal((await (await post(e, release)).json()).failed, true);
     assert.equal((await post(e, release)).status, 409);
     assert.equal(sent.length, 1);
+    assert.equal((await post(e, newsletter)).status, 409);
+    assert.equal((await post(e, newsletter)).status, 409);
+    assert.equal(sent.length, 2);
   });
 });
 

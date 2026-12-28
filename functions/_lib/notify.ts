@@ -518,17 +518,18 @@ export function paintingAlertEmail(
 /** A painting email in place of the composed newsletter. */
 export interface BroadcastOptions {
   mail?: BroadcastMail | undefined;
+  confirmedCount?: number;
 }
 
 /** Broadcasts to the whole segment in one call. Returns false when
- * unconfigured. Blank fields fall back to the standard text. */
+ * unconfigured or refused, and null if delivery is uncertain. */
 export async function sendSegmentBroadcast(
   env: AppEnv,
   site: string,
   subject: unknown = "",
   body: unknown = "",
   opts: BroadcastOptions = {},
-): Promise<boolean> {
+): Promise<boolean | null> {
   const seg = segmentId(env);
   if (env.RESEND_API_KEY === undefined || env.RESEND_API_KEY === "") {
     return false;
@@ -565,14 +566,15 @@ export async function sendSegmentBroadcast(
           subject: cleanSubject.slice(0, 120),
         },
       });
-    return res.ok;
+    // A gateway error can arrive after the provider accepted the send.
+    return res.status >= 500 || res.status === 408 ? null : res.ok;
   } catch (err) {
     await logEvent(env, {
       event: "broadcast.threw",
       message: "Sending a broadcast threw",
       err,
     });
-    return false;
+    return null;
   }
 }
 
@@ -672,7 +674,13 @@ export async function sendCollectorBroadcast(
   subject: unknown = "",
   body: unknown = "",
   opts: BroadcastOptions = {},
-): Promise<{ sent: number; total: number; failed: boolean }> {
+): Promise<{
+  sent: number;
+  total: number;
+  failed: boolean;
+  uncertain?: boolean;
+  changed?: boolean;
+}> {
   if (env.RESEND_API_KEY === undefined || env.RESEND_API_KEY === "") {
     return { sent: 0, total: 0, failed: false };
   }
@@ -688,6 +696,8 @@ export async function sendCollectorBroadcast(
     });
     return { sent: 0, total: 0, failed: true };
   }
+  if (opts.confirmedCount !== undefined && total !== opts.confirmedCount)
+    return { sent: 0, total, failed: true, changed: true };
   if (total === 0) return { sent: 0, total: 0, failed: false };
   const inbox = artistInbox(env);
   if (inbox === "") {
@@ -699,8 +709,9 @@ export async function sendCollectorBroadcast(
     return { sent: 0, total, failed: true };
   }
   const ok = await sendSegmentBroadcast(env, site, subject, body, opts).catch(
-    () => false,
+    () => null,
   );
+  if (ok === null) return { sent: 0, total, failed: true, uncertain: true };
   return { sent: ok ? total : 0, total, failed: !ok };
 }
 

@@ -185,6 +185,7 @@ export const viewsSchema = z.object({
 export const notifySchema = z.object({
   emailed: z.boolean(),
   emailTotal: z.number(),
+  repeat: z.boolean().optional(),
   /** The send was tried and didn't go out. */
   failed: z.boolean().default(false),
 });

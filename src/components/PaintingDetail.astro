@@ -1104,6 +1104,10 @@ const comparisons = room
 
 <script>
   import { messageLength } from "../lib/inquiry";
+  // Keep the outbox and the small widget loader available even if the
+  // connection disappears before the buyer opens the form.
+  import { queuePost } from "../lib/queue";
+  import { ensureTurnstile, takeTurnstileToken } from "../lib/turnstile-widget";
   // Page data comes from #main data-* attributes. define:vars isn't used
   // because it skips bundling and breaks dynamic imports. View Transitions
   // keep this script alive across pages, so read dataset on each use.
@@ -1135,16 +1139,15 @@ const comparisons = room
   /** Turnstile spam check, shared with the collector modal. Each send
    * takes its own single-use token. */
   function loadTurnstile() {
-    void import("../lib/turnstile-widget").then(({ ensureTurnstile }) =>
-      ensureTurnstile("#turnstile-mount"),
-    );
+    if (navigator.onLine) ensureTurnstile("#turnstile-mount");
   }
 
   // The spam check is ~800 KB, so it loads only once someone opens the
   // form (or a note saved offline needs a token), never on a plain view.
   async function inquiryToken() {
+    // Replay obtains a fresh token when the buyer reconnects.
+    if (!navigator.onLine) return "";
     loadTurnstile();
-    const { takeTurnstileToken } = await import("../lib/turnstile-widget");
     return await takeTurnstileToken("#turnstile-mount");
   }
 
@@ -1466,8 +1469,8 @@ const comparisons = room
           ? { topic: "privacy" }
           : { slug, paintingTitle: title, priceCents };
         const locale = document.getElementById("main")?.dataset.locale ?? "en";
-        void Promise.all([import("../lib/queue"), inquiryToken()])
-          .then(([{ queuePost }, turnstileToken]) =>
+        void inquiryToken()
+          .then((turnstileToken) =>
             queuePost(
               "/api/inquiries",
               {
@@ -1500,8 +1503,7 @@ const comparisons = room
             }),
           )
           .catch((err) => {
-            // A chunk that failed to load (a page open across a deploy) or
-            // a broken spam check: say so instead of "Sending…" forever.
+            // A broken spam check mustn't leave "Sending…" up forever.
             say(status, pageMsg("failed"));
             void import("../lib/report").then((m) =>
               m.reportError("inquiry.submit_failed", err),

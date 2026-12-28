@@ -584,6 +584,40 @@ test("without background sync the homepage retries a pending inquiry with a fres
   await page.close();
 });
 
+test("losing signal before opening Interested still saves and retries the note", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const context = page.context();
+  await stubPreviewRenderer(page);
+  await page.goto("/paintings/first-thaw");
+  await page.waitForLoadState("networkidle");
+  await context.setOffline(true);
+  await page.locator("#inquiry-reveal").click();
+  const form = page.locator("#inquiry-form");
+  await form.locator('[name="name"]').fill("Market Buyer");
+  await form.locator('[name="email"]').fill("buyer@local.test");
+  await form.locator("textarea").fill("Can I collect it in person?");
+  await form.locator('button[type="submit"]').click();
+  await expect(form.locator("#inquiry-status")).toContainText(
+    "Saved on this device",
+  );
+  const notes: unknown[] = [];
+  await context.route("**/api/inquiries", (route) => {
+    notes.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, json: { ok: true } });
+  });
+  await context.setOffline(false);
+  await expect(form.locator("#inquiry-status")).toContainText(
+    "sent to the artist",
+  );
+  expect(notes[0]).toMatchObject({
+    message: "Can I collect it in person?",
+    slug: "first-thaw",
+  });
+  await page.close();
+});
+
 test("an offline inquiry survives an expired spam check and leaves the outbox on delivery", async ({
   page,
 }) => {

@@ -16,6 +16,15 @@ import { parseCatalog } from "../_lib/validation";
 import { parsePainting } from "../../src/lib/painting-edit";
 import { slugifyTitle } from "../../src/lib/site";
 
+const uncertainMailing = () =>
+  json(
+    {
+      error:
+        "This email may already be on its way. Check delivery before sending again.",
+    },
+    { status: 409 },
+  );
+
 /** Match a release against the deployed catalog and the current file.
  * A previous release of the same URL is not evidence this one is live. */
 async function paintingFor(
@@ -122,8 +131,8 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   try {
     const site = context.env.SITE_URL ?? "https://barbart.ca";
     const opts: BroadcastOptions = {};
-    const id =
-      typeof body["announcementId"] === "string" ? body["announcementId"] : "";
+    const rawId = emailCopy === null ? body["announcementId"] : body["sendId"];
+    const id = typeof rawId === "string" ? rawId : "";
     if (emailCopy === null) {
       const painting = await paintingFor(
         context.env,
@@ -159,6 +168,48 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
           { status: 409 },
         );
       }
+    } else {
+      // Only the current studio supplies a fresh id and the list size she
+      // confirmed. A null count is the explicit "send anyway" prompt.
+      const count = body["confirmedCount"];
+      if (
+        !/^[0-9a-f-]{36}$/i.test(id) ||
+        (count !== null &&
+          (typeof count !== "number" ||
+            !Number.isSafeInteger(count) ||
+            count <= 0))
+      )
+        return json(
+          {
+            error: "Reload the email page and confirm the list before sending.",
+          },
+          { status: 400 },
+        );
+      if (count !== null) opts.confirmedCount = count;
+      if (!context.env.RESEND_API_KEY || !context.env.RESEND_SEGMENT_ID)
+        return json(
+          { error: "The email list isn't set up yet." },
+          { status: 503 },
+        );
+      const claimed = await context.env.DB.prepare(
+        "INSERT INTO newsletter_sends (id) VALUES (?) ON CONFLICT(id) DO NOTHING RETURNING id",
+      )
+        .bind(id)
+        .first();
+      if (!claimed) {
+        const prior = await context.env.DB.prepare(
+          "SELECT total FROM newsletter_sends WHERE id = ?",
+        )
+          .bind(id)
+          .first<{ total: number | null }>();
+        if (prior?.total == null) return uncertainMailing();
+        return json({
+          emailed: true,
+          emailTotal: prior.total,
+          repeat: true,
+          failed: false,
+        });
+      }
     }
     const result = await sendCollectorBroadcast(
       context.env,
@@ -173,7 +224,13 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         err,
         request: context.request,
       });
-      return { sent: 0, total: 0, failed: true };
+      return {
+        sent: 0,
+        total: 0,
+        failed: true,
+        uncertain: true,
+        changed: false,
+      };
     });
     if (emailCopy === null) {
       const state =
@@ -190,6 +247,28 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         .bind(state, id)
         .run();
       if (state === "failed") result.failed = true;
+    } else if (result.uncertain) {
+      // Keep the reservation if the provider may have accepted the send.
+      return uncertainMailing();
+    } else if (result.sent > 0) {
+      await context.env.DB.prepare(
+        "UPDATE newsletter_sends SET total = ? WHERE id = ?",
+      )
+        .bind(result.sent, id)
+        .run();
+    } else {
+      // A count failure, changed audience or explicit refusal is safe to retry.
+      await context.env.DB.prepare("DELETE FROM newsletter_sends WHERE id = ?")
+        .bind(id)
+        .run();
+      if (result.changed)
+        return json(
+          {
+            error:
+              "The subscriber count changed. Nothing was sent. Confirm the new count and try again.",
+          },
+          { status: 409 },
+        );
     }
     return json({
       emailed: result.sent > 0,

@@ -120,17 +120,25 @@ let viewerGen = 0;
 let previewModels: { sig: string; glb: Blob; usdz: Blob } | null = null;
 let photoReplaced = false;
 let details: ReturnType<typeof editDetails>;
-/** A chosen photo still being read and prepared. */
-let photoLoading = false;
-/** Settles when the photo being prepared is ready (or failed). */
-let photoReady: Promise<void> = Promise.resolve();
+// One pending operation for the displayed photo, including edits made
+// after the initial upload. Only the latest export can replace the preview.
+let photoReady: Promise<void> | null = null;
+let photoError = "";
+let refixPending = false;
 
-/** A save tapped right after choosing a photo waits for it, rather than
- * saving without it or asking her to tap again. */
-async function photoSettled(): Promise<void> {
-  if (!photoLoading) return;
-  setStatus("Getting the photo ready…");
-  await photoReady;
+async function photoSettled(): Promise<boolean> {
+  const room = roomGen;
+  if (refixPending) void preparePhoto();
+  if (photoReady !== null) {
+    setStatus("Getting the photo ready…");
+    await photoReady;
+  }
+  if (room !== roomGen) return false;
+  if (photoError !== "") {
+    setStatus(photoError, true);
+    return false;
+  }
+  return true;
 }
 
 interface Dims {
@@ -158,18 +166,42 @@ function modelSig(): string | null {
   return [photoGen, rotation, widthIn, heightIn, depthIn].map(String).join("|");
 }
 
-/** Re-renders the loaded photo with the current rotation and fix, then
- * shows it and rebuilds the wall preview. */
-async function reprepare(): Promise<void> {
-  if (loadedImage === null) return;
-  const runRoom = roomGen;
-  const img = loadedImage;
+function preparePhoto(file?: File): Promise<void> {
+  window.clearTimeout(arBuildTimer);
+  refixPending = false;
+  const gen = ++uploadGen;
+  arBuildGen += 1;
+  photoError = "";
+  if (file) {
+    loadedImage = null;
+    rotation = 0;
+    fix = null;
+  }
+  // Neither the helper nor a failed replacement should use the last JPEG.
+  preparedBlob = null;
+  previewModels = null;
+  photoReady = renderPhoto(gen, file)
+    .catch((err: unknown) => {
+      if (gen !== uploadGen) return;
+      photoError = `${errorMessage(err)}.${file ? heicHint(file) : ""} Choose a photo again before saving.`;
+      setStatus(photoError, true);
+    })
+    .finally(() => {
+      if (gen === uploadGen) photoReady = null;
+    });
+  return photoReady;
+}
+
+async function renderPhoto(gen: number, file?: File): Promise<void> {
+  const img = file ? await loadImageFile(file) : loadedImage;
+  if (gen !== uploadGen || img === null) return;
+  loadedImage = img;
   const { widthIn, heightIn } = readDims();
   const prepared = await prepareImage(img, rotation, fix, {
     widthIn,
     heightIn,
   });
-  if (runRoom !== roomGen || loadedImage !== img) {
+  if (gen !== uploadGen) {
     URL.revokeObjectURL(prepared.previewUrl);
     return;
   }
@@ -473,12 +505,6 @@ function showPhoto(
     meta.textContent = `${width} × ${height} px · ${size} upload`;
 }
 
-async function ingestPhoto(img: HTMLImageElement): Promise<void> {
-  loadedImage = img;
-  fix = null;
-  await reprepare();
-}
-
 /** The photo Crop & adjust works on: the one she just chose, else (in
  * the edit room) the saved photo from the repo, else the one on screen. */
 async function photoToFix(
@@ -512,16 +538,19 @@ function initPhotoFix(imagePath: () => Promise<string | null>): void {
     btn.dataset.busy = "";
     void (async () => {
       try {
+        if (!(await photoSettled())) return;
+        const gen = uploadGen;
         const img = await photoToFix(await imagePath());
+        if (gen !== uploadGen || !btn.isConnected || btn.disabled) return;
         if (img === null) {
           setStatus("Couldn't open this photo to crop it.", true);
           return;
         }
         const chosen = await openPhotoFix(img, rotation, fix);
-        if (chosen === null) return;
+        if (chosen === null || gen !== uploadGen) return;
         loadedImage = img;
         fix = isNoop(chosen) ? null : chosen;
-        await reprepare();
+        await preparePhoto();
       } catch (err) {
         setStatus(errorMessage(err), true);
       } finally {
@@ -715,7 +744,7 @@ async function whileBusy(
   btn.setAttribute("aria-busy", "true");
   btn.textContent = label;
   try {
-    await run();
+    if ((await photoSettled()) && btn.isConnected) await run();
   } finally {
     // A successful save in a second tab may have cleared this room's
     // backup while we waited for the response.
@@ -909,21 +938,15 @@ let autosaveTimer = 0;
  * Photo and rotation changes rebuild immediately. */
 let arBuildTimer = 0;
 
-function scheduleArBuild(): void {
+function scheduleArBuild(reshape: boolean): void {
   const runRoom = roomGen;
-  window.clearTimeout(arBuildTimer);
-  arBuildTimer = window.setTimeout(() => {
-    if (runRoom === roomGen && preparedBlob !== null) void autoBuildAr();
-  }, 900);
-}
-
-/** Re-crops after she edits the size, which also rebuilds the models. */
-function scheduleRefix(): void {
-  const runRoom = roomGen;
+  // Typing the depth mustn't cancel a pending width or height change.
+  refixPending ||= reshape;
   window.clearTimeout(arBuildTimer);
   arBuildTimer = window.setTimeout(() => {
     if (runRoom !== roomGen) return;
-    reprepare().catch((err: unknown) => setStatus(errorMessage(err), true));
+    if (refixPending) void preparePhoto();
+    else if (preparedBlob !== null) void autoBuildAr();
   }, 900);
 }
 
@@ -1150,7 +1173,6 @@ async function recoverUpload(upload: Upload): Promise<boolean> {
 
 /** Commits a new painting, as a draft or published, and returns to /admin. */
 async function saveNew(draft: boolean): Promise<void> {
-  await photoSettled();
   const fields = readFields();
   if (fields === null) return;
   const previous = previousUpload();
@@ -1405,7 +1427,6 @@ async function saveEdit(
   baseRes: EditBaseResult,
   draft: boolean,
 ): Promise<void> {
-  await photoSettled();
   const fields = readFields();
   if (fields === null) return;
   if ((await useOverlayMode()) || !baseRes.ok) {
@@ -1721,29 +1742,6 @@ function initSuggest(runRoom: number): void {
   });
 }
 
-function choosePhotoFile(file: File, runRoom: number, main: HTMLElement): void {
-  const uGen = ++uploadGen;
-  rotation = 0;
-  photoLoading = true;
-  photoReady = loadImageFile(file)
-    .then((img) => {
-      if (uGen !== uploadGen || runRoom !== roomGen || !main.isConnected) {
-        return;
-      }
-      return ingestPhoto(img);
-    })
-    .catch((err: unknown) => {
-      if (uGen === uploadGen && runRoom === roomGen && main.isConnected) {
-        setStatus(`${errorMessage(err)}.${heicHint(file)}`, true);
-      }
-    })
-    .finally(() => {
-      if (uGen === uploadGen && runRoom === roomGen) {
-        photoLoading = false;
-      }
-    });
-}
-
 function initStudio(): void {
   const main = document.getElementById("main");
   if (main === null) return;
@@ -1761,8 +1759,9 @@ function initStudio(): void {
   arBuildGen += 1;
   viewerGen += 1;
   leaving = false;
-  photoLoading = false;
-  photoReady = Promise.resolve();
+  photoReady = null;
+  photoError = "";
+  refixPending = false;
   window.clearTimeout(autosaveTimer);
   window.clearTimeout(arBuildTimer);
   for (const url of viewerUrls) URL.revokeObjectURL(url);
@@ -1808,8 +1807,7 @@ function initStudio(): void {
       refreshPreview();
       scheduleAutosave();
       // A cropped photo takes its shape from her measurements.
-      if (fix !== null && id !== "de-d") scheduleRefix();
-      else scheduleArBuild();
+      scheduleArBuild(fix !== null && id !== "de-d");
     });
   }
 
@@ -1817,7 +1815,7 @@ function initStudio(): void {
   draftInput?.addEventListener("change", () => {
     const file = draftInput.files?.[0];
     if (file === undefined) return;
-    choosePhotoFile(file, runRoom, main);
+    void preparePhoto(file);
   });
   for (const deg of [90, 270] as const) {
     maybe(`de-rotate-${deg}`)?.addEventListener("click", () => {
@@ -1827,7 +1825,7 @@ function initStudio(): void {
       rotation = next === 0 ? 0 : next === 90 ? 90 : next === 180 ? 180 : 270;
       if (fix !== null) fix = { ...fix, quad: rotateQuad(fix.quad, deg) };
       if (loadedImage === null) return;
-      reprepare().catch((err: unknown) => setStatus(errorMessage(err), true));
+      void preparePhoto();
     });
   }
 
@@ -1872,7 +1870,7 @@ function initStudio(): void {
   replaceFile?.addEventListener("change", () => {
     const file = replaceFile.files?.[0];
     if (file === undefined) return;
-    choosePhotoFile(file, runRoom, main);
+    void preparePhoto(file);
   });
 
   // Wire the buttons now while the file loads. If it fails to load outside
@@ -1958,7 +1956,6 @@ function initStudio(): void {
             }
             // Publishing asks first, as in the new room. Unpublishing doesn't.
             if (draft && !confirmPublish(fields.title)) return;
-            await photoSettled();
             if (photoReplaced || details.modified()) {
               setStatus(
                 "Save the photo changes first, then publish or unpublish.",

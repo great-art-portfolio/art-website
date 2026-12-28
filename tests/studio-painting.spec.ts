@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import sharp from "sharp";
 import { fillDraft, stubPreviewRenderer } from "./painting-fixtures";
 
 /**
@@ -149,9 +150,8 @@ function committedText(commit: PaintingCommit | undefined, path: string) {
 }
 
 // Exercise the real save path but capture its files locally.
-async function prepareDraft(
+async function captureDraft(
   page: Page,
-  title: string,
   {
     hold,
     listing = [],
@@ -175,9 +175,57 @@ async function prepareDraft(
       await route.fallback();
     }
   });
+  return commits;
+}
+
+async function prepareDraft(
+  page: Page,
+  title: string,
+  options?: Parameters<typeof captureDraft>[1],
+) {
+  const commits = await captureDraft(page, options);
   await fillDraft(page, title);
   return commits;
 }
+
+async function savedSize(commits: PaintingCommit[]) {
+  await expect
+    .poll(() => commits.length, { timeout: 15_000 })
+    .toBeGreaterThan(0);
+  const photo = commits[0]?.files.find((f) => f.path.endsWith(".jpg"));
+  if (!photo) throw new Error("Missing saved photo");
+  const { width, height } = await sharp(
+    Buffer.from(photo.contentBase64, "base64"),
+  ).metadata();
+  return [width, height];
+}
+
+test("an immediate save waits for the rotated JPEG", async ({ page }) => {
+  const commits = await prepareDraft(page, "North Shore");
+  await expect(page.locator("#ar-stage model-viewer")).toBeAttached({
+    timeout: 15000,
+  });
+  // Hold only the rotated JPEG export until Save is waiting for it.
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+      if (this.width !== 1967 || this.height !== 1943)
+        return original.call(this, callback, ...args);
+      window.addEventListener(
+        "finish-export",
+        () => original.call(this, callback, ...args),
+        { once: true },
+      );
+    };
+    document.getElementById("de-rotate-90")?.click();
+    document.getElementById("de-save-draft")?.click();
+  });
+  await expect(page.locator("#de-status")).toContainText(
+    "Getting the photo ready",
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-export")));
+  expect(await savedSize(commits)).toEqual([1967, 1943]);
+});
 
 test("publishing saves detail photos and translations and queues a single announcement when ticked", async ({
   page,
@@ -492,6 +540,7 @@ test("delete asks in a modal, never on one tap", async ({ page }) => {
 });
 
 test("edit room replace swaps the framed photo", async ({ page }) => {
+  await stubPreviewRenderer(page);
   await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#main")).toHaveAttribute(
     "data-studio-wired",
@@ -507,6 +556,21 @@ test("edit room replace swaps the framed photo", async ({ page }) => {
   // since the browser would otherwise keep showing the old candidate.
   await expect(frame).toHaveAttribute("src", /^blob:/);
   await expect(frame).not.toHaveAttribute("srcset", /./);
+  // An unreadable second choice cannot silently save the previous image.
+  await page.locator("#de-replace-file").setInputFiles({
+    name: "broken.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("broken"),
+  });
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-save")).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await expect(page.locator("#de-status")).toContainText(
+    "Choose a photo again before saving",
+  );
+  await expect(page).toHaveURL(/paintings\/first-thaw$/);
 });
 
 test("preview shows the buyer page with the inquiry switched off", async ({
@@ -695,8 +759,11 @@ test("a save still goes through when translation is down", async ({ page }) => {
 test("crop & adjust finds the painting on the wall and straightens it", async ({
   page,
 }) => {
+  const commits = await captureDraft(page);
   await stubPreviewRenderer(page);
   await page.goto("/admin/paintings/new");
+  await page.locator("#de-title").fill("Square Study");
+  await page.locator("#de-price").fill("100");
   // A 1200 × 1600 phone photo: beige wall, a tilted dark painting.
   await page.evaluate(async () => {
     const c = document.createElement("canvas");
@@ -748,7 +815,9 @@ test("crop & adjust finds the painting on the wall and straightens it", async ({
   // Her measured size sets the shape: 24 × 24 in makes it square.
   await page.locator("#de-w").fill("24");
   await page.locator("#de-h").fill("24");
-  await expect(page.locator("#de-photo-meta")).toContainText(`${h} × ${h}`);
+  await page.locator("#de-d").fill("1");
+  await page.locator("#de-save-draft").click();
+  expect(await savedSize(commits)).toEqual([h, h]);
 });
 
 test("a save stops when the other paintings can't be checked", async ({
