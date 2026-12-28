@@ -119,6 +119,7 @@ export const pl: Strings = {
     name: "Imię",
     email: "E-mail",
     message: "Wiadomość",
+    messageLimit: "Skróć wiadomość do maksymalnie {limit} znaków.",
     messagePlaceholder: "Dzień dobry, ten obraz bardzo mi się podoba…",
     send: "Wyślij zapytanie",
     roomShow: "Zobacz w pokoju",
@@ -148,7 +149,7 @@ export const pl: Strings = {
     sending: "Wysyłanie…",
     sent: "Dziękujemy — Twoja wiadomość trafiła do artystki.",
     savedOffline:
-      "Zapisano — wiadomość wyśle się automatycznie, gdy wrócisz do sieci.",
+      "Wiadomość zapisana na tym urządzeniu. Gdy połączysz się z siecią, automatycznie ponowimy próbę wysłania.",
     finishCheck:
       "Jeszcze jeden krok — dokończ krótką weryfikację powyżej i ponownie dotknij Wyślij zapytanie.",
     failed: "Nie udało się wysłać — sprawdź adres e-mail i spróbuj ponownie.",

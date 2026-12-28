@@ -108,6 +108,7 @@ export const ko: Strings = {
     name: "이름",
     email: "이메일",
     message: "메시지",
+    messageLimit: "메시지를 {limit}자 이내로 줄여 주세요.",
     messagePlaceholder: "안녕하세요, 이 작품이 정말 마음에 들어요…",
     send: "문의 보내기",
     roomShow: "방에서 보기",
@@ -135,7 +136,8 @@ export const ko: Strings = {
   paintingClient: {
     sending: "보내는 중…",
     sent: "감사합니다 — 메시지가 작가에게 전달되었어요.",
-    savedOffline: "저장했어요 — 다시 인터넷에 연결되면 자동으로 보내져요.",
+    savedOffline:
+      "이 기기에 저장했어요. 인터넷에 연결되면 자동으로 다시 전송을 시도해요.",
     finishCheck:
       "한 단계만 더 — 위의 간단한 확인을 마친 뒤 “문의 보내기”를 다시 눌러 주세요.",
     failed: "전송되지 않았어요 — 이메일 주소를 확인하고 다시 시도해 주세요.",

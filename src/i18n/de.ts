@@ -112,6 +112,8 @@ export const de: Strings = {
     name: "Name",
     email: "E-Mail",
     message: "Nachricht",
+    messageLimit:
+      "Bitte kürzen Sie Ihre Nachricht auf höchstens {limit} Zeichen.",
     messagePlaceholder: "Hallo, dieses Bild gefällt mir sehr…",
     send: "Anfrage senden",
     roomShow: "Im Raum ansehen",
@@ -142,7 +144,7 @@ export const de: Strings = {
     sending: "Wird gesendet…",
     sent: "Danke — Ihre Nachricht wurde an die Künstlerin gesendet.",
     savedOffline:
-      "Gespeichert — sie wird automatisch gesendet, sobald Sie wieder online sind.",
+      "Auf diesem Gerät gespeichert. Sobald Sie online sind, versuchen wir es automatisch erneut.",
     finishCheck:
       "Noch ein Schritt — schließen Sie die kurze Prüfung oben ab und tippen Sie dann erneut auf „Anfrage senden“.",
     failed:

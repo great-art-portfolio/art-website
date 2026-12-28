@@ -109,6 +109,7 @@ export const it: Strings = {
     name: "Nome",
     email: "Email",
     message: "Messaggio",
+    messageLimit: "Riduci il messaggio a un massimo di {limit} caratteri.",
     messagePlaceholder: "Ciao, adoro quest’opera…",
     send: "Invia la richiesta",
     roomShow: "Vedilo in una stanza",
@@ -138,7 +139,7 @@ export const it: Strings = {
     sending: "Invio in corso…",
     sent: "Grazie — il tuo messaggio è stato inviato all’artista.",
     savedOffline:
-      "Salvato — verrà inviato automaticamente appena torni online.",
+      "Messaggio salvato su questo dispositivo. Riproveremo automaticamente quando sarai online.",
     finishCheck:
       "Ancora un passo — completa il breve controllo qui sopra, poi tocca di nuovo Invia la richiesta.",
     failed:

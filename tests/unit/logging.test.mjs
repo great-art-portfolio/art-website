@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { logEvent, logRow } from "../../functions/_lib/log.ts";
@@ -7,7 +9,7 @@ import { onRequest as middleware } from "../../functions/api/_middleware.ts";
 import { buildQuery, sinceModifier } from "../../scripts/logs.mjs";
 
 /** A D1 stand-in that records every statement and its values. */
-function fakeDb({ count = 0, failInsert = false, repeat = false } = {}) {
+function fakeDb({ count = 0, failInsert = false } = {}) {
   const runs = [];
   let nextId = 1;
   const db = {
@@ -30,8 +32,6 @@ function fakeDb({ count = 0, failInsert = false, repeat = false } = {}) {
             throw new Error("D1 down");
           runs.push({ sql, values });
           if (sql.startsWith("SELECT COUNT")) return { n: count };
-          // The insert skips a repeat: no row comes back.
-          if (repeat && sql.startsWith("INSERT INTO inquiries")) return null;
           return { id: nextId++ };
         },
       };
@@ -192,30 +192,80 @@ describe("inquiries are kept even when the email fails", () => {
   });
 });
 
-describe("a note replayed twice is sent once", () => {
-  it("answers a repeat as sent, without sending it again", async () => {
-    const db = fakeDb({ repeat: true });
-    const res = await postInquiry({
-      env: { DB: db, ASSETS: assets },
+it("keeps a simultaneous retry pending until delivery and preserves the backup on migration", async (t) => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  const schema = readFileSync("migrations/0009_gallery.sql", "utf8");
+  sql.exec(schema);
+  const DB = {
+    prepare(query) {
+      const statement = sql.prepare(query);
+      let values = [];
+      return {
+        bind(...args) {
+          values = args;
+          return this;
+        },
+        async run() {
+          return statement.run(...values);
+        },
+        async first() {
+          return statement.get(...values) ?? null;
+        },
+      };
+    },
+  };
+  const request = (message) =>
+    postInquiry({
+      env: {
+        DB,
+        ASSETS: assets,
+        ARTIST_INBOX: "delivered@resend.dev",
+        RESEND_API_KEY: "local-test",
+      },
       request: new Request("http://localhost/api/inquiries", {
         method: "POST",
         body: JSON.stringify({
           name: "Ana",
           email: "ana@resend.dev",
           slug: "night-reeds",
-          message: "Hi",
+          message,
         }),
       }),
     });
-    assert.equal(res.status, 201);
-    assert.deepEqual(await res.json(), { ok: true, repeat: true });
-    // The save found the same note, so nothing was sent or marked.
-    assert.equal(
-      db.runs.some((r) => r.sql.startsWith("UPDATE inquiries")),
-      false,
-    );
-    assert.deepEqual(logs(db), []);
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
   });
+  console.error = () => {};
+  const started = Promise.withResolvers();
+  const provider = Promise.withResolvers();
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    started.resolve();
+    return attempts === 1 ? provider.promise : Response.json({ id: "local" });
+  };
+  const note = "x".repeat(1999) + "🌊";
+  assert.equal((await request(note + "!")).status, 400);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM inquiries").get().n, 0);
+  const first = request(note);
+  await started.promise;
+  const pending = await request(note);
+  assert.equal(pending.status, 503);
+  assert.equal(pending.headers.get("Retry-After"), "60");
+  assert.equal(attempts, 1);
+  provider.resolve(new Response("simulated failure", { status: 503 }));
+  assert.equal((await first).status, 500);
+  sql.exec(schema);
+  const backup = sql.prepare("SELECT message,status FROM inquiries").get();
+  assert.equal(backup.message, note);
+  assert.equal(backup.status, "failed");
+  assert.equal((await request(note)).status, 201);
+  const repeat = await request(note);
+  assert.equal(repeat.status, 201);
+  assert.deepEqual(await repeat.json(), { ok: true, repeat: true });
+  assert.equal(attempts, 2);
 });
 
 describe("POST /api/log", () => {

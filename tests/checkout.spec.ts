@@ -36,6 +36,26 @@ test("when checkout is off, Interested opens the inquiry form and focuses Name",
   await expect(page.locator("#inquiry-form")).toBeVisible();
   await expect(page.getByRole("button", { name: "Interested?" })).toBeHidden();
   await expect(page.locator('#inquiry-form input[name="name"]')).toBeFocused();
+  const sent: string[] = [];
+  await page.route("**/api/inquiries", (route) => {
+    sent.push(route.request().postDataJSON().message);
+    return route.fulfill({ status: 201, json: { ok: true } });
+  });
+  const form = page.locator("#inquiry-form");
+  await form.locator('[name="name"]').fill("Buyer");
+  await form.locator('[name="email"]').fill("delivered@resend.dev");
+  const message = form.locator("textarea");
+  const send = form.locator('button[type="submit"]');
+  const limit = "A".repeat(1999) + "🌊";
+  await message.fill(limit + " Please reserve it.");
+  await send.click();
+  await expect(message).toHaveValue(limit + " Please reserve it.");
+  await expect(form.locator("#message-count")).toContainText("Please shorten");
+  expect(sent).toHaveLength(0);
+  await message.fill(limit);
+  await send.click();
+  await expect(form.locator("#message-count")).toHaveText("0 / 2000");
+  expect(sent).toEqual([limit]);
 });
 
 test("buy sends the page's painting and opens Stripe", async ({ page }) => {

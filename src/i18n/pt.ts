@@ -110,6 +110,7 @@ export const pt: Strings = {
     name: "Nome",
     email: "E-mail",
     message: "Mensagem",
+    messageLimit: "Encurte sua mensagem para no máximo {limit} caracteres.",
     messagePlaceholder: "Olá, adorei esta obra…",
     send: "Enviar mensagem",
     roomShow: "Ver em uma sala",
@@ -138,7 +139,7 @@ export const pt: Strings = {
     sending: "Enviando…",
     sent: "Obrigado — sua mensagem foi enviada para a artista.",
     savedOffline:
-      "Salvo — será enviado automaticamente quando você voltar a ficar on-line.",
+      "Mensagem salva neste dispositivo. Tentaremos enviá-la novamente quando você estiver on-line.",
     finishCheck:
       "Falta só um passo — conclua a verificação rápida acima e toque em “Enviar mensagem” de novo.",
     failed: "Não foi possível enviar — confira seu e-mail e tente de novo.",

@@ -115,6 +115,7 @@ export const en = {
     name: "Name",
     email: "Email",
     message: "Message",
+    messageLimit: "Please shorten your message to {limit} characters or fewer.",
     messagePlaceholder: "Hi, I love this piece…",
     send: "Send inquiry",
     roomShow: "See it in a room",
@@ -145,7 +146,8 @@ export const en = {
   paintingClient: {
     sending: "Sending…",
     sent: "Thanks — your note has been sent to the artist.",
-    savedOffline: "Saved — it will send automatically when you're back online.",
+    savedOffline:
+      "Saved on this device. We’ll retry automatically when you’re online.",
     finishCheck:
       "One more step — finish the quick check above, then tap Send inquiry again.",
     failed: "That didn't go through — check your email address and try again.",

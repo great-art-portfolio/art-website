@@ -110,6 +110,7 @@ export const nl: Strings = {
     name: "Naam",
     email: "E-mail",
     message: "Bericht",
+    messageLimit: "Kort je bericht in tot maximaal {limit} tekens.",
     messagePlaceholder: "Hallo, ik vind dit werk prachtig…",
     send: "Vraag versturen",
     roomShow: "Bekijk in een kamer",
@@ -139,7 +140,7 @@ export const nl: Strings = {
     sending: "Versturen…",
     sent: "Dank u — uw bericht is naar de kunstenaar verstuurd.",
     savedOffline:
-      "Opgeslagen — het wordt vanzelf verstuurd zodra u weer online bent.",
+      "Opgeslagen op dit apparaat. We proberen het automatisch opnieuw zodra je online bent.",
     finishCheck:
       "Nog één stap — rond de korte controle hierboven af en tik dan opnieuw op Vraag versturen.",
     failed:

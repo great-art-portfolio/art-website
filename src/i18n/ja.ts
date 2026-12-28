@@ -112,6 +112,7 @@ export const ja: Strings = {
     name: "お名前",
     email: "メールアドレス",
     message: "メッセージ",
+    messageLimit: "メッセージは{limit}文字以内に短くしてください。",
     messagePlaceholder: "こんにちは。この作品がとても気に入りました…",
     send: "問い合わせを送信",
     roomShow: "お部屋で見る",
@@ -139,7 +140,8 @@ export const ja: Strings = {
   paintingClient: {
     sending: "送信中…",
     sent: "ありがとうございます。メッセージを画家に送信しました。",
-    savedOffline: "保存しました。オンラインに戻ると自動で送信されます。",
+    savedOffline:
+      "この端末に保存しました。オンラインになったら自動で再送を試みます。",
     finishCheck:
       "あと一歩です。上の簡単な確認を済ませてから、もう一度「問い合わせを送信」をタップしてください。",
     failed:

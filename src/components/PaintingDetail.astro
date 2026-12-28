@@ -3,6 +3,7 @@
  * the editor matches the buyer page. The inline script skips any part whose
  * elements are absent. */
 import { getImage, Picture } from "astro:assets";
+import { MESSAGE_LIMIT } from "../lib/inquiry";
 import { modelUrl } from "../lib/model-files";
 import Favourite from "./Favourite.astro";
 import { publicPaintings } from "../lib/collection";
@@ -985,19 +986,38 @@ const comparisons = room
             <p class="ship-note">{s.painting.shipNote}</p>
             <label>
               {s.painting.name}{" "}
-              <input name="name" type="text" required autocomplete="name" />
+              <input
+                name="name"
+                type="text"
+                maxlength="120"
+                required
+                autocomplete="name"
+              />
             </label>
             <label>
               {s.painting.email}{" "}
-              <input name="email" type="email" required autocomplete="email" />
+              <input
+                name="email"
+                type="email"
+                maxlength="160"
+                required
+                autocomplete="email"
+              />
             </label>
             <label>
               {s.painting.message}{" "}
               <textarea
                 name="message"
+                aria-describedby="message-count"
+                data-limit={MESSAGE_LIMIT}
+                data-limit-warning={s.painting.messageLimit.replace(
+                  "{limit}",
+                  String(MESSAGE_LIMIT),
+                )}
                 rows="3"
                 placeholder={s.painting.messagePlaceholder}
               ></textarea>
+              <span id="message-count">0 / {MESSAGE_LIMIT}</span>
             </label>
             <input
               type="text"
@@ -1083,6 +1103,7 @@ const comparisons = room
 </main>
 
 <script>
+  import { messageLength } from "../lib/inquiry";
   // Page data comes from #main data-* attributes. define:vars isn't used
   // because it skips bundling and breaks dynamic imports. View Transitions
   // keep this script alive across pages, so read dataset on each use.
@@ -1394,12 +1415,6 @@ const comparisons = room
     initAdmin();
     initPageShare();
     initBuy();
-    // iOS has no Background Sync, so flush the outbox on load and reconnect.
-    // Notes saved offline get a fresh spam check token here, since the one
-    // they were saved with has expired by now.
-    void import("../lib/queue").then(({ armOutboxFlush }) =>
-      armOutboxFlush(inquiryToken),
-    );
     // The server backs up inquiries before emailing them. Spam checks
     // are a honeypot field, then Turnstile.
     const formEl = document.getElementById("inquiry-form");
@@ -1408,10 +1423,27 @@ const comparisons = room
     const privacy = location.hash === "#inquiry-form";
     if (form !== null && form.dataset.wired !== "1") {
       form.dataset.wired = "1";
+      // Keep pasted text intact so the buyer can choose what to shorten.
+      const note = form.querySelector('textarea[name="message"]');
+      const counter = form.querySelector("#message-count");
+      function checkLength() {
+        if (!(note instanceof HTMLTextAreaElement) || counter === null) return;
+        const n = messageLength(note.value);
+        const max = Number(note.dataset.limit);
+        const warning = n > max ? (note.dataset.limitWarning ?? "") : "";
+        note.setCustomValidity(warning);
+        counter.textContent = warning
+          ? `${n} / ${max} · ${warning}`
+          : `${n} / ${max}`;
+      }
+      note?.addEventListener("input", checkLength);
+      checkLength();
       let sending = false;
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         if (sending) return;
+        checkLength();
+        if (!form.reportValidity()) return;
         const data = new FormData(form);
         if ((data.get("website") ?? "") !== "") return; // honeypot
         const status = document.getElementById("inquiry-status");
@@ -1449,7 +1481,10 @@ const comparisons = room
                       ? pageMsg("finishCheck")
                       : pageMsg("failed"),
               );
-              if (result === "sent") form.reset();
+              if (result === "sent") {
+                form.reset();
+                checkLength();
+              }
             }),
           )
           .catch((err) => {
@@ -2768,6 +2803,17 @@ const comparisons = room
   .btn-primary:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  #message-count {
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 0.82rem;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  textarea:invalid + #message-count {
+    color: var(--ink);
+    font-weight: 600;
   }
   #inquiry-status {
     font-size: 0.92rem;

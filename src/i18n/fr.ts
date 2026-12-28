@@ -112,6 +112,7 @@ export const fr: Strings = {
     name: "Nom",
     email: "Courriel",
     message: "Message",
+    messageLimit: "Veuillez limiter votre message à {limit} caractères.",
     messagePlaceholder: "Bonjour, j’adore cette œuvre…",
     send: "Envoyer la demande",
     roomShow: "Voir dans une pièce",
@@ -141,7 +142,7 @@ export const fr: Strings = {
     sending: "Envoi…",
     sent: "Merci — votre mot a été envoyé à l’artiste.",
     savedOffline:
-      "Enregistré — il partira automatiquement dès que vous serez de nouveau en ligne.",
+      "Message enregistré sur cet appareil. L’envoi sera retenté automatiquement lorsque vous serez en ligne.",
     finishCheck:
       "Encore une étape — terminez la vérification rapide ci-dessus, puis touchez de nouveau « Envoyer la demande ».",
     failed:

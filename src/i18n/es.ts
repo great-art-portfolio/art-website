@@ -110,6 +110,7 @@ export const es: Strings = {
     name: "Nombre",
     email: "Correo electrónico",
     message: "Mensaje",
+    messageLimit: "Acorta tu mensaje a un máximo de {limit} caracteres.",
     messagePlaceholder: "Hola, me encanta esta obra…",
     send: "Enviar consulta",
     roomShow: "Ver en una sala",
@@ -137,7 +138,8 @@ export const es: Strings = {
   paintingClient: {
     sending: "Enviando…",
     sent: "Gracias — su mensaje fue enviado a la artista.",
-    savedOffline: "Guardado — se enviará solo cuando vuelva a tener conexión.",
+    savedOffline:
+      "Mensaje guardado en este dispositivo. Volveremos a intentar enviarlo automáticamente cuando tengas conexión.",
     finishCheck:
       "Falta un paso — complete la verificación rápida de arriba y toque “Enviar consulta” otra vez.",
     failed:

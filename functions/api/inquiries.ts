@@ -1,3 +1,4 @@
+import { MESSAGE_LIMIT, messageLength } from "../../src/lib/inquiry";
 import { isLocale } from "../../src/i18n/locales";
 import type { AppEnv } from "../_lib/env";
 import { badRequest, json, serverError, spamCheckFailed } from "../_lib/http";
@@ -10,9 +11,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Saves the inquiry before anything is sent, so a failed email never
  * loses it. "repeat" when the same note from the same buyer about the same
- * painting was sent in the last 15 minutes, or is being sent right now (a
- * row under a minute old): a saved note replayed twice, by the page and the
- * background sync together. The check and the save are one statement, so
+ * painting was sent in the last 15 minutes. "pending" means another copy
+ * may still be sending. The check and the save are one statement, so
  * two copies arriving at once can't both pass. A row stuck "received" for
  * over a minute (its attempt died) doesn't count, so its retry goes
  * through. Null when the save itself failed (logged; sending goes on). */
@@ -27,8 +27,9 @@ async function recordInquiry(
     message: string;
     locale: string;
   },
-): Promise<number | "repeat" | null> {
+): Promise<number | "repeat" | "pending" | null> {
   if (env.DB?.prepare === undefined) return null;
+  let duplicate = false;
   try {
     const res = await env.DB.prepare(
       "INSERT INTO inquiries (slug, painting_title, buyer_name, buyer_email, message, locale) " +
@@ -50,17 +51,30 @@ async function recordInquiry(
         row.message,
       )
       .first<{ id: number }>();
-    // No row inserted: the NOT EXISTS found the same note.
-    return res === null || res === undefined ? "repeat" : res.id;
+    if (res != null) return res.id;
+    // The other sender may finish between statements. Only a recorded
+    // delivery lets us acknowledge a duplicate and discard its local copy.
+    duplicate = true;
+    const sent = await env.DB.prepare(
+      "SELECT id FROM inquiries WHERE slug = ? AND buyer_email = ? AND message = ? " +
+        "AND status = 'sent' AND at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 minutes') LIMIT 1",
+    )
+      .bind(row.slug, row.buyerEmail, row.message)
+      .first<{ id: number }>();
+    return sent == null ? "pending" : "repeat";
   } catch (err) {
     await logEvent(env, {
-      event: "inquiry.record_failed",
-      message: "Couldn't save an inquiry before sending it",
+      event: duplicate
+        ? "inquiry.delivery_check_failed"
+        : "inquiry.record_failed",
+      message: duplicate
+        ? "Couldn't check the earlier delivery"
+        : "Couldn't save an inquiry before sending it",
       err,
       detail: { slug: row.slug },
       request,
     });
-    return null;
+    return duplicate ? "pending" : null;
   }
 }
 
@@ -133,10 +147,12 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     typeof body["name"] === "string" ? body["name"].trim().slice(0, 120) : "";
   const buyerEmail =
     typeof body["email"] === "string" ? body["email"].trim().slice(0, 160) : "";
-  const message =
-    typeof body["message"] === "string"
-      ? body["message"].trim().slice(0, 2000)
-      : "";
+  const rawMessage = typeof body["message"] === "string" ? body["message"] : "";
+  if (messageLength(rawMessage) > MESSAGE_LIMIT)
+    return badRequest(
+      `Please shorten the message to ${MESSAGE_LIMIT} characters or fewer.`,
+    );
+  const message = rawMessage.trim();
   if (buyerName === "" || !EMAIL_RE.test(buyerEmail)) {
     return badRequest("Name and a valid email are required");
   }
@@ -163,6 +179,13 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   });
   if (recorded === "repeat")
     return json({ ok: true, repeat: true }, { status: 201 });
+  // Even older pages and service workers keep 5xx responses queued.
+  // A 202 would look like delivery and a 4xx would discard the note.
+  if (recorded === "pending")
+    return json(
+      { pending: true },
+      { status: 503, headers: { "Retry-After": "60" } },
+    );
   const id = recorded;
   try {
     // Awaited rather than waitUntil, so the buyer only sees "thanks" once a

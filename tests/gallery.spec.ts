@@ -519,7 +519,7 @@ test("service worker serves the worker script but never caches admin", async ({
   expect(await adminCached()).toBe(false);
 });
 
-test("a blocked service worker cannot stall the saved confirmation or retry", async ({
+test("without background sync the homepage retries a pending inquiry with a fresh check", async ({
   browser,
 }) => {
   const page = await browser.newPage({ serviceWorkers: "block" });
@@ -528,6 +528,12 @@ test("a blocked service worker cannot stall the saved confirmation or retry", as
   await page.route("**/api/inquiries", async (route) => {
     notes.push(route.request().postDataJSON());
     if (notes.length === 1) return route.abort("failed");
+    if (notes.length === 2)
+      return route.fulfill({
+        status: 503,
+        headers: { "Retry-After": "60" },
+        json: { pending: true },
+      });
     return route.fulfill({ status: 201, json: { ok: true } });
   });
   await page.goto("/privacy");
@@ -541,12 +547,37 @@ test("a blocked service worker cannot stall the saved confirmation or retry", as
   await expect(form.locator("#inquiry-status")).toContainText("Saved");
   await expect(button).toBeEnabled();
   expect(notes).toHaveLength(1);
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  // Navigate to a fresh document, losing every listener from the painting.
+  await page.route("**/api/status", (route) =>
+    route.fulfill({ json: { turnstileSiteKey: "local-test" } }),
+  );
+  await page.route("https://challenges.cloudflare.com/**", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `window.turnstile = {
+      render(selector, options) {
+        this.send = options.callback;
+        this.send("home-token");
+        return "widget";
+      },
+      reset() {this.send("new-token")}
+    }`,
+    }),
+  );
+  await page.clock.install();
+  await page.goto("/");
   await expect.poll(() => notes.length).toBe(2);
   expect(notes[1]).toMatchObject({
     topic: "privacy",
     message: "How long are messages kept?",
+    turnstileToken: "home-token",
   });
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator("#outbox-pending")).toBeVisible();
+  await page.clock.fastForward(62000);
+  await expect.poll(() => notes.length).toBe(3);
+  expect(notes[2]?.turnstileToken).toBe("new-token");
+  await expect(page.locator("#outbox-pending")).toBeHidden();
   await page.close();
 });
 
@@ -594,7 +625,7 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
     .fill("Love this piece.");
   await page.locator('#inquiry-form button[type="submit"]').click();
   await expect(page.locator("#inquiry-status")).toContainText(
-    "Saved — it will send",
+    "Saved on this device",
   );
   expect(bodies).toHaveLength(1);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));

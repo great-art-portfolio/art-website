@@ -63,6 +63,23 @@ async function requestBackgroundSync(): Promise<void> {
 }
 
 let flushing = false;
+let flushOnPublicPage: (() => void) | undefined;
+let retryTimer: number | undefined;
+
+// Another tab may still be sending this note. Recheck after the server's
+// one-minute claim expires, even if the buyer stays on the same page.
+function retryPending(res: Response): void {
+  if (
+    res.status !== 503 ||
+    res.headers.get("Retry-After") !== "60" ||
+    retryTimer !== undefined
+  )
+    return;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = undefined;
+    flushOnPublicPage?.();
+  }, 61_000);
+}
 
 /** Notes older than this are dropped unsent; the moment has passed. */
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -105,6 +122,15 @@ export async function flushOutbox(
       req.onsuccess = () => resolve(req.result as QueuedPost[]);
       req.onerror = () => reject(req.error);
     });
+    const pending = document.getElementById("outbox-pending");
+    const inquiries = new Set(
+      posts
+        .filter(
+          (p) => p.path === "/api/inquiries" && Date.now() - p.ts <= MAX_AGE_MS,
+        )
+        .map((p) => p.id),
+    );
+    if (pending) pending.hidden = inquiries.size === 0;
     const drop = async (id: string): Promise<void> => {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE, "readwrite");
@@ -112,6 +138,8 @@ export async function flushOutbox(
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
+      inquiries.delete(id);
+      if (pending && !inquiries.size) pending.hidden = true;
     };
     for (const post of posts) {
       if (Date.now() - post.ts > MAX_AGE_MS) {
@@ -135,7 +163,10 @@ export async function flushOutbox(
           await drop(post.id);
           continue;
         }
-        if (!res.ok) continue; // Server error. Keep it for a later retry.
+        if (!res.ok) {
+          retryPending(res);
+          continue; // Server error. Keep it for a later retry.
+        }
       } catch {
         break; // Still offline. Try again next time.
       }
@@ -160,6 +191,7 @@ export async function queuePost(
       body,
     });
     if (res.ok) return "sent";
+    retryPending(res);
     // The spam check wasn't finished. Not queued: the visitor is here and
     // can finish it.
     if (res.status === SPAM_CHECK) return "check";
@@ -180,17 +212,21 @@ export async function queuePost(
   }
 }
 
-let armed = false;
-
-export function armOutboxFlush(freshToken?: () => Promise<string>): void {
-  // Client-side navigation re-runs page init, so arm once per session.
-  if (armed) return;
-  armed = true;
-  const flush = (): void => void flushOutbox(freshToken);
-  window.addEventListener("online", flush);
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", flush);
-  } else {
+export function armOutboxFlush(freshToken: () => Promise<string>): void {
+  if (flushOnPublicPage) return;
+  let previous: HTMLElement | null = null;
+  const flush = (): void => {
+    if (document.getElementById("outbox-turnstile") !== null)
+      void flushOutbox(freshToken);
+  };
+  flushOnPublicPage = flush;
+  const visit = (): void => {
+    const mount = document.getElementById("outbox-turnstile");
+    if (mount === previous) return;
+    previous = mount;
     flush();
-  }
+  };
+  window.addEventListener("online", flush);
+  document.addEventListener("astro:page-load", visit);
+  visit();
 }
