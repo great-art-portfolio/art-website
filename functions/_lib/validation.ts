@@ -18,20 +18,26 @@ export function parseGitHubDir(
 }
 
 /** Admin commit POST body. The local content API accepts the same shape.
- * Fields of the wrong type fall back to empty. Only a non-object body is
- * rejected. */
+ * A malformed purge must fail closed, never downgrade to a plain edit. */
 const commitBodySchema = z.object({
   message: z.string().catch(""),
   files: z
     .array(z.object({ path: z.unknown(), contentBase64: z.unknown() }))
     .catch([]),
   delete: z.array(z.unknown()).catch([]),
+  purge: z
+    .object({
+      automatic: z.boolean(),
+      snapshots: z.record(z.string(), z.string()),
+    })
+    .optional(),
 });
 
 export interface CommitBody {
   message: string;
   inputs: Array<{ path: unknown; contentBase64: unknown }>;
   deletes: unknown[];
+  purge: z.infer<typeof commitBodySchema>["purge"];
 }
 
 export function parseCommitBody(raw: unknown): CommitBody | null {
@@ -41,6 +47,7 @@ export function parseCommitBody(raw: unknown): CommitBody | null {
     message: result.data.message,
     inputs: result.data.files,
     deletes: result.data.delete,
+    purge: result.data.purge,
   };
 }
 

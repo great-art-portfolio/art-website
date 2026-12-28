@@ -293,6 +293,31 @@ export function publishDue(md: string, today: string = todayKey()): string {
   return dropKey(dropKey(next, "publishOn"), "alertOnPublish");
 }
 
+/** Trash dates are UTC calendar days. A missing or invalid date never expires. */
+export function trashExpired(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const stamp = Date.parse(date + "T00:00:00Z");
+  return (
+    Number.isFinite(stamp) &&
+    new Date(stamp).toISOString().startsWith(date) &&
+    Date.now() - stamp >= 31 * 86400000
+  );
+}
+
+/** Permanent removal requires the same trashed file the dashboard showed.
+ * Automatic cleanup must also pass the retention check on the server. */
+export function eligibleTrash(
+  current: string | null,
+  snapshot: string | undefined,
+  automatic: boolean,
+): ParsedPainting | null {
+  if (current === null || current !== snapshot) return null;
+  const parsed = parsePainting(current);
+  return parsed?.trash && (!automatic || trashExpired(parsed.trashedAt))
+    ? parsed
+    : null;
+}
+
 /** Sets the trash flag. Trashing records today's date, and restoring
  * removes both keys. */
 export function setTrash(

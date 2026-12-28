@@ -17,7 +17,7 @@ import {
   suggestionSchema,
   viewsSchema,
 } from "./schemas";
-import { commitBatches } from "./commit-batches";
+import { commitBatches, MAX_FILES } from "./commit-batches";
 import type { SiteMetrics } from "./schemas";
 import { parsePainting } from "./painting-edit";
 import { slugifyTitle } from "./site";
@@ -247,10 +247,29 @@ export const api = {
       });
     }
   },
-  /** Permanently deletes files. Recoverable deletes go through trash
-   * instead. */
-  async deleteFiles(message: string, paths: string[]): Promise<void> {
-    const batches = commitBatches([], paths);
+  /** Keep each painting and all its assets in one conditional commit.
+   * Limit the number of GitHub reads per request as well as the file count. */
+  async purgePaintings(
+    message: string,
+    paintings: Array<{ mdPath: string; content: string; paths: string[] }>,
+    automatic: boolean,
+  ): Promise<void> {
+    const batches: (typeof paintings)[] = [];
+    let paths = 0;
+    for (const painting of paintings) {
+      const batch = batches.at(-1);
+      if (
+        !batch ||
+        batch.length >= 20 ||
+        paths + painting.paths.length > MAX_FILES
+      ) {
+        batches.push([painting]);
+        paths = painting.paths.length;
+      } else {
+        batch.push(painting);
+        paths += painting.paths.length;
+      }
+    }
     for (const [i, batch] of batches.entries()) {
       await request("/api/commit", commitSchema, {
         method: "POST",
@@ -258,7 +277,13 @@ export const api = {
         body: JSON.stringify({
           message: partMessage(message, i, batches.length),
           files: [],
-          delete: batch.deletes,
+          delete: batch.flatMap((p) => p.paths),
+          purge: {
+            automatic,
+            snapshots: Object.fromEntries(
+              batch.map((p) => [p.mdPath, p.content]),
+            ),
+          },
         }),
       });
     }

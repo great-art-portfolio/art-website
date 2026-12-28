@@ -52,6 +52,8 @@ import {
   type PracticeOverlay,
 } from "../lib/practice";
 import {
+  eligibleTrash,
+  trashExpired,
   isPublishDue,
   paintingFilePaths,
   parseAlerts,
@@ -137,6 +139,7 @@ interface LocalPainting {
   /** trashedAt is "YYYY-MM-DD", or "" when never trashed. */
   trash: boolean;
   trashedAt: string;
+  trashSnapshot?: string;
   image: string;
   alt: string;
   description: string;
@@ -805,16 +808,6 @@ async function persistOrder(
   }
 }
 
-/** Days since a trash stamp, or null when the stamp is missing or malformed.
- * Callers treat null as not expired. */
-function trashAgeDays(trashedAt: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trashedAt.trim());
-  if (m === null) return null;
-  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (Number.isNaN(t)) return null;
-  return Math.floor((Date.now() - t) / 86400000);
-}
-
 /** Moves a painting to trash, where it can be restored for 30 days. Only
  * emptying or purging the trash deletes files. */
 async function trashRow(
@@ -871,128 +864,73 @@ async function restoreRow(btn: HTMLButtonElement): Promise<void> {
   }
 }
 
-/** Permanently deletes the file, photo, and models in one commit. */
-async function purgeRow(
-  slug: string,
-  title: string,
-  mdPath: string,
+/** Re-read each painting after confirmation. The server repeats this check
+ * at the exact commit it will delete from, in case a restore lands later. */
+async function purgeRows(
+  rows: LocalPainting[],
+  mode: "purge" | "empty" | "automatic",
+): Promise<number> {
+  const automatic = mode === "automatic";
+  const targets = [];
+  for (const row of rows) {
+    const { mdPath, trashSnapshot } = row;
+    if (!mdPath || !trashSnapshot) continue;
+    const current = await api.getPaintingFile(mdPath);
+    const painting = eligibleTrash(current, trashSnapshot, automatic);
+    if (painting === null) continue;
+    const paths = paintingFilePaths(mdPath, painting);
+    const translation = translationPath(mdPath);
+    if ((await api.getPaintingFile(translation)) !== null)
+      paths.push(translation);
+    targets.push({ mdPath, content: trashSnapshot, paths });
+  }
+  if (targets.length === 0) return 0;
+  const message =
+    mode === "purge"
+      ? `Delete painting: ${rows[0]?.title}`
+      : `${automatic ? "Clear old trash" : "Empty trash"} (${targets.length} paintings)`;
+  await api.purgePaintings(message, targets, automatic);
+  return targets.length;
+}
+
+async function confirmPurge(
+  rows: LocalPainting[],
+  mode: "purge" | "empty",
 ): Promise<void> {
-  if (await useOverlayMode()) {
-    practiceDelete(slug);
-    renderLocalCollection();
-    setStatus(`Deleted "${title}" from this tab's practice list.`);
-    return;
-  }
-  if (mdPath === "") throw new Error("Couldn't find this painting's file.");
-  setStatus(`Deleting "${title}" forever… (gone in a few minutes)`);
-  const content = await api.getPaintingFile(mdPath);
-  if (content === null) throw new Error("Couldn't load this painting's file.");
-  const parsed = parsePainting(content);
-  if (parsed === null) throw new Error("Couldn't read this painting's file.");
-  await api.deleteFiles(
-    `Delete painting: ${parsed.title}`,
-    await withTranslations(paintingFilePaths(mdPath, parsed), [mdPath]),
-  );
-  await refreshCollection();
-  setStatus(`Deleted "${parsed.title}" forever.`);
-}
-
-/** Adds the paintings' translation files to a delete, where they exist
- * (a delete of a missing path would fail the whole commit). */
-async function withTranslations(
-  paths: string[],
-  mdPaths: string[],
-): Promise<string[]> {
-  const extra: string[] = [];
-  for (const md of mdPaths) {
-    if (md === "") continue;
-    const file = translationPath(md);
-    if ((await api.getPaintingFile(file)) !== null) extra.push(file);
-  }
-  return [...paths, ...extra];
-}
-
-/** Permanently deletes every trashed painting in one commit. */
-async function emptyTrash(): Promise<void> {
-  const trashed = lastRenderedRows.filter((r) => r.trash);
-  if (trashed.length === 0) {
-    setStatus("The trash is already empty.");
+  if (rows.length === 0) {
+    await refreshCollection(false);
+    setStatus("The trash changed. Please check the updated collection.");
     return;
   }
   if (await useOverlayMode()) {
-    for (const r of trashed) practiceDelete(r.slug);
+    for (const row of rows) practiceDelete(row.slug);
     renderLocalCollection();
+    setStatus("Removed from this tab’s practice list.");
+    return;
+  }
+  setStatus(mode === "empty" ? "Emptying the trash…" : "Deleting forever…");
+  let done: number;
+  try {
+    done = await purgeRows(rows, mode);
+  } catch (err) {
+    await refreshCollection(false);
+    throw err;
+  }
+  await refreshCollection(false);
+  if (done < rows.length) {
     setStatus(
-      `Emptied the trash in this tab — ${trashed.length === 1 ? "1 painting" : `${trashed.length} paintings`}, gone.`,
+      done === 0
+        ? "Nothing was deleted. The trash changed or couldn't be checked."
+        : `Deleted ${done} of ${rows.length}. The other paintings changed or couldn't be checked, so they were left alone.`,
+      true,
     );
     return;
   }
   setStatus(
-    `Emptying the trash… (${trashed.length === 1 ? "1 painting" : `${trashed.length} paintings`})`,
+    mode === "purge"
+      ? `Deleted "${rows[0]?.title}" forever.`
+      : `Emptied the trash — ${done === 1 ? "1 painting" : `${done} paintings`}, gone for good.`,
   );
-  // Only paintings whose file was read are deleted, and counted: one that
-  // couldn't be read (a network blip) stays in trash for next time.
-  const paths: string[] = [];
-  const done: string[] = [];
-  for (const r of trashed) {
-    if (r.mdPath === "") continue;
-    const content = await api.getPaintingFile(r.mdPath);
-    if (content === null) continue;
-    const parsed = parsePainting(content);
-    if (parsed === null) continue;
-    paths.push(...paintingFilePaths(r.mdPath, parsed));
-    done.push(r.mdPath);
-  }
-  const left = trashed.length - done.length;
-  if (done.length > 0) {
-    await api.deleteFiles(
-      `Empty trash (${done.length} paintings)`,
-      await withTranslations(paths, done),
-    );
-  }
-  await refreshCollection();
-  const count = (n: number) => (n === 1 ? "1 painting" : `${n} paintings`);
-  setStatus(
-    left === 0
-      ? `Emptied the trash — ${count(done.length)}, gone for good.`
-      : `Emptied ${count(done.length)}. ${count(left)} couldn't be reached and stayed in trash — try again.`,
-    left > 0,
-  );
-}
-
-/** Deletes trashed live rows older than 30 days and returns the remaining
- * rows. */
-async function purgeOldTrash(rows: LocalPainting[]): Promise<LocalPainting[]> {
-  const old = rows.filter(
-    (r) => r.trash && (trashAgeDays(r.trashedAt) ?? 0) > 30,
-  );
-  if (old.length === 0) return rows;
-  // As in emptying the trash: a file that couldn't be read stays for the
-  // next load rather than being reported as cleared.
-  const paths: string[] = [];
-  const cleared: LocalPainting[] = [];
-  for (const r of old) {
-    if (r.mdPath === "") continue;
-    const content = await api.getPaintingFile(r.mdPath);
-    if (content === null) continue;
-    const parsed = parsePainting(content);
-    if (parsed === null) continue;
-    paths.push(...paintingFilePaths(r.mdPath, parsed));
-    cleared.push(r);
-  }
-  if (cleared.length === 0) return rows;
-  await api.deleteFiles(
-    `Clear old trash (${cleared.length} paintings)`,
-    await withTranslations(
-      paths,
-      cleared.map((r) => r.mdPath),
-    ),
-  );
-  const gone = new Set(cleared.map((r) => r.slug));
-  setStatus(
-    `Cleared ${cleared.length === 1 ? "1 painting" : `${cleared.length} paintings`} trashed over 30 days ago.`,
-  );
-  return rows.filter((r) => !gone.has(r.slug));
 }
 
 /**
@@ -1090,6 +1028,7 @@ function wireRowDelete(): void {
   let timer: number | null = null;
   let pending: {
     mode: "trash" | "purge" | "empty";
+    targets?: LocalPainting[];
     slug: string;
     title: string;
     md: string;
@@ -1166,17 +1105,33 @@ function wireRowDelete(): void {
       "Delete forever?",
       `"${row.title}" and its photo are gone for good. This can't be undone.`,
       "Delete forever",
-      { ...row, mode: "purge", busy: "Deleting…" },
+      {
+        ...row,
+        mode: "purge",
+        targets: lastRenderedRows.filter(
+          (r) => r.trash && r.mdPath === row.md && r.slug === row.slug,
+        ),
+        busy: "Deleting…",
+      },
     );
   };
   const openEmpty = (btn: HTMLButtonElement) => {
-    const n = lastRenderedRows.filter((r) => r.trash).length;
+    const targets = lastRenderedRows.filter((r) => r.trash);
+    const n = targets.length;
     arm(
       "Empty trash?",
       `${n === 1 ? "1 painting" : `${n} paintings`}, gone for good. ` +
         `This can't be undone.`,
       "Empty trash",
-      { slug: "", title: "", md: "", btn, mode: "empty", busy: "Emptying…" },
+      {
+        slug: "",
+        title: "",
+        md: "",
+        btn,
+        mode: "empty",
+        targets,
+        busy: "Emptying…",
+      },
     );
   };
 
@@ -1223,7 +1178,7 @@ function wireRowDelete(): void {
       window.clearInterval(timer);
       timer = null;
     }
-    const { mode, slug, title, md, btn, busy, idle } = pending;
+    const { mode, slug, title, md, btn, busy, idle, targets } = pending;
     pending = null;
     overlay.hidden = true;
     btn.disabled = true;
@@ -1231,9 +1186,7 @@ function wireRowDelete(): void {
     const done =
       mode === "trash"
         ? trashRow(slug, title, md)
-        : mode === "purge"
-          ? purgeRow(slug, title, md)
-          : emptyTrash();
+        : confirmPurge(targets ?? [], mode);
     void done.catch((err: unknown) => {
       btn.disabled = false;
       btn.textContent = idle;
@@ -1278,7 +1231,7 @@ async function showCollectionLoadError(
   retry.hidden = false;
 }
 
-async function refreshCollection(): Promise<void> {
+async function refreshCollection(cleanup = true): Promise<void> {
   const list = $("edit-list");
   let files: string[];
   try {
@@ -1337,6 +1290,7 @@ async function refreshCollection(): Promise<void> {
       publishOn: p.publishOn,
       trash: p.trash,
       trashedAt: p.trashedAt,
+      ...(p.trash ? { trashSnapshot: content } : {}),
       image: (thumbByMd ?? {})[mdPath] ?? "",
       alt: p.alt,
       description: p.description,
@@ -1352,10 +1306,23 @@ async function refreshCollection(): Promise<void> {
   // Purge trash older than 30 days, then publish due drafts. If the purge
   // fails, show the unpurged rows with an error toast instead of an empty list.
   let live = rows;
-  try {
-    live = await purgeOldTrash(rows);
-  } catch (err: unknown) {
-    setStatus(errorMessage(err), true);
+  const old = cleanup
+    ? rows.filter((r) => r.trash && trashExpired(r.trashedAt))
+    : [];
+  if (old.length) {
+    try {
+      const cleared = await purgeRows(old, "automatic");
+      // Refresh stale rows once without attempting another purge.
+      if (cleared !== old.length) return refreshCollection(false);
+      live = rows.filter((r) => !old.includes(r));
+      setStatus(
+        `Cleared ${cleared === 1 ? "1 painting" : `${cleared} paintings`} trashed over 30 days ago.`,
+      );
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409)
+        return refreshCollection(false);
+      setStatus(errorMessage(err), true);
+    }
   }
   try {
     live = await publishDueRows(live);

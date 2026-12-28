@@ -1,11 +1,14 @@
 import {
   commitFiles,
   gitConfig,
+  headSha,
+  isRefRace,
   githubKeyExpiry,
   listDir,
   readTextFile,
   type RepoFile,
 } from "../_lib/github";
+import { eligibleTrash } from "../../src/lib/painting-edit";
 import type { AppEnv } from "../_lib/env";
 import { badRequest, githubFailure, json, requireAdmin } from "../_lib/http";
 import { parseCommitBody } from "../_lib/validation";
@@ -131,10 +134,35 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     }
   }
   for (const path of deletePaths) files.push({ path, deleted: true });
+  const removals = deletePaths.filter((path) => /\.md$/i.test(path));
+  const changed = () =>
+    json(
+      { error: "The trash has changed. Refresh the collection and try again." },
+      { status: 409 },
+    );
   try {
-    const sha = await commitFiles(config, message, files, { rebase: true });
+    // Ordinary edits can retire photos or models. Deleting a painting
+    // itself must be conditional on the exact revision we verified.
+    let parent: string | undefined;
+    if (removals.length > 0) {
+      const purge = body.purge;
+      if (!purge || inputs.length > 0 || removals.length > 20) return changed();
+      parent = await headSha(config);
+      for (const path of removals) {
+        const current = await readTextFile(config, path, parent);
+        if (!eligibleTrash(current, purge.snapshots[path], purge.automatic))
+          return changed();
+      }
+    }
+    const sha = await commitFiles(
+      config,
+      message,
+      files,
+      parent === undefined ? { rebase: true } : { parent },
+    );
     return json({ ok: true, commit: sha }, { status: 201 });
   } catch (err) {
+    if (removals.length > 0 && isRefRace(err)) return changed();
     return githubFailure(err, "Publishing failed — the commit did not land.", {
       env: context.env,
       request: context.request,

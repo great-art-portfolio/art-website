@@ -347,6 +347,49 @@ test("empty trash destroys everything trashed at once", async ({ browser }) => {
   await authed.close();
 });
 
+test("a second tab restoring a painting protects it from all three permanent deletes", async ({
+  browser,
+}) => {
+  for (const mode of ["individual", "empty", "automatic"]) {
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    await page.addInitScript(() =>
+      sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+    );
+    const date =
+      mode === "automatic"
+        ? "2020-01-01"
+        : new Date().toISOString().slice(0, 10);
+    const { destroys } = await stubPaintingFiles(page, {
+      "saved.md": stubMd(
+        "Saved",
+        `trash: true\ntrashedAt: ${date}\nimage: saved.jpg\n`,
+      ),
+    });
+    let reads = 0;
+    await page.route("**/api/commit*saved.md", (route) => {
+      if (++reads === 1) return route.fallback();
+      return route.fulfill({
+        json: { content: stubMd("Saved", "image: saved.jpg\n") },
+      });
+    });
+    await page.clock.install();
+    await page.goto("/admin");
+    if (mode !== "automatic") {
+      const fold = page.locator("#edit-list .trash-fold");
+      await expect(fold.locator("summary")).toContainText("1 trashed");
+      await fold.locator("summary").click();
+      await fold.locator(mode === "empty" ? ".row-empty" : ".row-del").click();
+      await confirmDeletion(page);
+    }
+    await expect(
+      page.locator('[data-group="available"] .row-card'),
+    ).toContainText(["Saved"]);
+    await expect(page.locator("#edit-list .trash-fold")).toHaveCount(0);
+    expect(destroys(), mode).toHaveLength(0);
+    await page.close();
+  }
+});
+
 test("trash older than 30 days clears itself", async ({ browser }) => {
   const authed = await browser.newContext();
   await authed.addInitScript(() =>

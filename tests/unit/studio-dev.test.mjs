@@ -29,7 +29,7 @@ describe("studio dev api", () => {
     (
       await api.handleCommit(new Request(base + "commit", { method: "PUT" }))
     ).json();
-  const commit = (files, remove = [], message = "Update gallery") =>
+  const commit = (files, remove = [], message = "Update gallery", purge) =>
     api.handleCommit(
       new Request(base + "commit", {
         method: "POST",
@@ -41,6 +41,7 @@ describe("studio dev api", () => {
             contentBase64: Buffer.from(data).toString("base64"),
           })),
           delete: remove,
+          purge,
         }),
       }),
     );
@@ -60,7 +61,13 @@ describe("studio dev api", () => {
     const image = await getPhoto(photo);
     assert.equal(image.headers.get("content-type"), "image/jpeg");
     assert.deepEqual(Buffer.from(await image.arrayBuffer()), bytes);
-    assert.equal((await commit({}, [painting, photo])).status, 201);
+    const trashed = '---\ntitle: "First Thaw"\ntrash: true\n---\n';
+    const purge = { automatic: false, snapshots: { [painting]: trashed } };
+    const remove = () => commit({}, [painting, photo], "Delete", purge);
+    assert.equal((await remove()).status, 409);
+    assert.equal((await getPhoto(photo)).status, 200);
+    assert.equal((await commit({ [painting]: trashed })).status, 201);
+    assert.equal((await remove()).status, 201);
     assert.deepEqual((await list()).files, []);
     assert.equal((await read(painting)).status, 400);
     assert.equal((await getPhoto(photo)).status, 400);

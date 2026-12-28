@@ -8,6 +8,7 @@
  * tests can drive them with a temp dir and no socket.
  */
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { eligibleTrash } from "../src/lib/painting-edit.ts";
 import { dirname, resolve, sep } from "node:path";
 
 /** Repo path of the homepage banner. An empty file hides it. */
@@ -180,6 +181,26 @@ export function createStudioDevApi(root) {
           { error: `Refusing to delete outside the gallery: ${d}` },
           { status: 400 },
         );
+      }
+      if (/\.md$/i.test(d)) {
+        const purge = body.purge;
+        if (
+          writes.length ||
+          typeof purge?.automatic !== "boolean" ||
+          !eligibleTrash(
+            await readText(abs),
+            purge.snapshots?.[d],
+            purge.automatic,
+          )
+        ) {
+          return json(
+            {
+              error:
+                "The trash has changed. Refresh the collection and try again.",
+            },
+            { status: 409 },
+          );
+        }
       }
     }
     try {

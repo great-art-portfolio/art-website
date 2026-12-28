@@ -13,11 +13,15 @@ afterEach(() => {
 const env = { GITHUB_TOKEN: "k", GITHUB_REPO: "o/r" };
 const b64 = (s) => Buffer.from(s).toString("base64");
 
-function stubGitHub() {
-  const calls = { blobs: [], trees: [] };
+function stubGitHub({ content, moved = false } = {}) {
+  const calls = { blobs: [], trees: [], refs: [], updates: 0 };
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     const body = init.body ? JSON.parse(init.body) : null;
+    if (u.includes("/contents/")) {
+      calls.refs.push(new URL(u).searchParams.get("ref"));
+      return new Response(content);
+    }
     if (u.includes("/git/ref/heads/"))
       return Response.json({ object: { sha: "base" } });
     if (u.endsWith("/git/commits/base"))
@@ -31,7 +35,12 @@ function stubGitHub() {
       return Response.json({ sha: "t1" });
     }
     if (u.endsWith("/git/commits")) return Response.json({ sha: "c1" });
-    if (u.includes("/git/refs/heads/")) return Response.json({});
+    if (u.includes("/git/refs/heads/")) {
+      calls.updates++;
+      return moved
+        ? new Response("not a fast forward", { status: 422 })
+        : Response.json({});
+    }
     throw new Error(`unexpected fetch ${u}`);
   };
   return calls;
@@ -66,6 +75,57 @@ describe("POST /api/commit", () => {
     assert.equal(md.sha, undefined);
     assert.deepEqual(calls.blobs, [{ content: photo, encoding: "base64" }]);
     assert.equal(jpg.sha, "b1");
+  });
+
+  it("deletes only unchanged trash at the checked revision, without rebasing over a restore", async () => {
+    const path = "src/content/paintings/ocean.md";
+    const photo = "src/content/paintings/ocean.jpg";
+    const restored = "---\ntitle: Ocean\nimage: ocean.jpg\n---\n";
+    const trashed = restored.replace(
+      "title:",
+      "trash: true\ntrashedAt: 2020-01-01\ntitle:",
+    );
+    const purge = { automatic: true, snapshots: { [path]: trashed } };
+    const body = { message: "Empty trash", delete: [path, photo], purge };
+    const calls = stubGitHub({ content: restored });
+    assert.equal((await post(body)).status, 409);
+    assert.equal((await post({ ...body, purge: undefined })).status, 409);
+    assert.equal(calls.trees.length, 0);
+    const recent = trashed.replace(
+      "2020-01-01",
+      new Date().toISOString().slice(0, 10),
+    );
+    stubGitHub({ content: recent });
+    assert.equal(
+      (
+        await post({
+          ...body,
+          purge: { automatic: true, snapshots: { [path]: recent } },
+        })
+      ).status,
+      409,
+    );
+    const race = stubGitHub({ content: trashed, moved: true });
+    assert.equal((await post(body)).status, 409);
+    assert.deepEqual(race.refs, ["base"]);
+    assert.equal(race.updates, 1);
+    const ok = stubGitHub({ content: trashed });
+    assert.equal((await post(body)).status, 201);
+    assert.deepEqual(
+      ok.trees[0].tree.map((f) => f.path),
+      [path, photo],
+    );
+    // Replacing an obsolete photo during an edit is still possible.
+    assert.equal(
+      (
+        await post({
+          message: "Change photo",
+          files: [{ path, contentBase64: b64(restored) }],
+          delete: [photo],
+        })
+      ).status,
+      201,
+    );
   });
 
   it("accepts a big reorder of text files", async () => {
