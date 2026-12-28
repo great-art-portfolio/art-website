@@ -85,7 +85,12 @@ test("autosave drops expired backups and restores only edited fields", async ({
         backupKey,
       ),
     )
-    .toEqual({ desc: "Snow on water", d: "", savedAt: expect.any(Number) });
+    .toEqual({
+      desc: "Snow on water",
+      d: "",
+      savedAt: expect.any(Number),
+      original: { desc: expect.any(String), d: "1" },
+    });
   // Don't wait for a second autosave tick before leaving the editor.
   await page.locator("#de-desc").fill("Snow on water at dawn");
   await page.reload();
@@ -97,6 +102,69 @@ test("autosave drops expired backups and restores only edited fields", async ({
   await expect(page).toHaveURL(/\/admin\/?$/);
   await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#de-desc")).toHaveValue("Snow on water at sunset");
+});
+
+test("a restored partial price cannot silently replace a later save in another tab", async ({
+  page,
+  context,
+}) => {
+  const path = "src/content/paintings/1943x1967.md";
+  let current = readFileSync(
+    "tests/fixtures/site/content/paintings/1943x1967.md",
+    "utf8",
+  );
+  let writes = 0;
+  await context.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await context.route("**/api/commit*", async (route) => {
+    const req = route.request();
+    if (req.method() === "GET")
+      return route.fulfill({ json: { content: current } });
+    if (req.method() === "PUT") return route.fulfill({ json: { files: [] } });
+    const body = req.postDataJSON();
+    expect(body.expected[path]).toBe(current);
+    current = committedText(body, path);
+    writes++;
+    return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+  });
+  const room = "/admin/paintings/first-thaw";
+  await page.goto(room);
+  await page.locator("#de-price").fill("2");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.keys(localStorage).some(
+          (key) =>
+            key.startsWith("studio-autosave") &&
+            JSON.parse(localStorage.getItem(key) ?? "{}").price === "2",
+        ),
+      ),
+    )
+    .toBe(true);
+  const other = await context.newPage();
+  await other.goto(room);
+  // The browser dismisses an unanswered recovery prompt.
+  await expect(other.locator("#de-price")).toHaveValue("125");
+  other.once("dialog", (dialog) => dialog.accept());
+  await other.reload();
+  await expect(other.locator("#de-price")).toHaveValue("2");
+  await page.locator("#de-price").fill("250");
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  await other.locator("#de-medium").fill("Oil on canvas");
+  other.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("$250 CAD");
+    await dialog.dismiss();
+  });
+  await other.locator("#de-save").click();
+  await expect(other.locator("#de-medium")).toBeEditable();
+  expect(writes).toBe(1);
+  await other.locator("#de-price").fill("250");
+  await other.locator("#de-save").click();
+  await expect(other).toHaveURL(/\/admin\/?$/);
+  expect(current).toContain("price: 250.00");
+  expect(current).toContain('medium: "Oil on canvas"');
 });
 
 test("draft edits update the buyer preview without flashing", async ({
@@ -342,6 +410,76 @@ test("a lost upload response recovers the original draft without a second commit
   await page.locator("#de-save-draft").click();
   await expect(page).toHaveURL(/\/admin\/?$/);
   expect(attempts).toBe(1);
+});
+
+test("a corrected retry edits the original publication and keeps its single announcement", async ({
+  page,
+}) => {
+  await prepareDraft(page, "Coper Bay");
+  const path = "src/content/paintings/coper-bay.md";
+  let saved = "";
+  let offline = true;
+  const writes: PaintingCommit[] = [];
+  await page.route("**/api/commit*", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const body = req.postDataJSON();
+      expect(body.expected).toEqual({ [path]: saved || null });
+      saved = committedText(body, path);
+      writes.push(body);
+      if (offline) return route.abort();
+      return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+    }
+    if (
+      req.method() !== "GET" ||
+      new URL(req.url()).searchParams.get("path") !== path
+    )
+      return route.fallback();
+    if (offline)
+      return route.fulfill({ status: 503, json: { error: "Offline" } });
+    return route.fulfill({ json: { content: saved } });
+  });
+  const publish = page.locator("#de-publish");
+  await page
+    .locator("#de-detail-files")
+    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  await page.locator("#de-notify-email").check();
+  page.once("dialog", (dialog) => dialog.accept());
+  await publish.click();
+  await expect(page.locator("#de-status")).toContainText("Offline");
+  const announcement = saved.match(/^announcementId: .+$/m)?.[0];
+  expect(announcement).toBeTruthy();
+  const detail = saved.match(/^detailPhotos: .+$/m)?.[0];
+  expect(detail).toBeTruthy();
+  offline = false;
+  await page.locator("#de-price").fill("180");
+  await page.locator("#de-desc").fill("Late light on the water.");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await publish.click();
+  await expect(page.locator("#de-desc")).toBeEditable();
+  expect(writes).toHaveLength(1);
+  // Simulate losing the tab, including its private storage. The shared
+  // recovery copy must still associate the edits with the first save.
+  await page.evaluate(() => sessionStorage.clear());
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.reload();
+  await expect(page.locator("#de-desc")).toHaveValue(
+    "Late light on the water.",
+  );
+  await page.locator("#de-title").fill("Copper Bay");
+  page.once("dialog", (dialog) => dialog.accept());
+  await publish.click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(writes).toHaveLength(2);
+  expect(saved).toContain('title: "Copper Bay"');
+  expect(saved).toContain("price: 180.00");
+  expect(saved).toContain("Late light on the water.");
+  expect(saved).toContain('slugHistory: "coper-bay"');
+  expect(saved).toContain('image: "coper-bay.jpg"');
+  expect(saved.match(/^announcementId: .+$/gm)).toEqual([announcement]);
+  expect(saved.match(/^detailPhotos: .+$/gm)).toEqual([detail]);
+  expect(writes[1]?.files.some((f) => f.path.endsWith(".jpg"))).toBe(false);
 });
 
 test("a failed scheduled save restores her unchecked email choice and cannot publish from Trash", async ({
@@ -839,6 +977,49 @@ test("writing helper offers titles and a description she picks from", async ({
   await expect(page.locator("#de-desc")).toHaveValue(
     "Deep indigo moves like night water.",
   );
+});
+
+test("switching photos discards late suggestions and keeps hand-written alt text", async ({
+  page,
+}) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/suggest", async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { enabled: true } });
+    await held;
+    return route.fulfill({
+      json: {
+        titles: ["Snowmelt"],
+        description: "Snow on water.",
+        alt: "White shapes and a rust circle.",
+      },
+    });
+  });
+  await prepareDraft(page, "Night Reeds");
+  const go = page.locator("#de-suggest-go");
+  const alt = page.locator("#de-alt");
+  const photo = page.locator("#de-photo");
+  const sent = page.waitForRequest(
+    (req) => req.url().endsWith("/api/suggest") && req.method() === "POST",
+  );
+  await go.click();
+  await sent;
+  await photo.setInputFiles(
+    "tests/fixtures/site/content/paintings/2122x2118.jpg",
+  );
+  release();
+  await expect(go).toBeEnabled();
+  await expect(page.locator("#de-suggest-out")).toBeHidden();
+  await expect(alt).toHaveValue("");
+  await go.click();
+  await expect(alt).toHaveValue("White shapes and a rust circle.");
+  await alt.fill("My own words.");
+  await photo.setInputFiles(
+    "tests/fixtures/site/content/paintings/1943x1967.jpg",
+  );
+  await expect(page.locator("#de-suggest-out")).toBeHidden();
+  await expect(alt).toHaveValue("My own words.");
 });
 
 test("a save still goes through when translation is down", async ({ page }) => {

@@ -44,7 +44,13 @@ import {
   loadModelViewer,
   wireWallAr,
 } from "../lib/vendor-loader";
-import { backupTextFields, readBackup, type RoomBackup } from "../lib/autosave";
+import {
+  backupTextFields,
+  readBackup,
+  readUpload,
+  type PendingUpload,
+  type RoomBackup,
+} from "../lib/autosave";
 import {
   languagesLabel,
   SITE_LANGUAGES,
@@ -168,6 +174,7 @@ function modelSig(): string | null {
 }
 
 function preparePhoto(file?: File): Promise<void> {
+  clearSuggestions(file !== undefined);
   window.clearTimeout(arBuildTimer);
   refixPending = false;
   const gen = ++uploadGen;
@@ -992,6 +999,50 @@ const backupIds = {
   publishOn: "de-publish-on",
 } as const;
 
+let originals: RoomBackup["original"];
+
+/** A restored field can be older than both the page and the file loaded
+ * on entry. Only ask about a field edited in both copies. */
+function confirmOverwrites(
+  fresh: ParsedPainting,
+  mine: ReturnType<typeof mergedFields>,
+): boolean {
+  const changes: string[] = [];
+  for (const [field, key, label] of [
+    ["title", "title", "Title"],
+    ["price", "price", "Price"],
+    ["medium", "medium", "Medium"],
+    ["alt", "alt", "Alt text"],
+    ["desc", "description", "Description"],
+    ["w", "widthIn", "Width"],
+    ["h", "heightIn", "Height"],
+    ["d", "depthIn", "Depth"],
+    ["publishOn", "publishOn", "Publish date"],
+  ] as const) {
+    const input = maybe(backupIds[field]);
+    if (!input || mine[key] === fresh[key]) continue;
+    const normalize = (s: string) =>
+      input.type === "number" && s !== "" ? String(Number(s)) : s.trim();
+    const saved = normalize(fresh[key]);
+    if (
+      saved === normalize(originals?.[field] ?? input.defaultValue) ||
+      saved === normalize(mine[key])
+    )
+      continue;
+    changes.push(
+      field === "price"
+        ? `Price (${formatPriceCAD(Math.round(Number(saved) * 100))} saved, ${formatPriceCAD(Math.round(Number(mine.price) * 100))} here)`
+        : label,
+    );
+  }
+  return (
+    !changes.length ||
+    window.confirm(
+      `These details were also changed elsewhere.\n\n${changes.join("\n")}\n\nReplace them with the values in this tab? Cancel keeps your edits here without saving.`,
+    )
+  );
+}
+
 function scheduleAutosave(): void {
   window.clearTimeout(autosaveTimer);
   autosaveTimer = window.setTimeout(saveBackup, 800);
@@ -1006,6 +1057,8 @@ function saveBackup(): void {
     // A fresh build may bring a sale or a new size while she is writing.
     // Back up only what she changed, including an intentional blank.
     const snap: RoomBackup = { savedAt: Date.now() };
+    const isNew = studioMode($("main")) === "draft";
+    if (isNew && pendingUpload) snap.upload = pendingUpload;
     for (const field of backupTextFields) {
       const id = backupIds[field];
       const input = maybe(id);
@@ -1013,8 +1066,12 @@ function saveBackup(): void {
         input &&
         (field === "publishOn" ? dateEdited : edited(id)) &&
         !input.validity.badInput
-      )
+      ) {
         snap[field] = input.value;
+        if (!isNew)
+          (snap.original ??= {})[field] =
+            originals?.[field] ?? input.defaultValue;
+      }
     }
     if (edited("de-sold")) snap.sold = $("de-sold").checked;
     if (emailEdited) snap.email = alertChoice().email;
@@ -1032,19 +1089,24 @@ function saveBackup(): void {
  * refreshes the preview. Backups older than a day or without a timestamp
  * are discarded instead. */
 function restoreAutosave(): void {
+  originals = undefined;
+  pendingUpload = null;
+  sentPhoto = -1;
   let raw: string | null;
   let key: string | null;
+  let shared = false;
   try {
     key = roomKey();
-    raw =
-      key === null
-        ? null
-        : (window.sessionStorage.getItem(key) ??
-          window.localStorage.getItem(key));
+    if (key === null) return;
+    raw = sessionStorage.getItem(key);
+    if (raw === null) {
+      raw = localStorage.getItem(key);
+      shared = true;
+    }
   } catch {
     return;
   }
-  if (raw === null || key === null) return;
+  if (raw === null) return;
   const next = readBackup(raw, Date.now());
   if (next === null) {
     try {
@@ -1055,6 +1117,38 @@ function restoreAutosave(): void {
     }
     return;
   }
+  // A new tab may be looking at a half-typed price from a room that's
+  // still open. Only a reload in the same tab restores it automatically.
+  if (
+    shared &&
+    Object.keys(next).length > 1 &&
+    !window.confirm(
+      "There are unsaved changes from another tab or an earlier visit. Restore them here?",
+    )
+  )
+    return;
+  if (studioMode($("main")) === "draft") {
+    pendingUpload = next.upload ?? null;
+    // Migrate a pending save from a tab open before upload IDs moved
+    // into the backup. Never pair another tab's text with this tab's ID.
+    if (!shared && !pendingUpload) {
+      try {
+        pendingUpload = readUpload(
+          JSON.parse(sessionStorage.getItem("studio-pending-upload") ?? "null"),
+        );
+        if (pendingUpload) {
+          sessionStorage.setItem(
+            key,
+            JSON.stringify({ ...next, upload: pendingUpload }),
+          );
+          sessionStorage.removeItem("studio-pending-upload");
+        }
+      } catch {
+        // Storage may be blocked. The current room can still retry.
+      }
+    }
+  }
+  originals = next.original;
   for (const field of backupTextFields) {
     const value = next[field];
     const input = maybe(backupIds[field]);
@@ -1132,63 +1226,87 @@ async function checkedFiles(title: string): Promise<string[] | null> {
 
 // Remember the destination before sending any bytes. A lost response must
 // never lead to allocating a second filename for the same upload.
-const uploadKey = "studio-pending-upload";
-interface Upload {
-  title: string;
-  slug: string;
-  id: string;
-}
-let pendingUpload: Upload | null = null;
+let sentPhoto = -1;
+let pendingUpload: PendingUpload | null = null;
 
-function rememberUpload(value: Upload | null): void {
-  pendingUpload = value;
-  try {
-    if (value) sessionStorage.setItem(uploadKey, JSON.stringify(value));
-    else sessionStorage.removeItem(uploadKey);
-  } catch {
-    // Storage blocked. The current room can still retry in memory.
-  }
-}
-
-function previousUpload(): Upload | null {
-  if (pendingUpload) return pendingUpload;
-  try {
-    const saved: unknown = JSON.parse(
-      sessionStorage.getItem(uploadKey) ?? "null",
-    );
-    if (
-      saved &&
-      typeof saved === "object" &&
-      "title" in saved &&
-      typeof saved.title === "string" &&
-      "slug" in saved &&
-      typeof saved.slug === "string" &&
-      "id" in saved &&
-      typeof saved.id === "string"
-    )
-      return { title: saved.title, slug: saved.slug, id: saved.id };
-  } catch {
-    // No readable pending upload.
-  }
-  return null;
-}
-
-async function recoverUpload(upload: Upload): Promise<boolean> {
-  const content = await api.getPaintingFile(
-    `src/content/paintings/${upload.slug}.md`,
-  );
+/** Retry the same destination even after a rename. Never create a second
+ * listing or announce the same painting again to apply a correction. */
+async function recoverUpload(
+  upload: PendingUpload,
+  fields: FieldSet,
+  draft: boolean,
+): Promise<boolean> {
+  const mdPath = `src/content/paintings/${upload.slug}.md`;
+  const content = await api.getPaintingFile(mdPath);
   if (content === null) return false;
   const existing = parsePainting(content);
   if (existing?.uploadId !== upload.id) {
-    rememberUpload(null);
+    pendingUpload = null;
     throw new Error(
       "Another painting already uses that file. Check the collection before trying again.",
     );
   }
-  rememberUpload(null);
-  goAdmin(
-    `Your earlier save of "${existing.title}" went through. Open it from the collection to make any further changes.`,
+  if (
+    existing.trash ||
+    (upload.content && content !== upload.content && content !== upload.before)
+  )
+    throw new Error(
+      "Your earlier save went through, but the painting has changed since then. Check the collection. Your edits are still here.",
+    );
+  if (existing.draft !== draft)
+    throw new Error(
+      existing.draft
+        ? "Your draft was saved. Choose Save draft to keep these changes, then publish from the collection."
+        : "This painting was already published. Choose Publish to update it, or unpublish it from the collection.",
+    );
+  const choice = alertChoice();
+  const replacePhoto = preparedBlob !== null && sentPhoto !== photoGen;
+  const extra = details.forRetry(existing.detailPhotos ?? [], sentPhoto !== -1);
+  const edits: PaintingEdits = {
+    ...extra.edits,
+    title: fields.title,
+    price: fields.price.toFixed(2),
+    sold: fields.sold,
+    description: fields.description,
+    alt: fields.alt,
+    medium: fields.medium,
+    widthIn: String(fields.widthIn ?? ""),
+    heightIn: String(fields.heightIn ?? ""),
+    depthIn: String(fields.depthIn ?? ""),
+    publishOn: draft ? fields.publishOn : "",
+    alertOnPublish: draft ? formatAlerts(choice) : "",
+    draft,
+    slugHistory: renamedHistory(
+      existing,
+      slugifyTitle(existing.title),
+      fields.title,
+    ),
+  };
+  if (!replacePhoto && patchPainting(content, edits) === content) {
+    pendingUpload = null;
+    goAdmin(`Your earlier save of "${existing.title}" went through.`);
+    return true;
+  }
+  if (draft && !validSchedule(fields.publishOn)) return true;
+  if (
+    !window.confirm(
+      `"${existing.title}" was already ${draft ? "saved as a draft" : "published"}. Save your latest changes to that painting?${draft ? "" : " This won't send another email."} Cancel keeps your edits here.`,
+    )
+  )
+    return true;
+  const note = await commitEdits(
+    mdPath,
+    { content, parsed: existing },
+    edits,
+    extra,
+    replacePhoto,
+    upload,
   );
+  pendingUpload = null;
+  const message = draft
+    ? draftSaved(fields.title, fields.publishOn, choice)
+    : `Updated "${fields.title}" — live in a few minutes.`;
+  goAdmin(note ? `${message} ${note}` : message);
   return true;
 }
 
@@ -1196,11 +1314,10 @@ async function recoverUpload(upload: Upload): Promise<boolean> {
 async function saveNew(draft: boolean): Promise<void> {
   const fields = readFields();
   if (fields === null) return;
-  const previous = previousUpload();
-  const retry = previous?.title === fields.title ? previous : null;
+  const retry = pendingUpload;
   if (retry) {
     try {
-      if (await recoverUpload(retry)) return;
+      if (await recoverUpload(retry, fields, draft)) return;
     } catch (err) {
       setStatus(errorMessage(err), true);
       return;
@@ -1248,7 +1365,6 @@ async function saveNew(draft: boolean): Promise<void> {
   try {
     const extra = details.changes();
     const upload = retry ?? {
-      title: fields.title,
       slug: uniqueSlug(fields.title, listing),
       id: crypto.randomUUID(),
     };
@@ -1259,35 +1375,33 @@ async function saveNew(draft: boolean): Promise<void> {
     );
     const imageFile = `${slug}.jpg`;
     const models = await modelBlobs(fields);
+    const content = markPublication(
+      buildMarkdown({
+        ...extra.edits,
+        uploadId: upload.id,
+        title: fields.title,
+        price: fields.price,
+        sold: fields.sold,
+        alt: fields.alt,
+        description: fields.description,
+        imageFile,
+        widthIn: fields.widthIn,
+        heightIn: fields.heightIn,
+        depthIn: fields.depthIn,
+        medium: fields.medium,
+        draft,
+        // Publishing goes live now. A date only applies to drafts, as
+        // the scheduled publish date.
+        publishOn: draft ? fields.publishOn : "",
+        // This is a preference until the painting is published.
+        alertOnPublish: draft ? formatAlerts(choice) : "",
+        modelGlb: models === null ? "" : `/models/${slug}.glb`,
+        modelUsdz: models === null ? "" : `/models/${slug}.usdz`,
+      }),
+      !draft && choice.email,
+    );
     const files: Array<{ path: string; blob: Blob | string }> = [
-      {
-        path: `src/content/paintings/${slug}.md`,
-        blob: markPublication(
-          buildMarkdown({
-            ...extra.edits,
-            uploadId: upload.id,
-            title: fields.title,
-            price: fields.price,
-            sold: fields.sold,
-            alt: fields.alt,
-            description: fields.description,
-            imageFile,
-            widthIn: fields.widthIn,
-            heightIn: fields.heightIn,
-            depthIn: fields.depthIn,
-            medium: fields.medium,
-            draft,
-            // Publishing goes live now. A date only applies to drafts, as
-            // the scheduled publish date.
-            publishOn: draft ? fields.publishOn : "",
-            // This is a preference until the painting is published.
-            alertOnPublish: draft ? formatAlerts(choice) : "",
-            modelGlb: models === null ? "" : `/models/${slug}.glb`,
-            modelUsdz: models === null ? "" : `/models/${slug}.usdz`,
-          }),
-          !draft && choice.email,
-        ),
-      },
+      { path: `src/content/paintings/${slug}.md`, blob: content },
       { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
       ...extra.files,
     ];
@@ -1299,7 +1413,10 @@ async function saveNew(draft: boolean): Promise<void> {
     }
     const translation = await finishTranslation(translating);
     if (translation !== null) files.push(translation);
-    rememberUpload(upload);
+    const sent = { ...upload, content };
+    sentPhoto = photoGen;
+    pendingUpload = sent;
+    saveBackup();
     try {
       await api.commitFiles(
         draft ? `Save draft: ${fields.title}` : `Add painting: ${fields.title}`,
@@ -1308,10 +1425,10 @@ async function saveNew(draft: boolean): Promise<void> {
         { [`src/content/paintings/${slug}.md`]: null },
       );
     } catch (err) {
-      if (await recoverUpload(upload)) return;
+      if (await recoverUpload(sent, fields, draft)) return;
       throw err;
     }
-    rememberUpload(null);
+    pendingUpload = null;
     buzz();
     const priceCents = Math.round(fields.price * 100);
     const alerts = !draft && choice.email ? announcementNote : "";
@@ -1438,6 +1555,82 @@ async function buildEditedFiles(
   };
 }
 
+/** An upload found after a lost response is an edit too. Use the same
+ * photo, translation, model and exact-file checks in both rooms. */
+async function commitEdits(
+  mdPath: string,
+  base: { content: string; parsed: ParsedPainting },
+  edits: PaintingEdits,
+  extra: ReturnType<typeof details.changes>,
+  replacePhoto: boolean,
+  retry?: PendingUpload,
+): Promise<string | null> {
+  let previewNote: string | null = null;
+  const translating = startTranslation(mdPath, edits);
+  const imageFile =
+    base.parsed.image === "" ? `${stemOf(mdPath)}.jpg` : base.parsed.image;
+  const files: Array<{ path: string; blob: Blob | string }> = [];
+  if (replacePhoto && preparedBlob !== null) {
+    // New photo: build its models and commit everything together.
+    const models = await modelBlobs({
+      widthIn: measurement(edits.widthIn),
+      heightIn: measurement(edits.heightIn),
+      depthIn: measurement(edits.depthIn),
+    });
+    // Named after the painting's file, which never changes, not its
+    // title: after a rename, a new painting with the old title would
+    // otherwise overwrite these.
+    const stem = stemOf(mdPath);
+    const glbRef =
+      base.parsed.modelGlb !== ""
+        ? base.parsed.modelGlb
+        : `/models/${stem}.glb`;
+    const usdzRef =
+      base.parsed.modelUsdz !== ""
+        ? base.parsed.modelUsdz
+        : `/models/${stem}.usdz`;
+    files.push(
+      {
+        path: mdPath,
+        blob: patchPainting(base.content, {
+          ...edits,
+          modelGlb: models === null ? "" : glbRef,
+          modelUsdz: models === null ? "" : usdzRef,
+        }),
+      },
+      { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
+    );
+    if (models === null && edits.widthIn && edits.heightIn)
+      previewNote = retryPreview;
+    if (models !== null) {
+      const stem = (ref: string): string => ref.replace(/^\/models\//, "");
+      files.push(
+        { path: `public/models/${stem(glbRef)}`, blob: models.glb },
+        { path: `public/models/${stem(usdzRef)}`, blob: models.usdz },
+      );
+    }
+  } else {
+    const rebuilt = await buildEditedFiles(mdPath, base, edits);
+    files.push(...rebuilt.files);
+    previewNote = rebuilt.note;
+  }
+  const translation = await finishTranslation(translating);
+  if (translation !== null) files.push(translation);
+  if (retry) {
+    const md = files.find((file) => file.path === mdPath)?.blob;
+    if (typeof md !== "string") throw new Error("Missing painting details.");
+    pendingUpload = { ...retry, content: md, before: base.content };
+    saveBackup();
+  }
+  await api.commitFiles(
+    `Edit painting: ${edits.title}`,
+    [...files, ...extra.files],
+    extra.deletes,
+    { [mdPath]: base.content },
+  );
+  return previewNote;
+}
+
 /** Saves the open painting. A new photo replaces the file in place, so
  * links keep working. */
 async function saveEdit(
@@ -1480,7 +1673,6 @@ async function saveEdit(
     return;
   }
   setStatus(draft ? "Saving draft…" : "Saving… (live in a few minutes)");
-  let previewNote: string | null = null;
   try {
     // The latest copy in git, not the one from when the room opened: a sale
     // or another save may have landed since.
@@ -1499,16 +1691,7 @@ async function saveEdit(
         "This painting's publishing status changed. Reload it before saving.",
       );
     if (draft && !validSchedule(merged.publishOn)) return;
-    const translating = startTranslation(mdPath, {
-      ...fields,
-      title: merged.title,
-      description: merged.description,
-      alt: merged.alt,
-      medium: merged.medium,
-    });
-    const imageFile =
-      base.parsed.image === "" ? `${slug}.jpg` : base.parsed.image;
-    const files: Array<{ path: string; blob: Blob | string }> = [];
+    if (!confirmOverwrites(base.parsed, merged)) return;
     const extra = details.changes(base.parsed.detailPhotos);
     const edits: PaintingEdits = {
       ...extra.edits,
@@ -1522,57 +1705,12 @@ async function saveEdit(
         merged.title,
       ),
     };
-    if (photoReplaced && preparedBlob !== null) {
-      // New photo: build its models and commit everything together.
-      const models = await modelBlobs({
-        widthIn: measurement(merged.widthIn),
-        heightIn: measurement(merged.heightIn),
-        depthIn: measurement(merged.depthIn),
-      });
-      // Named after the painting's file, which never changes, not its
-      // title: after a rename, a new painting with the old title would
-      // otherwise overwrite these.
-      const stem = stemOf(mdPath);
-      const glbRef =
-        base.parsed.modelGlb !== ""
-          ? base.parsed.modelGlb
-          : `/models/${stem}.glb`;
-      const usdzRef =
-        base.parsed.modelUsdz !== ""
-          ? base.parsed.modelUsdz
-          : `/models/${stem}.usdz`;
-      files.push(
-        {
-          path: mdPath,
-          blob: patchPainting(base.content, {
-            ...edits,
-            modelGlb: models === null ? "" : glbRef,
-            modelUsdz: models === null ? "" : usdzRef,
-          }),
-        },
-        { path: `src/content/paintings/${imageFile}`, blob: preparedBlob },
-      );
-      if (models === null && merged.widthIn && merged.heightIn)
-        previewNote = retryPreview;
-      if (models !== null) {
-        const stem = (ref: string): string => ref.replace(/^\/models\//, "");
-        files.push(
-          { path: `public/models/${stem(glbRef)}`, blob: models.glb },
-          { path: `public/models/${stem(usdzRef)}`, blob: models.usdz },
-        );
-      }
-    } else {
-      const rebuilt = await buildEditedFiles(mdPath, base, edits);
-      files.push(...rebuilt.files);
-      previewNote = rebuilt.note;
-    }
-    const translation = await finishTranslation(translating);
-    if (translation !== null) files.push(translation);
-    await api.commitFiles(
-      `Edit painting: ${merged.title}`,
-      [...files, ...extra.files],
-      extra.deletes,
-      { [mdPath]: base.content },
+    const previewNote = await commitEdits(
+      mdPath,
+      base,
+      edits,
+      extra,
+      photoReplaced,
     );
     buzz();
     const saved = draft
@@ -1682,12 +1820,24 @@ async function suggestPhoto(): Promise<Blob | null> {
   return res.ok ? await res.blob() : null;
 }
 
+// An idea belongs to one photo. Keep words she typed or edited herself.
+let automaticAlt = false;
+function clearSuggestions(replacing: boolean): void {
+  const out = maybe("de-suggest-out");
+  if (out) out.hidden = true;
+  const status = maybe("de-suggest-status");
+  if (status) status.textContent = "";
+  if (replacing && automaticAlt) fillField("de-alt", "");
+}
+
 /** Writing helper: title, description, and alt text ideas from the photo.
  * Shown only when the server has its key. Nothing is filled in until she
  * taps an idea, except alt text when that field is still empty. */
 function initSuggest(runRoom: number): void {
   const box = maybe("de-suggest");
   if (box === null) return;
+  automaticAlt = false;
+  $("de-alt").addEventListener("input", () => (automaticAlt = false));
   void api.suggestEnabled().then((on) => {
     if (runRoom !== roomGen || !box.isConnected) return;
     box.hidden = !on;
@@ -1699,8 +1849,15 @@ function initSuggest(runRoom: number): void {
   };
   go.addEventListener("click", () => {
     void (async () => {
+      if (!(await photoSettled())) return;
+      const gen = uploadGen;
+      const current = () =>
+        runRoom === roomGen &&
+        gen === uploadGen &&
+        box.isConnected &&
+        !document.querySelector(".studio-toolbar [data-busy]");
       const photo = await suggestPhoto().catch(() => null);
-      if (runRoom !== roomGen || !box.isConnected) return;
+      if (!current() || go.disabled) return;
       if (photo === null) {
         say("Add a photo first — the helper works from the picture.");
         return;
@@ -1721,7 +1878,7 @@ function initSuggest(runRoom: number): void {
           heightIn,
           notes: $("de-suggest-notes").value.trim(),
         });
-        if (runRoom !== roomGen || !box.isConnected) return;
+        if (!current()) return;
         const titles = $("de-suggest-titles");
         titles.replaceChildren(
           ...ideas.titles.map((title) => {
@@ -1740,14 +1897,17 @@ function initSuggest(runRoom: number): void {
         $("de-suggest-desc").textContent = ideas.description;
         $("de-suggest-out").hidden = false;
         const altFilled = $("de-alt").value.trim() === "" && ideas.alt !== "";
-        if (altFilled) fillField("de-alt", ideas.alt);
+        if (altFilled) {
+          fillField("de-alt", ideas.alt);
+          automaticAlt = true;
+        }
         say(
           altFilled
             ? "Here are some ideas. The alt text is filled in too."
             : "Here are some ideas. Tap again for different ones.",
         );
       } catch (err) {
-        if (runRoom === roomGen && box.isConnected) say(errorMessage(err));
+        if (current()) say(errorMessage(err));
       } finally {
         if (runRoom === roomGen && go.isConnected) {
           go.disabled = false;
@@ -2002,14 +2162,9 @@ function initStudio(): void {
                 );
               const announce =
                 draft && alertChoice(latest.parsed.alertOnPublish).email;
-              if (
-                draft &&
-                !confirmPublish(
-                  mergedFields(latest.parsed, fields).title,
-                  announce,
-                )
-              )
-                return;
+              const merged = mergedFields(latest.parsed, fields);
+              if (!confirmOverwrites(latest.parsed, merged)) return;
+              if (draft && !confirmPublish(merged.title, announce)) return;
               setStatus(draft ? "Publishing…" : "Unpublishing…");
               const previewNote = await patchFlipDraft(
                 mdPath,

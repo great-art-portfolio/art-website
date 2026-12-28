@@ -23,9 +23,40 @@ export const backupTextFields = [
   "d",
   "publishOn",
 ] as const;
-export type RoomBackup = Partial<
-  Record<(typeof backupTextFields)[number], string>
-> & {
+type TextValues = Partial<Record<(typeof backupTextFields)[number], string>>;
+// Keep the destination with the form so choosing to restore a backup
+// after a crash also restores its retry protection.
+export interface PendingUpload {
+  slug: string;
+  id: string;
+  content?: string;
+  before?: string;
+}
+
+export function readUpload(saved: unknown): PendingUpload | null {
+  if (
+    !saved ||
+    typeof saved !== "object" ||
+    !("slug" in saved) ||
+    typeof saved.slug !== "string" ||
+    !/^[a-z0-9-]+$/.test(saved.slug) ||
+    !("id" in saved) ||
+    typeof saved.id !== "string" ||
+    !saved.id
+  )
+    return null;
+  const upload: PendingUpload = { slug: saved.slug, id: saved.id };
+  if ("content" in saved && typeof saved.content === "string")
+    upload.content = saved.content;
+  if ("before" in saved && typeof saved.before === "string")
+    upload.before = saved.before;
+  return upload;
+}
+
+export type RoomBackup = TextValues & {
+  /** What she saw before editing, even if a reload brings a newer build. */
+  original?: TextValues;
+  upload?: PendingUpload;
   sold?: boolean;
   email?: boolean;
   savedAt: number;
@@ -47,9 +78,17 @@ export function readBackup(raw: string | null, now: number): RoomBackup | null {
   if (typeof savedAt !== "number" || now - savedAt > AUTOSAVE_MAX_AGE_MS)
     return null;
   const backup: RoomBackup = { savedAt };
+  const upload = readUpload(rec["upload"]);
+  if (upload) backup.upload = upload;
+  const original = rec["original"];
   for (const key of backupTextFields) {
     const value = rec[key];
-    if (typeof value === "string") backup[key] = value;
+    if (typeof value !== "string") continue;
+    backup[key] = value;
+    if (original && typeof original === "object") {
+      const before = (original as Record<string, unknown>)[key];
+      if (typeof before === "string") (backup.original ??= {})[key] = before;
+    }
   }
   if (typeof rec["sold"] === "boolean") backup.sold = rec["sold"];
   if (typeof rec["email"] === "boolean") backup.email = rec["email"];

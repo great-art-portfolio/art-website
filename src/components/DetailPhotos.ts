@@ -121,22 +121,34 @@ export function editDetails(report: (msg: string) => void) {
       if (list.isConnected) render();
     }
   });
+  const diff = (saved: string[], kept: string[]) => ({
+    edits: saved.join() === kept.join() ? {} : { detailPhotos: kept },
+    files: photos.flatMap((p) =>
+      p.blob && !saved.includes(p.name)
+        ? [{ path: path(p.name), blob: p.blob }]
+        : [],
+    ),
+    deletes: saved.filter((name) => !kept.includes(name)).map(path),
+  });
   return {
     modified,
     preparing: () => preparing,
+    // After a reload the file inputs are empty. Preserve the photos from
+    // the first save and append only genuinely new ones.
+    forRetry(saved: string[], sameRoom: boolean) {
+      const kept = sameRoom ? names() : [...new Set([...saved, ...names()])];
+      if (kept.length > limit)
+        throw new Error(
+          "Too many extra photos. Check the saved painting first.",
+        );
+      return diff(saved, kept);
+    },
     changes(latest: string[] = []) {
       if (modified() && original.join() !== latest.join())
         throw new Error(
           "The extra photos changed since you opened this painting. Reload it before changing them.",
         );
-      const kept = names();
-      return {
-        edits: modified() ? { detailPhotos: kept } : {},
-        files: photos.flatMap((p) =>
-          p.blob ? [{ path: path(p.name), blob: p.blob }] : [],
-        ),
-        deletes: original.filter((name) => !kept.includes(name)).map(path),
-      };
+      return diff(original, names());
     },
   };
 }
