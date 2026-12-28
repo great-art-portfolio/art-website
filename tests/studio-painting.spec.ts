@@ -117,6 +117,12 @@ test("a restored partial price cannot silently replace a later save in another t
   await context.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
+  // Scrolling to Save can otherwise start a WebGL renderer in each tab.
+  // Exercise the real form and autosave without waiting on either preview.
+  await stubPreviewRenderer(page);
+  await context.route("**/api/translate", (route) =>
+    route.fulfill({ json: { langs: {} } }),
+  );
   await context.route("**/api/commit*", async (route) => {
     const req = route.request();
     if (req.method() === "GET")
@@ -143,15 +149,19 @@ test("a restored partial price cannot silently replace a later save in another t
     )
     .toBe(true);
   const other = await context.newPage();
+  await stubPreviewRenderer(other);
   await other.goto(room);
   // The browser dismisses an unanswered recovery prompt.
   await expect(other.locator("#de-price")).toHaveValue("125");
   other.once("dialog", (dialog) => dialog.accept());
   await other.reload();
   await expect(other.locator("#de-price")).toHaveValue("2");
+  await page.bringToFront();
   await page.locator("#de-price").fill("250");
   await page.locator("#de-save").click();
+  await expect.poll(() => current).toContain("price: 250.00");
   await expect(page).toHaveURL(/\/admin\/?$/);
+  await other.bringToFront();
   await other.locator("#de-medium").fill("Oil on canvas");
   other.once("dialog", async (dialog) => {
     expect(dialog.message()).toContain("$250 CAD");
