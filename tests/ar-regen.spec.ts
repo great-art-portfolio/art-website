@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { unzipSync, strFromU8 } from "fflate";
+import { parsePainting } from "../src/lib/painting-edit";
+import { assertGlb, assertUsdz } from "./model-checks";
 import { paintingFiles, stubPreviewRenderer } from "./painting-fixtures";
 
 /**
@@ -126,25 +127,21 @@ for (const [action, painting] of [
     expect(posted?.files.map((f) => f.path).sort()).toEqual(
       [mdPath, ...paths].sort(),
     );
-    const md = mdBody(posted, mdPath);
-    expect(md).toMatch(/^widthIn: 21$/m);
-    if (painting === winterLight) expect(md).toMatch(/^heightIn: 14$/m);
-    expect(md).toContain(`image: "${photo}"`);
-    expect(md).toContain(`modelGlb: "/models/${stem}.glb"`);
-    expect(md).toContain(`modelUsdz: "/models/${stem}.usdz"`);
+    const saved = parsePainting(mdBody(posted, mdPath));
+    if (!saved) throw new Error("Missing saved painting");
+    expect(saved).toMatchObject({
+      widthIn: "21",
+      heightIn: painting === winterLight ? "14" : "12",
+      depthIn: painting === winterLight ? "" : "1",
+      image: photo,
+      modelGlb: `/models/${stem}.glb`,
+      modelUsdz: `/models/${stem}.usdz`,
+    });
     for (const modelPath of paths) {
       const blob = posted?.files.find((f) => f.path === modelPath);
       const bytes = Buffer.from(blob?.contentBase64 ?? "", "base64");
-      expect(bytes.length).toBeGreaterThan(10_000);
-      if (modelPath.endsWith(".glb")) {
-        expect(bytes.toString("ascii", 0, 4)).toBe("glTF");
-      } else {
-        const scene = unzipSync(bytes)["model.usda"];
-        if (!scene) throw new Error("Missing Quick Look scene");
-        expect(strFromU8(scene)).not.toMatch(
-          /preliminary:(?:anchoring|planeAnchoring):/,
-        );
-      }
+      if (modelPath.endsWith(".glb")) assertGlb(bytes, saved);
+      else assertUsdz(bytes);
     }
   });
 }
