@@ -206,9 +206,10 @@ tail`), and never throws. `event` is a stable dotted key
   silent and say so in a comment.
 - Every inquiry is saved to the D1 `inquiries` table before it's emailed.
 - Retention: log rows older than 90 days are trimmed as new ones arrive.
-- New tables need a migration in `migrations/` and a line in both
-  `db:migrate` scripts; apply it to the remote D1 before merging code that
-  writes to it.
+- Add new schema changes as numbered files after `0009_gallery.sql` in
+  `migrations/`. Wrangler tracks applied files in `d1_migrations`. Run
+  `pnpm db:migrate:local` first and `pnpm db:migrate` before merging code
+  that needs the change. Never replay the retired 0001–0008 scripts.
 
 ## Taste (non-negotiable)
 

@@ -110,7 +110,7 @@ First-time Cloudflare provisioning:
 
 ```sh
 pnpm wrangler d1 create art-gallery-db   # paste id into wrangler.toml
-pnpm db:migrate                         # applies migrations/0001..0008 on remote D1
+pnpm db:migrate                         # applies only pending migrations on remote D1
 ```
 
 Git publishing (so `/admin` can save paintings + banner) uses a GitHub
