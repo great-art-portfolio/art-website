@@ -1899,33 +1899,38 @@ function init(): void {
       ): void => {
         window.clearTimeout(qrTimer);
         qrTimer = 0;
-        if (igCard === null) return;
-        if (next === null) {
-          qrGen++;
-          renderedQrUrl = "";
-          if (igQr !== null) igQr.innerHTML = "";
-          igCard.hidden = true;
-          return;
-        }
-        if (igCardLink instanceof HTMLAnchorElement) {
-          igCardLink.href = next.url;
-          igCardLink.textContent = next.handle;
-        }
-        igCard.hidden = false;
-        if (igQr === null) return;
-        if (next.url === renderedQrUrl && igQr.querySelector("svg") !== null) {
-          return;
-        }
+        // Invalidate in-flight renders now, including during the debounce.
+        const gen = ++qrGen;
+        if (igCard === null || igQr === null) return;
+        const ready =
+          next !== null &&
+          next.url === renderedQrUrl &&
+          igQr.querySelector("svg") !== null;
+        igCard.hidden = !ready;
+        if (igPrintBtn instanceof HTMLButtonElement)
+          igPrintBtn.disabled = !ready;
+        if (next === null || ready) return;
         const renderNow = (): void => {
-          const gen = ++qrGen;
           void import("../lib/qr")
             .then(({ paintedQrSvg }) => {
               if (gen !== qrGen || !igQr.isConnected) return;
               igQr.innerHTML = paintedQrSvg(next.url);
               renderedQrUrl = next.url;
+              if (igCardLink instanceof HTMLAnchorElement) {
+                igCardLink.href = next.url;
+                igCardLink.textContent = next.handle;
+              }
+              igCard.hidden = false;
+              if (igPrintBtn instanceof HTMLButtonElement)
+                igPrintBtn.disabled = false;
             })
             .catch((err: unknown) => {
+              if (gen !== qrGen || !igQr.isConnected) return;
               reportError("studio.ig_qr_failed", err);
+              setStatus(
+                "Couldn’t prepare the Instagram code. Reload the page to try again.",
+                true,
+              );
             });
         };
         if (debounce) {
@@ -2018,6 +2023,7 @@ function init(): void {
       };
 
       const setBusy = (busy: boolean): void => {
+        if (igInput instanceof HTMLInputElement) igInput.disabled = busy;
         if (igSave instanceof HTMLButtonElement) igSave.disabled = busy;
         if (igRemove instanceof HTMLButtonElement) igRemove.disabled = busy;
         if (igCancel instanceof HTMLButtonElement) igCancel.disabled = busy;
@@ -2157,6 +2163,8 @@ function init(): void {
 
       if (igPrintBtn !== null) {
         igPrintBtn.addEventListener("click", () => {
+          if (igCard?.hidden !== false || renderedQrUrl !== previewIg?.url)
+            return;
           printWith([{ el: main, name: "printing-ig" }]);
         });
       }

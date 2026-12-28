@@ -12,7 +12,11 @@ import {
   readTextFile,
   type RepoFile,
 } from "../_lib/github";
-import { eligibleTrash, scheduleError } from "../../src/lib/painting-edit";
+import {
+  eligibleTrash,
+  scheduleError,
+  unversionedReplacement,
+} from "../../src/lib/painting-edit";
 import type { AppEnv } from "../_lib/env";
 import { badRequest, githubFailure, json, requireAdmin } from "../_lib/http";
 import { parseCommitBody } from "../_lib/validation";
@@ -141,6 +145,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   for (const path of deletePaths) files.push({ path, deleted: true });
   const removals = deletePaths.filter((path) => /\.md$/i.test(path));
   const paintings = files.filter((f) => "text" in f && /\.md$/i.test(f.path));
+  const uploads = files.filter((f) => "base64" in f);
   const changed = () =>
     json(
       {
@@ -165,6 +170,8 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         expected === undefined ||
         (await readTextFile(config, path, parent)) !== expected
       )
+        return changed();
+      if (unversionedReplacement(expected, item.text, uploads))
         return changed();
       const problem = scheduleError(expected, item.text);
       if (problem) return badRequest(problem);

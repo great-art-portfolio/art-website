@@ -12,7 +12,11 @@ import {
  * tests can drive them with a temp dir and no socket.
  */
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { eligibleTrash, scheduleError } from "../src/lib/painting-edit.ts";
+import {
+  eligibleTrash,
+  scheduleError,
+  unversionedReplacement,
+} from "../src/lib/painting-edit.ts";
 import { dirname, resolve, sep } from "node:path";
 
 /** Repo path of the homepage banner. An empty file hides it. */
@@ -198,6 +202,11 @@ export function createStudioDevApi(root) {
             { status: 409 },
           );
         const after = bytes.toString("utf8");
+        if (unversionedReplacement(current, after, inputs))
+          return json(
+            { error: "Reload this painting before replacing its photo." },
+            { status: 409 },
+          );
         const problem = scheduleError(current, after);
         if (problem) return json({ error: problem }, { status: 400 });
         changes.push({ path: input.path, before: current, after });

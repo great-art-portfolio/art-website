@@ -7,6 +7,7 @@ import { MESSAGE_LIMIT } from "../lib/inquiry";
 import { modelUrl } from "../lib/model-files";
 import Favourite from "./Favourite.astro";
 import { publicPaintings } from "../lib/collection";
+import { parseSlugHistory } from "../lib/painting-edit";
 import { sizeFor } from "../lib/dims";
 import { paintingWordsIn } from "../i18n/content";
 import type { ImageMetadata } from "astro";
@@ -36,6 +37,7 @@ export interface PaintingDetailData {
   depthIn: string;
   /** Absent in draft mode, where the upload tile replaces the photo. */
   image?: ImageMetadata;
+  photoVersion?: string;
   detailPhotos?: { name: string; photo: ImageMetadata }[] | undefined;
   modelGlb: string;
   modelUsdz: string;
@@ -133,6 +135,23 @@ const ordered = collection
 const index = ordered.findIndex(
   (p) => slugifyTitle(p.data.title) === data.slug,
 );
+// A legacy label and today's direct link can have the exact same URL.
+// Keep the current painting here and offer the earlier listing by name.
+const earlierListings = ordered.flatMap((p) => {
+  const slug = slugifyTitle(p.data.title);
+  if (
+    slug === data.slug ||
+    !parseSlugHistory(p.data.slugHistory ?? "").includes(data.slug)
+  )
+    return [];
+  const { title } = paintingWordsIn(locale, p.filePath ?? "", {
+    title: p.data.title,
+    description: p.body ?? "",
+    alt: p.data.alt,
+    medium: p.data.medium ?? "",
+  });
+  return [{ title, href: localePath(locale, `/paintings/${slug}`) }];
+});
 function neighbour(step: number) {
   const item = ordered[(index + step + ordered.length) % ordered.length];
   return item && index >= 0 && ordered.length > 1
@@ -188,6 +207,7 @@ const comparisons = room
   data-usdz={usdz}
   data-alt={data.alt}
   data-md-path={data.mdPath}
+  data-photo-version={data.photoVersion}
   data-slug={data.slug}
   data-draft={data.draft ? "1" : ""}
 >
@@ -928,6 +948,13 @@ const comparisons = room
           ) : (
             <p class="price-note">{s.painting.priceOnRequest}</p>
           )}
+          {earlierListings.map(({ title, href }) => (
+            <p class="earlier-listing">
+              <a href={href}>
+                {title} <span aria-hidden="true">→</span>
+              </a>
+            </p>
+          ))}
           {data.meta !== "" && (
             <p class="art-meta">
               {data.meta}
@@ -2235,6 +2262,18 @@ const comparisons = room
     font-size: 0.95rem;
     color: var(--muted);
     margin: 0.75rem 0 0;
+  }
+  .earlier-listing {
+    margin: 0.85rem 0 0;
+    font-weight: 600;
+  }
+  .earlier-listing a {
+    color: var(--accent);
+    text-underline-offset: 0.2em;
+    transition: color 180ms ease;
+  }
+  .earlier-listing a:hover {
+    color: var(--ink);
   }
   .sold-note {
     display: inline-block;

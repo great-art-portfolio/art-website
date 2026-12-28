@@ -334,6 +334,9 @@ function sayShare(msg: string, toast = false): void {
 
 /** URL of the displayed photo, honoring srcset, or "" when there's none. */
 function sharePhotoUrl(): string {
+  if (photoReady !== null || photoError !== "" || refixPending) return "";
+  // currentSrc may still describe the old picture until the next paint.
+  if (lastPreviewUrl !== null) return lastPreviewUrl;
   const img = document.querySelector("#photo-wrap img");
   if (!(img instanceof HTMLImageElement)) return "";
   return img.currentSrc === "" ? img.src : img.currentSrc;
@@ -512,6 +515,40 @@ function showPhoto(
   const meta = maybe("de-photo-meta");
   if (meta !== null)
     meta.textContent = `${width} × ${height} px · ${size} upload`;
+}
+
+/** A replacement can reach the repo before Pages has rebuilt its picture.
+ * Display that JPEG without queuing a new upload or marking the room dirty. */
+async function refreshSavedPhoto(
+  main: HTMLElement,
+  saved: ParsedPainting,
+): Promise<boolean> {
+  const version = saved.photoVersion || saved.uploadId;
+  if (
+    version === (main.dataset.photoVersion ?? "") ||
+    photoReplaced ||
+    photoReady !== null
+  )
+    return true;
+  const gen = uploadGen;
+  try {
+    const blob = await api.getPhoto(`src/content/paintings/${saved.image}`);
+    if (!blob) throw new Error("Missing saved photo");
+    const img = await loadImageFile(blobToFile(blob, saved.image, blob.type));
+    if (gen !== uploadGen || !main.isConnected) return true;
+    loadedImage = img;
+    lastPreviewUrl = URL.createObjectURL(blob);
+    showPhoto(lastPreviewUrl, img.naturalWidth, img.naturalHeight, blob.size);
+    return true;
+  } catch (err) {
+    if (gen !== uploadGen || !main.isConnected) return true;
+    reportError("studio.photo_refresh_failed", err);
+    setStatus(
+      "The new photo couldn’t load. Reopen the painting before sharing it.",
+      true,
+    );
+    return false;
+  }
 }
 
 /** The photo Crop & adjust works on: the one she just chose, else (in
@@ -1662,6 +1699,7 @@ async function commitEdits(
         path: mdPath,
         blob: patchPainting(base.content, {
           ...edits,
+          photoVersion: crypto.randomUUID(),
           modelGlb: models === null ? "" : glbRef,
           modelUsdz: models === null ? "" : usdzRef,
         }),
@@ -1754,6 +1792,15 @@ async function saveEdit(
     const base = { content: latest.content, parsed: latest.parsed };
     if (base.parsed.trash)
       throw new Error("This painting is in Trash. Restore it before editing.");
+    if (
+      photoReplaced &&
+      (base.parsed.image !== baseRes.parsed.image ||
+        base.parsed.uploadId !== baseRes.parsed.uploadId ||
+        base.parsed.photoVersion !== baseRes.parsed.photoVersion)
+    )
+      throw new Error(
+        "The saved photo has changed. Your changes weren’t saved. Reopen the painting to check the new photo before editing it.",
+      );
     const choice = alertChoice(base.parsed.alertOnPublish);
     const merged = mergedFields(base.parsed, fields);
     if (draft !== base.parsed.draft)
@@ -2146,7 +2193,9 @@ function initStudio(): void {
     if (runRoom !== roomGen || !main.isConnected) return;
     if (baseRes.ok) {
       refreshSavedFields(baseRes.parsed);
-      // Keep the share actions hidden until the saved sale and price are known.
+      if (!(await refreshSavedPhoto(main, baseRes.parsed))) return;
+      if (runRoom !== roomGen || !main.isConnected) return;
+      // Keep sharing hidden until the caption and photo are both current.
       if (!baseRes.parsed.draft && !baseRes.parsed.trash) initShare();
       return;
     }

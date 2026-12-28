@@ -12,6 +12,8 @@ import { fillDraft, stubPreviewRenderer } from "./painting-fixtures";
 // Each room uses a fresh browser context. Share these tests across the
 // existing workers so one worker isn't left running every upload and save.
 test.describe.configure({ mode: "parallel" });
+// Keep WebKit's photo and commit requests inside the studio route mocks.
+test.use({ serviceWorkers: "block" });
 
 test("new drafts start private and require details and a photo to publish", async ({
   page,
@@ -826,6 +828,75 @@ test("delete asks in a modal, never on one tap", async ({ page }) => {
   await page.clock.fastForward(1500);
   await expect(yes).toBeEnabled();
   await expect(yes).toHaveText("Move to trash");
+});
+
+test("an open crop cannot overwrite a replacement and sharing uses the saved JPEG before rebuild", async ({
+  page,
+  context,
+}) => {
+  const dir = "tests/fixtures/site/content/paintings/";
+  const md = "src/content/paintings/1943x1967.md";
+  let current = readFileSync(dir + "1943x1967.md", "utf8");
+  let photo = readFileSync(dir + "1943x1967.jpg");
+  let writes = 0;
+  await context.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await context.route("**/api/photo*", (route) =>
+    route.fulfill({ contentType: "image/jpeg", body: photo }),
+  );
+  await context.route("**/api/translate", (route) =>
+    route.fulfill({ json: { langs: {} } }),
+  );
+  await context.route("**/api/commit*", async (route) => {
+    const req = route.request();
+    if (req.method() === "GET")
+      return route.fulfill({ json: { content: current } });
+    if (req.method() === "PUT") return route.fulfill({ json: { files: [] } });
+    const body: PaintingCommit = req.postDataJSON();
+    current = committedText(body, md);
+    const jpg = body.files.find((f) => f.path.endsWith("/1943x1967.jpg"));
+    if (!jpg) throw new Error("Missing replacement photo");
+    photo = Buffer.from(jpg.contentBase64, "base64");
+    writes++;
+    return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+  });
+  const other = await context.newPage();
+  const room = "/admin/paintings/first-thaw";
+  await Promise.all(
+    [page, other].map(async (tab) => {
+      await stubPreviewRenderer(tab);
+      await tab.goto(room);
+      await expect(tab.locator("#de-share")).toBeVisible();
+    }),
+  );
+  await page.bringToFront();
+  await page.locator("#de-fix").click();
+  await page.locator("#pf-whole").click();
+  await page.locator("#pf-bright").press("ArrowRight");
+  await other.bringToFront();
+  await other.locator("#de-replace-file").setInputFiles(dir + "2122x2118.jpg");
+  await other.locator("#de-save").click();
+  await expect(other).toHaveURL(/\/admin\/?$/, { timeout: 15_000 });
+  expect(current).toMatch(/^photoVersion: ".+"$/m);
+  await page.bringToFront();
+  await page.locator("#pf-done").click();
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-status")).toContainText(
+    "saved photo has changed",
+  );
+  expect(writes).toBe(1);
+  // The static room still contains the original responsive picture.
+  await other.bringToFront();
+  await other.goto(room);
+  await expect(other.locator("#de-share")).toBeVisible();
+  await expect(other.locator("#photo-wrap img")).toHaveAttribute(
+    "src",
+    /^blob:/,
+  );
+  const download = other.waitForEvent("download");
+  await other.locator("#de-share-photo").click();
+  expect(readFileSync(await (await download).path()).equals(photo)).toBe(true);
 });
 
 test("edit room replace swaps the framed photo", async ({ page }) => {

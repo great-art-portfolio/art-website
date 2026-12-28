@@ -18,6 +18,7 @@ export interface ParsedPainting {
   alertOnPublish: string;
   announcementId: string;
   uploadId: string;
+  photoVersion: string;
   /** Previous slugs that still resolve after a rename ("a, b", "" when
    * none). */
   slugHistory: string;
@@ -64,6 +65,7 @@ export interface PaintingEdits {
   alertOnPublish?: string;
   /** A history string sets the previous slugs, and "" clears them. */
   slugHistory?: string | undefined;
+  photoVersion?: string;
   /** The day it went live ("YYYY-MM-DD"); undefined leaves the date. */
   dateAdded?: string;
   /** Set after an AR rebuild. When omitted, existing refs are kept. */
@@ -88,6 +90,25 @@ function inFront(md: string, edit: (front: string) => string): string {
   if (m === null) return md;
   const [whole, open = "", front = "", close = ""] = m;
   return open + edit(front) + close + md.slice(whole.length);
+}
+
+/** An older studio tab can still send a replacement with unchanged markdown.
+ * Require a new version in the same commit so the markdown check protects
+ * the photo and models too. Initial uploads already use create-only saves. */
+export function unversionedReplacement(
+  before: string | null,
+  after: string,
+  files: readonly { path: string }[],
+): boolean {
+  if (before === null) return false;
+  const saved = parsePainting(before);
+  if (
+    !saved?.image ||
+    !files.some((f) => f.path === `src/content/paintings/${saved.image}`)
+  )
+    return false;
+  const version = parsePainting(after)?.photoVersion;
+  return !version || version === saved.photoVersion;
 }
 
 /** A whole frontmatter line for `key`, with its line break. */
@@ -157,6 +178,7 @@ export function parsePainting(md: string): ParsedPainting | null {
     alertOnPublish: formatAlerts(parseAlerts(data["alertOnPublish"] ?? "")),
     announcementId: data["announcementId"] ?? "",
     uploadId: data["uploadId"] ?? "",
+    photoVersion: data["photoVersion"] ?? "",
     slugHistory: formatSlugHistory(parseSlugHistory(data["slugHistory"] ?? "")),
     trash: (data["trash"] ?? "false").trim() === "true",
     trashedAt: (data["trashedAt"] ?? "").trim(),
@@ -436,6 +458,8 @@ export function patchPainting(md: string, edits: PaintingEdits): string {
         : patchKey(next, "alertOnPublish", yamlQuote(alerts));
   }
   // Same set-or-clear handling as publishOn.
+  if (edits.photoVersion !== undefined)
+    next = patchKey(next, "photoVersion", yamlQuote(edits.photoVersion));
   if (edits.slugHistory !== undefined) {
     const history = formatSlugHistory(parseSlugHistory(edits.slugHistory));
     if (history === "") {

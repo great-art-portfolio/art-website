@@ -46,6 +46,8 @@ const paintings = defineCollection({
       alertOnPublish: z.string().optional(),
       announcementId: z.string().optional(),
       uploadId: z.string().optional(),
+      // Changes with each in-place replacement, even if the name stays put.
+      photoVersion: z.string().optional(),
       // Previous slugs after renames, as a quoted "a, b" list. Each gets an
       // alias page with a canonical link to the current slug.
       slugHistory: z.string().optional(),

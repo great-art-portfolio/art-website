@@ -64,6 +64,30 @@ const post = (body) =>
   });
 
 describe("POST /api/commit", () => {
+  it("requires a fresh photo version when replacing the main image in place", async () => {
+    const path = "src/content/paintings/lake.md";
+    const md = (version) =>
+      `---\ntitle: Lake\nimage: lake.jpg\n${version ? `photoVersion: "${version}"\n` : ""}---\n`;
+    for (const [old, next, status] of [
+      ["", "", 409],
+      ["", "a", 201],
+      ["a", "a", 409],
+      ["a", "b", 201],
+    ]) {
+      const content = md(old);
+      const calls = stubGitHub({ content });
+      const res = await post({
+        message: "Adjust photo",
+        expected: { [path]: content },
+        files: [
+          { path, contentBase64: b64(md(next)) },
+          { path: path.replace(".md", ".jpg"), contentBase64: b64("photo") },
+        ],
+      });
+      assert.equal(res.status, status);
+      assert.equal(calls.updates, status === 201 ? 1 : 0);
+    }
+  });
   it("rejects old tabs introducing a due date or rescheduling while unpublishing", async () => {
     const path = "src/content/paintings/lake.md";
     const md = (draft, date = "") =>

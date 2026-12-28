@@ -9,11 +9,13 @@ import instagramRaw from "../../content/instagram.txt?raw";
 import { readInstagram } from "../../lib/instagram";
 import {
   ARTIST_NAME,
+  SITE_URL,
   compareGalleryOrder,
   isPublished,
   slugifyTitle,
 } from "../../lib/site";
-import { paintedQrSvg, paintingPageUrl } from "../../lib/qr";
+import { paintedQrSvg } from "../../lib/qr";
+import { paintingLabelPath } from "../../lib/painting-label";
 
 const bakedInstagram = readInstagram(instagramRaw);
 const igOwner =
@@ -36,7 +38,7 @@ const cards = [...byOrder.filter((p) => !p.data.sold)];
 for (const p of byOrder.filter((p) => p.data.sold)) cards.push(p);
 const codes = cards.map((p) => {
   const slug = slugifyTitle(p.data.title);
-  const url = paintingPageUrl(slug);
+  const url = SITE_URL + paintingLabelPath(p.filePath ?? p.id, p.data.uploadId);
   return {
     slug,
     title: p.data.title,

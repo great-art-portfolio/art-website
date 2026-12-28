@@ -187,6 +187,12 @@ for (const [state, p] of [
 
     if (p.sold) {
       await expect(page.locator(".sold-note")).toBeVisible();
+      // The older listing's early labels still reach the sold painting.
+      if (p.slug === "after-rain")
+        await expect(page.locator(".earlier-listing a")).toHaveAttribute(
+          "href",
+          "/paintings/night-reeds",
+        );
       await expect(page.locator("#buy-box")).toHaveCount(0);
       await expect(page.locator("#inquiry-form")).toHaveCount(0);
       await expect(

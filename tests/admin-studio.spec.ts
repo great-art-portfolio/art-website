@@ -13,6 +13,9 @@ import {
 // Each case has its own browser context and mocks. Let the existing
 // worker pool distribute the long confirmation and animation checks.
 test.describe.configure({ mode: "parallel" });
+// WebKit can send saves past the route mocks once the service worker takes
+// control. The real worker skips studio/API requests. Gallery tests cover it.
+test.use({ serviceWorkers: "block" });
 
 /**
  * Stateful commit stub. Commits rewrite files and deletes remove them, so
@@ -1221,9 +1224,14 @@ test("each published painting gets a QR card and printing selects only its card"
     const card = page.locator(`.qr-card[id="qr-${p.slug}"]`);
     await expect(card).toBeVisible();
     await expect(card.locator(".qr-code svg")).toBeAttached();
-    await expect(card.locator(".qr-url")).toHaveText(
-      `https://barbart.ca/paintings/${p.slug}`,
-    );
+    const link = new URL(await card.locator(".qr-url").innerText());
+    expect(link.origin).toBe("https://barbart.ca");
+    expect(link.pathname).toMatch(/^\/q\/[a-f0-9]{16}$/);
+    const redirect = await page.request.get(link.pathname, { maxRedirects: 0 });
+    expect(redirect.status()).toBe(302);
+    expect(
+      new URL(redirect.headers()["location"] ?? "", redirect.url()).pathname,
+    ).toBe(`/paintings/${p.slug}`);
   }
   const first = page.locator(".qr-card").first();
   await first.locator(".qr-print-one").click();
@@ -1366,11 +1374,29 @@ test("qr codes page prints the artist plaque and downloads a 5x7 PDF with option
   await page.locator("#plaque-ig-edit").click();
   await expect(igForm).toBeVisible();
   await expect(igInput).toHaveValue("@Barbara.Straka");
-  await igInput.fill("@someoneelse");
+  const prior = await page.locator("#plaque-ig-qr").innerHTML();
+  // Check immediately in the same event, before the debounce can fire.
+  const printable = await igInput.evaluate((input: HTMLInputElement) => {
+    input.value = "@someoneelse";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return (
+      document.querySelector<HTMLButtonElement>("#plaque-ig-print")
+        ?.disabled === false
+    );
+  });
+  expect(printable).toBe(false);
+  await expect(page.locator("#plaque-ig-print")).toBeEnabled();
+  await expect(page.locator("#plaque-ig-card-link")).toHaveText("@someoneelse");
+  expect(await page.locator("#plaque-ig-qr").innerHTML()).not.toBe(prior);
   await igInput.press("Escape");
   await expect(igForm).toBeHidden();
   await expect(igSaved).toBeVisible();
   await expect(igPreview).toHaveText("Instagram: @Barbara.Straka");
+  await expect(page.locator("#plaque-ig-card-link")).toHaveText(
+    "@Barbara.Straka",
+  );
+  await expect(igCard).toBeVisible();
+  expect(await page.locator("#plaque-ig-qr").innerHTML()).toBe(prior);
 
   // Remove clears everything and brings back Add Instagram.
   await page.locator("#plaque-ig-remove").click();
@@ -1392,6 +1418,10 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   page,
 }) => {
   let repoInstagram = "";
+  let finishSave = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    finishSave = resolve;
+  });
   const commits: Array<{
     message: string;
     files: Array<{ path: string; contentBase64: string }>;
@@ -1422,6 +1452,7 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
         (f) => f.path === "src/content/instagram.txt",
       );
       if (igFile !== undefined) {
+        await waiting;
         repoInstagram = Buffer.from(igFile.contentBase64, "base64").toString(
           "utf8",
         );
@@ -1439,6 +1470,11 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   await page.locator("#plaque-ig-add").click();
   await page.locator("#plaque-ig-input").fill("@barbarastraka");
   await page.locator("#plaque-ig-save").click();
+  try {
+    await expect(page.locator("#plaque-ig-input")).toBeDisabled();
+  } finally {
+    finishSave();
+  }
 
   await expect(page.locator("#plaque-ig-saved")).toBeVisible();
   await expect(page.locator("#plaque-ig-add")).toBeHidden();

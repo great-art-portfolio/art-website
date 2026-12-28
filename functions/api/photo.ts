@@ -30,7 +30,10 @@ export const onRequestGet: PagesFunction<AppEnv> = async (context) => {
     const ext = (path.split(".").pop() ?? "jpg").toLowerCase();
     // Streamed straight through: no copy, no Worker CPU spent on bytes.
     return new Response(raw.body, {
-      headers: { "Content-Type": IMAGE_TYPE[ext] ?? "image/jpeg" },
+      headers: {
+        "Content-Type": IMAGE_TYPE[ext] ?? "image/jpeg",
+        "Cache-Control": "private, no-store",
+      },
     });
   } catch (err) {
     return githubFailure(err, undefined, {

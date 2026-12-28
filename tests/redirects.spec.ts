@@ -29,7 +29,7 @@ test("legacy painting and studio links redirect permanently", async ({
 test("painting links answer directly, with no slash redirect", async ({
   request,
 }) => {
-  // Cards, QR codes, and shares all use /paintings/x. Built as folders,
+  // Cards and shares use /paintings/x. Built as folders,
   // every one of them bounced through a 308 to /paintings/x/.
   for (const path of ["/paintings/first-thaw", "/privacy", "/offline"]) {
     const res = await request.get(path, { maxRedirects: 0 });

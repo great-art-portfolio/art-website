@@ -44,6 +44,7 @@ const data: PaintingDetailData = {
   depthIn:
     painting.data.depthIn === undefined ? "" : String(painting.data.depthIn),
   image: painting.data.image,
+  photoVersion: painting.data.photoVersion ?? painting.data.uploadId ?? "",
   detailPhotos: painting.data.detailPhotos,
   modelGlb: painting.data.modelGlb ?? "",
   modelUsdz: painting.data.modelUsdz ?? "",

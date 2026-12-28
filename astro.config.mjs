@@ -24,8 +24,21 @@ export default defineConfig({
             if (path && !existsSync(new URL(path.slice(1) + ".html", dir)))
               fallback.add(path + " /#collection 302");
           }
-          if (fallback.size)
-            writeFileSync(file, rules + "\n" + [...fallback].join("\n") + "\n");
+          // A permanent redirect would stick to the first title a phone
+          // scanned. Rebuild temporary redirects from published work only.
+          const { paintings } = JSON.parse(
+            readFileSync(new URL("catalog.json", dir), "utf8"),
+          );
+          const labels = new Map();
+          for (const { labelPath, slug } of paintings) {
+            if (labels.has(labelPath))
+              throw new Error(`Duplicate printed label: ${labelPath}`);
+            labels.set(labelPath, `${labelPath} /paintings/${slug} 302`);
+          }
+          writeFileSync(
+            file,
+            rules + "\n" + [...fallback, ...labels.values()].join("\n") + "\n",
+          );
         },
       },
     },

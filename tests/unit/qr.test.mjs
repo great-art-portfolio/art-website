@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import sharp from "sharp";
 import { paintedQrSvg, paintingPageUrl, qrSvg } from "../../src/lib/qr.ts";
+import { paintingLabelPath } from "../../src/lib/painting-label.ts";
+
+it("keeps printed links with their upload when a filename is reused", () => {
+  const first = paintingLabelPath("item.md", "abc");
+  assert.equal(first, paintingLabelPath("renamed.md", "abc"));
+  assert.notEqual(first, paintingLabelPath("item.md", "def"));
+  assert.notEqual(first, paintingLabelPath("item.md"));
+});
 
 async function scanRasterSvg(svg, px, bg = "#ffffff") {
   const pad = 20;
@@ -33,6 +41,7 @@ for (const [style, render] of [
     const longSlug =
       "a-very-long-painting-title-about-the-prairie-in-winter-light";
     for (const [url, expected] of [
+      ["https://barbart.ca" + paintingLabelPath("1943x1967.md")],
       [
         paintingPageUrl("night-reeds"),
         "https://barbart.ca/paintings/night-reeds",
