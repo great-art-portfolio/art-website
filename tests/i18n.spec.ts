@@ -73,6 +73,12 @@ test("a French privacy question stays separate from the next inquiry with its En
   await contact.click();
   const form = page.locator("#inquiry-form");
   await expect(form.getByRole("heading")).toHaveText("Confidentialité");
+  // Switch using the suggested language, then switch back with the menu.
+  await page.locator("#lang-offer-go").click();
+  await expect(form.getByRole("heading")).toHaveText("Privacy");
+  await page.locator(".lang-pick summary").click();
+  await page.locator(".lang-pick [data-lang=fr]").click();
+  await expect(form.getByRole("heading")).toHaveText("Confidentialité");
   await expect(form.locator('input[name="name"]')).toBeInViewport();
   await expect(form.locator(".ship-note")).toHaveCount(0);
   await expect(form.locator("textarea")).not.toHaveAttribute("placeholder");

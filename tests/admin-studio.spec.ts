@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import {
   drafts,
   fillDraft,
@@ -532,6 +532,77 @@ test("collection asks her to sign in again when the API refuses", async ({
   );
   await expect(page.locator("#edit-list")).not.toContainText("token");
   await expect(page.locator("#collection-refresh")).toBeVisible();
+});
+
+test("an older dashboard response cannot move a sold painting back to Available", async ({
+  page,
+}) => {
+  const name = "1943x1967.md";
+  const before = paintingFiles[name];
+  if (!before) throw new Error("Missing First Thaw fixture");
+  const sold = before
+    .replace("sold: false", "sold: true")
+    .replace("price: 125.00", "price: 220.00");
+  await stubPaintingFiles(page, { [name]: sold });
+  const first: Route[] = [];
+  await page.route(
+    "**/api/commit*1943x1967.md*",
+    (route) => {
+      first.push(route);
+    },
+    { times: 1 },
+  );
+  await page.goto("/admin");
+  await expect.poll(() => first.length).toBe(1);
+  await page.locator('a.nav-cta[href="/admin/paintings/new"]').first().click();
+  await expect(page.locator("#main")).toHaveAttribute(
+    "data-studio-wired",
+    /draft/,
+  );
+  await page.locator(".crumbs a").first().click();
+  const row = page
+    .locator('[data-group="sold"] .row-card')
+    .filter({ hasText: "First Thaw" });
+  await expect(row).toContainText("$220 CAD");
+  // Let the first request finish after the new dashboard has rendered.
+  await first[0]?.fulfill({ json: { content: before } });
+  await page.waitForLoadState("networkidle");
+  await expect(row).toContainText("$220 CAD");
+  await expect(
+    page
+      .locator('[data-group="available"] .row-card')
+      .filter({ hasText: "First Thaw" }),
+  ).toHaveCount(0);
+});
+
+test("language choices stay in sync with the save in progress", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const saves: Route[] = [];
+  await page.route("**/api/commit*", (route) => {
+    saves.push(route);
+  });
+  await page.goto("/admin/guide");
+  const french = page.locator("#lang-choices input[value=fr]");
+  const spanish = page.locator("#lang-choices input[value=es]");
+  await french.uncheck();
+  await page.locator("#lang-save").click();
+  await expect.poll(() => saves.length).toBe(1);
+  await expect(spanish).toBeDisabled();
+  const file = saves[0]?.request().postDataJSON().files[0];
+  const codes = JSON.parse(
+    Buffer.from(file.contentBase64, "base64").toString(),
+  ).languages;
+  expect(codes).toContain("es");
+  expect(codes).not.toContain("fr");
+  await saves[0]?.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+  await expect(page.locator("#admin-status")).toContainText("Saved");
+  await expect(spanish).toBeEnabled();
+  await spanish.uncheck();
+  await expect(page.locator("#admin-status")).toBeEmpty();
 });
 
 test("the collection works before counts arrive and updates without replacing photos", async ({
@@ -1532,6 +1603,10 @@ test("the email list shows everyone and adds or removes in plain words", async (
     },
   ];
   const posts: Array<Record<string, string>> = [];
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route("**/api/collectors*", async (route) => {
     const req = route.request();
     if (req.method() === "GET") {
@@ -1545,6 +1620,7 @@ test("the email list shows everyone and adds or removes in plain words", async (
     }
     const body = req.postDataJSON() as Record<string, string>;
     posts.push(body);
+    if (body["action"] === "invite") await hold;
     if (body["action"] === "remove")
       people = people.filter((p) => p.email !== body["email"]);
     await route.fulfill({
@@ -1566,6 +1642,10 @@ test("the email list shows everyone and adds or removes in plain words", async (
 
   await page.locator("#list-add-email").fill("new@resend.dev");
   await page.locator("#list-add-send").click();
+  await expect.poll(() => posts.length).toBe(1);
+  await expect(page.locator("#list-add-email")).not.toBeEditable();
+  release();
+  await expect(page.locator("#list-add-email")).toBeEditable();
   await expect(page.locator("#list-status")).toHaveText(
     "Sent. new@resend.dev joins when they tap the link in that email.",
   );

@@ -624,9 +624,11 @@ const offers = Object.fromEntries(
         let busy = false;
         const setBusy = (next = false) => {
           busy = next;
+          input.readOnly = next;
           if (submitBtn !== null) submitBtn.disabled = next;
           if (leave !== null) leave.disabled = next;
         };
+        input.addEventListener("input", () => notifySay(hint, ""));
         form.addEventListener("submit", (e) => {
           e.preventDefault();
           if (busy) return;
@@ -651,49 +653,40 @@ const offers = Object.fromEntries(
                 }),
               }),
             )
-            .then((res) => {
+            .then(async (res) => {
               if (res.ok) {
-                res
-                  .json()
-                  .then((data) => {
-                    const d =
-                      data !== null && typeof data === "object" ? data : null;
-                    if (
-                      d !== null &&
-                      "devConfirmUrl" in d &&
-                      typeof d.devConfirmUrl === "string" &&
-                      d.devConfirmUrl !== ""
-                    ) {
-                      // Dev mock list only. Show the confirm link so the
-                      // loop can be finished locally. notifySay animates
-                      // the wrapper in, then the text is replaced with the
-                      // link. It's sticky so it doesn't fade before use.
-                      notifySay(hint, "open the confirm page", true);
-                      hint.textContent = "";
-                      const go = document.createElement("a");
-                      go.href = d.devConfirmUrl;
-                      go.textContent = "open the confirm page";
-                      go.dataset.astroReload = "";
-                      go.addEventListener("click", (e) => {
-                        e.stopPropagation();
-                      });
-                      hint.appendChild(go);
-                    } else if (
-                      d !== null &&
-                      "emailed" in d &&
-                      d.emailed === false
-                    ) {
-                      // Saved, but the confirm email didn't go out (the
-                      // server logged why): don't promise an email.
-                      notifySay(hint, notifyMsg("failed"));
-                    } else {
-                      notifySay(hint, notifyMsg("checkInbox"));
-                    }
-                  })
-                  .catch(() => {
-                    notifySay(hint, notifyMsg("checkInbox"));
-                  });
+                const d = await res.json();
+                if (
+                  !d ||
+                  typeof d !== "object" ||
+                  ("emailed" in d && d.emailed === false)
+                ) {
+                  notifySay(hint, notifyMsg("failed"));
+                  return;
+                }
                 input.value = "";
+                if (
+                  "devConfirmUrl" in d &&
+                  typeof d.devConfirmUrl === "string" &&
+                  d.devConfirmUrl !== ""
+                ) {
+                  // Dev mock list only. Show the confirm link so the
+                  // loop can be finished locally. notifySay animates
+                  // the wrapper in, then the text is replaced with the
+                  // link. It's sticky so it doesn't fade before use.
+                  notifySay(hint, "open the confirm page", true);
+                  hint.textContent = "";
+                  const go = document.createElement("a");
+                  go.href = d.devConfirmUrl;
+                  go.textContent = "open the confirm page";
+                  go.dataset.astroReload = "";
+                  go.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                  });
+                  hint.appendChild(go);
+                } else {
+                  notifySay(hint, notifyMsg("checkInbox"));
+                }
               } else if (res.status === 403) {
                 notifySay(hint, notifyMsg("finishCheck"));
               } else if (res.status === 400) {
@@ -863,11 +856,17 @@ const offers = Object.fromEntries(
         if (!(box instanceof HTMLElement) || box.dataset.wired === "1") return;
         box.dataset.wired = "1";
         const current = box.dataset.locale ?? "en";
+        // A privacy question uses the painting form without its sales topic.
+        // Keep that choice on both the language menu and the suggested link.
+        const privacy =
+          location.hash === "#inquiry-form" &&
+          document.getElementById("inquiry-form") !== null;
         for (const a of document.querySelectorAll(".lang-pick a[data-lang]")) {
-          if (a instanceof HTMLElement)
-            a.addEventListener("click", () =>
-              rememberLanguage(a.dataset.lang ?? ""),
-            );
+          if (!(a instanceof HTMLAnchorElement)) continue;
+          if (privacy) a.hash = location.hash;
+          a.addEventListener("click", () =>
+            rememberLanguage(a.dataset.lang ?? ""),
+          );
         }
         const offers = readJsonMap(box.dataset.offers);
         const saved = savedLanguage();
@@ -887,6 +886,7 @@ const offers = Object.fromEntries(
           if (!(go instanceof HTMLAnchorElement) || no === null) return;
           go.textContent = `${offer.text} →`;
           go.href = offer.href;
+          if (privacy) go.hash = location.hash;
           go.lang = code;
           no.textContent = offer.no;
           no.lang = code;

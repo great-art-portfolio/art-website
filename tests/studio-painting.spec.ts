@@ -1199,9 +1199,15 @@ test("a save keeps git's newer values for the fields she didn't touch", async ({
     .replace("sold: false", 'sold: true\nsoldSession: "cs_live_1"')
     .replace(/\n---\n\n[\s\S]*$/, "\n---\n\nHer newer words.\n");
   let saved = "";
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await stubPreviewRenderer(page);
   await page.route("**/api/commit*", async (route) => {
     const req = route.request();
     if (req.method() === "GET") {
+      await hold;
       await route.fulfill({ json: { content: newer } });
     } else if (req.method() === "PUT") {
       await route.fulfill({ json: { files: [] } });
@@ -1229,10 +1235,19 @@ test("a save keeps git's newer values for the fields she didn't touch", async ({
     "data-studio-wired",
     /edit/,
   );
-  // The form still shows the build's values.
-  await expect(page.locator("#de-price")).toHaveValue("125");
-  await expect(page.locator("#de-sold")).not.toBeChecked();
+  // Only the deployed values are available until the file arrives.
+  await expect(page.locator("#de-share")).toBeHidden();
   await page.locator("#de-medium").fill("Acrylic on canvas");
+  release();
+  await expect(page.locator("#de-share")).toBeVisible();
+  await expect(page.locator("#de-price")).toHaveValue("180");
+  await expect(page.locator("#de-sold")).toBeChecked();
+  await expect(page.locator("#de-desc")).toHaveValue("Her newer words.");
+  await expect(page.locator("#de-medium")).toHaveValue("Acrylic on canvas");
+  await expect(page.locator("#de-share-text")).toHaveValue(
+    /^Sold — “First Thaw”/,
+  );
+  await expect(page.locator("#de-share-text")).not.toHaveValue(/CAD/);
   await page.locator("#de-save").click();
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 25_000 });
   expect(saved).toMatch(/^medium: "Acrylic on canvas"$/m);

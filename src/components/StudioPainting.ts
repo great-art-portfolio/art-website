@@ -1025,6 +1025,49 @@ const backupIds = {
 
 let originals: RoomBackup["original"];
 
+const editFields = [
+  ["title", "title", "Title"],
+  ["price", "price", "Price"],
+  ["medium", "medium", "Medium"],
+  ["alt", "alt", "Alt text"],
+  ["desc", "description", "Description"],
+  ["w", "widthIn", "Width"],
+  ["h", "heightIn", "Height"],
+  ["d", "depthIn", "Depth"],
+  ["publishOn", "publishOn", "Publish date"],
+] as const;
+
+/** The file may be newer than the deployed editor. Refresh the values and
+ * their baselines together so a later save still recognises untouched fields.
+ * Restored changes and typing while the file loaded stay hers. */
+function refreshSavedFields(fresh: ParsedPainting): void {
+  for (const [field, key] of editFields) {
+    const id = backupIds[field];
+    const input = maybe(id);
+    if (
+      !input ||
+      input.validity.badInput ||
+      (field === "publishOn" ? dateEdited : edited(id))
+    )
+      continue;
+    const raw = fresh[key];
+    const value =
+      input.type === "number" && raw !== "" ? String(Number(raw)) : raw;
+    if (input.value === value) continue;
+    input.defaultValue = value;
+    input.value = value;
+  }
+  if (!edited("de-sold")) {
+    const sold = $("de-sold");
+    sold.defaultChecked = fresh.sold;
+    sold.checked = fresh.sold;
+  }
+  const email = maybe("de-notify-email");
+  if (email && !emailEdited)
+    email.checked = parseAlerts(fresh.alertOnPublish).email;
+  refreshPreview();
+}
+
 /** A restored field can be older than both the page and the file loaded
  * on entry. Only ask about a field edited in both copies. */
 function confirmOverwrites(
@@ -1032,17 +1075,7 @@ function confirmOverwrites(
   mine: ReturnType<typeof mergedFields>,
 ): boolean {
   const changes: string[] = [];
-  for (const [field, key, label] of [
-    ["title", "title", "Title"],
-    ["price", "price", "Price"],
-    ["medium", "medium", "Medium"],
-    ["alt", "alt", "Alt text"],
-    ["desc", "description", "Description"],
-    ["w", "widthIn", "Width"],
-    ["h", "heightIn", "Height"],
-    ["d", "depthIn", "Depth"],
-    ["publishOn", "publishOn", "Publish date"],
-  ] as const) {
+  for (const [field, key, label] of editFields) {
     const input = maybe(backupIds[field]);
     if (!input || mine[key] === fresh[key]) continue;
     const normalize = (s: string) =>
@@ -2007,7 +2040,6 @@ function initStudio(): void {
     emailEdited = true;
     saveBackup();
   });
-  initShare();
   initSuggest(runRoom);
   for (const id of [
     "de-title",
@@ -2112,34 +2144,31 @@ function initStudio(): void {
   });
   void basePromise.then(async (baseRes) => {
     if (runRoom !== roomGen || !main.isConnected) return;
-    // A draft remembers its email choice with or without a date.
-    if (baseRes.ok && draft) {
-      // The deployed page may predate her last schedule change.
-      if (!dateEdited) {
-        const date = $("de-publish-on");
-        date.defaultValue = baseRes.parsed.publishOn;
-        date.value = baseRes.parsed.publishOn;
-      }
-      const saved = parseAlerts(baseRes.parsed.alertOnPublish);
-      const email = maybe("de-notify-email");
-      if (email !== null && !emailEdited) email.checked = saved.email;
+    if (baseRes.ok) {
+      refreshSavedFields(baseRes.parsed);
+      // Keep the share actions hidden until the saved sale and price are known.
+      if (!baseRes.parsed.draft && !baseRes.parsed.trash) initShare();
+      return;
     }
-    if (!baseRes.ok && !(await useOverlayMode())) {
-      if (runRoom !== roomGen || !main.isConnected) return;
-      if (baseRes.err !== null) {
-        reportError("studio.edit_load_failed", baseRes.err);
-      }
-      setStatus(
-        baseRes.err !== null
-          ? errorMessage(baseRes.err)
-          : "Couldn't load this painting's file.",
-        true,
-      );
-      // `as const` lets maybe() resolve each id to HTMLButtonElement.
-      for (const id of ["de-save", "de-visibility", "de-del"] as const) {
-        const b = maybe(id);
-        if (b !== null) b.disabled = true;
-      }
+    const practice = await useOverlayMode();
+    if (runRoom !== roomGen || !main.isConnected) return;
+    if (practice) {
+      initShare();
+      return;
+    }
+    if (baseRes.err !== null) {
+      reportError("studio.edit_load_failed", baseRes.err);
+    }
+    setStatus(
+      baseRes.err !== null
+        ? errorMessage(baseRes.err)
+        : "Couldn't load this painting's file.",
+      true,
+    );
+    // `as const` lets maybe() resolve each id to HTMLButtonElement.
+    for (const id of ["de-save", "de-visibility", "de-del"] as const) {
+      const b = maybe(id);
+      if (b !== null) b.disabled = true;
     }
   });
   maybe("de-save")?.addEventListener(

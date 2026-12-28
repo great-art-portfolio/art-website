@@ -226,9 +226,10 @@ test("a failed resize hides stale models and a plain save retries with the lates
   const size = { widthIn: "21", heightIn: "12", depthIn: "" };
   expect(parsePainting(md)).toMatchObject(size);
 
-  // The site has not rebuilt yet. The untouched form still shows 12 and 1.
+  // The deployed page still has 12 and 1, but the editor reads the saved size.
   await open();
-  await expect(page.locator("#de-w")).toHaveValue("12");
+  await expect(page.locator("#de-w")).toHaveValue(size.widthIn);
+  await expect(page.locator("#de-d")).toHaveValue(size.depthIn);
   await page.locator("#de-save").click();
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 30_000 });
   const retried = api.posted();

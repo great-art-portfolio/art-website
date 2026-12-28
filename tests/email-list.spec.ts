@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 
 /**
  * Email-list behavior without a Resend key includes setup errors, forged
@@ -65,6 +65,35 @@ test("confirmation and goodbye pages explain invalid or missing links", async ({
   await expect(page.locator("#email-token-say")).toContainText(
     "needs its link",
   );
+});
+
+test("the list answers for the address submitted, including when leaving", async ({
+  page,
+}) => {
+  const pending: Route[] = [];
+  await page.route("**/api/collectors", (route) => {
+    pending.push(route);
+  });
+  await page.goto("/");
+  await page.locator("#notify-nav").click();
+  const email = page.locator("#notify-email");
+  const hint = page.locator("#notify-status");
+  for (const [i, button] of [
+    "#notify-email-form button[type=submit]",
+    "#notify-email-leave",
+  ].entries()) {
+    await email.fill("visitor@local.test");
+    await expect(hint).toBeEmpty();
+    await page.locator(button).click();
+    await expect.poll(() => pending.length).toBe(i + 1);
+    await expect(email).not.toBeEditable();
+    await pending[i]?.fulfill({ json: { ok: true, emailed: true } });
+    await expect(hint).toContainText(
+      i === 0 ? "Check your inbox" : "off the list",
+    );
+    await expect(email).toBeEditable();
+    await expect(email).toHaveValue("");
+  }
 });
 
 test("dev confirm link visits instead of copying", async ({ page }) => {

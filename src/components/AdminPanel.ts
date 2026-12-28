@@ -1019,23 +1019,9 @@ async function confirmPurge(
  * is re-read first so a stale row can't publish something already live,
  * trashed, or rescheduled. If the commit fails, the drafts stay as they were.
  */
-/** A scheduled-publish pass under way: a second refresh (a restore tapped
- * while the list loads) skips its own, so nothing publishes or emails
- * twice. */
-let publishingDue = false;
-
-async function publishDueRows(rows: LocalPainting[]): Promise<LocalPainting[]> {
-  if (publishingDue) return rows;
-  publishingDue = true;
-  try {
-    return await publishDueRowsNow(rows);
-  } finally {
-    publishingDue = false;
-  }
-}
-
-async function publishDueRowsNow(
+async function publishDueRows(
   rows: LocalPainting[],
+  active: () => boolean,
 ): Promise<LocalPainting[]> {
   const today = todayKey();
   const due = rows.filter(
@@ -1051,6 +1037,7 @@ async function publishDueRowsNow(
   let hasAlerts = false;
   for (const r of due) {
     const content = await api.getPaintingFile(r.mdPath);
+    if (!active()) return rows;
     if (content === null) continue;
     const parsed = parsePainting(content);
     if (parsed === null || !parsed.draft || parsed.trash) continue;
@@ -1072,6 +1059,7 @@ async function publishDueRowsNow(
       [],
       expected,
     );
+    if (!active()) return rows;
     const sent = hasAlerts
       ? " Your email list will be notified once the pages are live."
       : "";
@@ -1277,9 +1265,10 @@ function wireRowDelete(): void {
 async function showCollectionLoadError(
   err: unknown,
   list: HTMLElement,
+  active: () => boolean,
 ): Promise<void> {
   const retry = maybe("collection-refresh");
-  if (!list.isConnected || retry === null) return;
+  if (!active() || retry === null) return;
   // GitHub refused the site's key: say so, not "check the connection".
   if (err instanceof ApiError && err.status === 503) {
     const note = document.createElement("p");
@@ -1298,7 +1287,9 @@ async function showCollectionLoadError(
   // No publishing backend in local dev. Fall back to the list baked into
   // the page plus practice edits.
   if (isLocalPreview() && renderLocalCollection()) return;
-  if (await apiReachable()) {
+  const reachable = await apiReachable();
+  if (!active()) return;
+  if (reachable) {
     // The API is up but the request failed. A bad token was handled above.
     list.innerHTML =
       '<p class="list-plain">Couldn\'t load the collection — check the connection, then tap Retry.</p>';
@@ -1310,17 +1301,31 @@ async function showCollectionLoadError(
   retry.hidden = false;
 }
 
+// A retry or a return to the dashboard can finish before an earlier read.
+// Only the latest visit and request may replace the list or start cleanup.
+let collectionGen = 0;
+let publishingDue: Promise<LocalPainting[]> | undefined;
 async function refreshCollection(cleanup = true): Promise<void> {
-  const list = $("edit-list");
+  const list = maybe("edit-list");
+  if (!list) return;
+  const gen = ++collectionGen;
+  const active = () => gen === collectionGen && list.isConnected;
+  // A scheduled publication may already have been submitted. Read its
+  // result from the files instead of starting a second publication.
+  if (publishingDue) {
+    await publishingDue.catch(() => undefined);
+    if (!active()) return;
+  }
   let files: string[];
   try {
     files = (await api.listPaintingFiles()).filter((f) => f.endsWith(".md"));
+    if (!active()) return;
     $("collection-refresh").hidden = true;
     const note = $("key-note");
     note.textContent = keyWarning(publishingKeyExpiry(), todayKey());
     note.hidden = note.textContent === "";
   } catch (err) {
-    await showCollectionLoadError(err, list);
+    await showCollectionLoadError(err, list, active);
     return;
   }
   if (files.length === 0) {
@@ -1343,9 +1348,10 @@ async function refreshCollection(cleanup = true): Promise<void> {
       })),
     );
   } catch (err) {
-    await showCollectionLoadError(err, list);
+    await showCollectionLoadError(err, list, active);
     return;
   }
+  if (!active()) return;
   const rows: LocalPainting[] = [];
   for (const { f, content } of contents) {
     const mdPath = `src/content/paintings/${f}`;
@@ -1384,6 +1390,7 @@ async function refreshCollection(cleanup = true): Promise<void> {
   if (old.length) {
     try {
       const cleared = await purgeRows(old, "automatic");
+      if (!active()) return;
       // Refresh stale rows once without attempting another purge.
       if (cleared !== old.length) return refreshCollection(false);
       live = rows.filter((r) => !old.includes(r));
@@ -1391,18 +1398,26 @@ async function refreshCollection(cleanup = true): Promise<void> {
         `Cleared ${cleared === 1 ? "1 painting" : `${cleared} paintings`} trashed over 30 days ago.`,
       );
     } catch (err: unknown) {
+      if (!active()) return;
       if (err instanceof ApiError && err.status === 409)
         return refreshCollection(false);
       setStatus(errorMessage(err), true);
     }
   }
   try {
-    if (cleanup) live = await publishDueRows(live);
+    if (cleanup) {
+      publishingDue = publishDueRows(live, active);
+      live = await publishingDue;
+    }
   } catch (err: unknown) {
+    if (!active()) return;
     if (err instanceof ApiError && err.status === 409)
       return refreshCollection(false);
     setStatus(errorMessage(err), true);
+  } finally {
+    publishingDue = undefined;
   }
+  if (!active()) return;
   for (const row of live)
     row.building = !row.trash && !pageReady(row, builtPages?.get(row.mdPath));
   renderRows(live);
@@ -1415,49 +1430,52 @@ async function refreshCollection(cleanup = true): Promise<void> {
 function wireLanguageChoices(): void {
   const box = document.getElementById("lang-choices");
   const save = maybeButton("lang-save");
-  if (box === null || save === null || save.dataset.wired === "1") return;
+  if (
+    !(box instanceof HTMLFieldSetElement) ||
+    !save ||
+    save.dataset.wired === "1"
+  )
+    return;
   save.dataset.wired = "1";
-  save.addEventListener("click", () => {
-    const codes = [...box.querySelectorAll("input[type=checkbox]")]
-      .filter((i): i is HTMLInputElement => i instanceof HTMLInputElement)
-      .filter((i) => i.checked)
-      .map((i) => i.value);
+  box.addEventListener("change", () => setStatus(""));
+  save.addEventListener("click", async () => {
+    const codes = [
+      ...box.querySelectorAll<HTMLInputElement>(
+        'input[type="checkbox"]:checked',
+      ),
+    ].map((i) => i.value);
     const n = codes.length;
-    save.disabled = true;
+    box.disabled = save.disabled = true;
     setStatus("Saving languages…");
-    void useOverlayMode()
-      .then((practice) => {
-        if (!practice) return saveLanguages(codes, n);
-        setStatus("Practice mode: languages only save on the live site.");
-        return undefined;
-      })
-      .finally(() => {
-        save.disabled = false;
-      });
-  });
-}
-
-function saveLanguages(codes: string[], n: number): Promise<void> {
-  return api
-    .commitFiles(
-      n === 0
-        ? "Site languages: English only"
-        : `Site languages: English and ${n} more`,
-      [
-        {
-          path: "src/content/languages.json",
-          blob: `${JSON.stringify({ languages: codes }, null, 2)}\n`,
-        },
-      ],
-    )
-    .then(() => {
-      setStatus(
+    try {
+      if (await useOverlayMode()) {
+        if (save.isConnected)
+          setStatus("Practice mode: languages only save on the live site.");
+        return;
+      }
+      await api.commitFiles(
         n === 0
-          ? "Saved — the site goes back to English only in a few minutes."
-          : "Saved — the language pages update in a few minutes. Open the Collection page afterwards and any new language gets its translations.",
+          ? "Site languages: English only"
+          : `Site languages: English and ${n} more`,
+        [
+          {
+            path: "src/content/languages.json",
+            blob: `${JSON.stringify({ languages: codes }, null, 2)}\n`,
+          },
+        ],
       );
-    })
-    .catch((err: unknown) => setStatus(errorMessage(err), true));
+      if (save.isConnected)
+        setStatus(
+          n === 0
+            ? "Saved — the site goes back to English only in a few minutes."
+            : "Saved — the language pages update in a few minutes. Open the Collection page afterwards and any new language gets its translations.",
+        );
+    } catch (err) {
+      if (save.isConnected) setStatus(errorMessage(err), true);
+    } finally {
+      box.disabled = save.disabled = false;
+    }
+  });
 }
 
 /** Done this session, so a dashboard revisit before the rebuild lands
@@ -2640,8 +2658,12 @@ function wireList(): void {
     draw();
   };
 
+  input.addEventListener("input", () => {
+    status.textContent = "";
+  });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (input.readOnly) return;
     const email = input.value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       say("That email doesn't look right — check it and try again.");
@@ -2651,6 +2673,7 @@ function wireList(): void {
     const btnEl = document.getElementById("list-add-send");
     const btn = btnEl instanceof HTMLButtonElement ? btnEl : null;
     if (btn !== null) btn.disabled = true;
+    input.readOnly = true;
     say("Sending…");
     api
       .inviteContact(email)
@@ -2672,6 +2695,7 @@ function wireList(): void {
         say(`Couldn't send it: ${errorMessage(err)}`);
       })
       .finally(() => {
+        input.readOnly = false;
         if (btn !== null) btn.disabled = false;
       });
   });
