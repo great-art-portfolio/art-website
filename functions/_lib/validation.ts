@@ -69,6 +69,7 @@ const catalogItemSchema = z.object({
   description: z.string().default(""),
   added: z.string().default(""),
   aliases: z.array(z.string()).default([]),
+  reusedSlugs: z.array(z.string()).default([]),
 });
 
 export type CatalogItem = z.infer<typeof catalogItemSchema>;

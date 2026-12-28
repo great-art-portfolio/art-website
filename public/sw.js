@@ -1,7 +1,7 @@
 /* Gallery service worker: offline shell, cached artwork, and outbox replay.
  * Bump the cache version whenever behavior changes.
  */
-const VERSION = "gallery-v6";
+const VERSION = "gallery-v7";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const CODE_CACHE = `${VERSION}-code`;
@@ -92,24 +92,34 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Pages are network-first with an offline fallback.
-  if (request.mode === "navigate") {
+  // Astro also fetches gallery and painting pages during in-site navigation.
+  // Keep one copy per public page, including visits through tagged links.
+  const artPage =
+    /^\/(?:[a-z]{2}\/?)?$/.test(url.pathname) ||
+    /^\/(?:[a-z]{2}\/)?paintings\/[a-z0-9-]+$/.test(url.pathname);
+  if (request.mode === "navigate" || (artPage && request.destination === "")) {
+    // Refresh the pinned homepage in place. A second copy in PAGE_CACHE
+    // could be shadowed by the install copy or evicted after 40 visits.
+    const pinned = PRECACHE.includes(url.pathname);
+    const name = pinned ? STATIC_CACHE : PAGE_CACHE;
+    const key = artPage || pinned ? url.pathname : request;
     event.respondWith(
       fetch(request)
         .then((res) => {
           if (!res.ok) return res;
           const copy = res.clone();
           event.waitUntil(
-            caches
-              .open(PAGE_CACHE)
-              .then((cache) => cache.put(request, copy))
-              .then(() => trim(PAGE_CACHE, PAGE_LIMIT)),
+            caches.open(name).then(async (cache) => {
+              await cache.put(key, copy);
+              if (!pinned) await trim(name, PAGE_LIMIT);
+            }),
           );
           return res;
         })
-        .catch(() =>
-          caches.match(request).then((hit) => hit ?? caches.match("/offline")),
-        ),
+        .catch(async () => {
+          const page = await (await caches.open(name)).match(key);
+          return page ?? caches.match("/offline");
+        }),
     );
   }
 });

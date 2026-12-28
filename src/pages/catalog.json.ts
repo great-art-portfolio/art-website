@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { getCollection } from "astro:content";
 import { getImage } from "astro:assets";
 import { SHARE_IMAGE } from "../lib/share-image";
+import { parseSlugHistory } from "../lib/painting-edit";
 import { isPublished, slugifyTitle } from "../lib/site";
 import { ENABLED } from "../i18n";
 
@@ -19,23 +20,27 @@ export const GET: APIRoute = async () => {
   // the painting pages. A print and its original can share an old slug.
   const claimed = new Set(paintings.map((p) => slugifyTitle(p.data.title)));
   const items = await Promise.all(
-    paintings.map(async (p) => ({
-      slug: slugifyTitle(p.data.title),
-      title: p.data.title,
-      priceCents: Math.round(p.data.price * 100),
-      sold: p.data.sold,
-      file: p.filePath ?? "",
-      announcementId: p.data.announcementId,
-      image: (await getImage({ src: p.data.image, ...SHARE_IMAGE })).src,
-      description: (p.body ?? "").trim(),
-      added: p.data.dateAdded.toISOString().slice(0, 10),
-      // Earlier slugs, so a page left open from before a rename still
-      // finds its painting.
-      aliases: (p.data.slugHistory ?? "")
-        .split(",")
-        .map((s) => s.trim().toLowerCase())
-        .filter((s) => s !== "" && !claimed.has(s)),
-    })),
+    paintings.map(async (p) => {
+      const slug = slugifyTitle(p.data.title);
+      const history = parseSlugHistory(p.data.slugHistory ?? "").filter(
+        (s) => s !== slug,
+      );
+      return {
+        slug,
+        title: p.data.title,
+        priceCents: Math.round(p.data.price * 100),
+        sold: p.data.sold,
+        file: p.filePath ?? "",
+        announcementId: p.data.announcementId,
+        image: (await getImage({ src: p.data.image, ...SHARE_IMAGE })).src,
+        description: (p.body ?? "").trim(),
+        added: p.data.dateAdded.toISOString().slice(0, 10),
+        aliases: history.filter((s) => !claimed.has(s)),
+        // Only old inquiries need these. A reused name must never route
+        // a buyer link or an email photo to the earlier painting.
+        reusedSlugs: history.filter((s) => claimed.has(s)),
+      };
+    }),
   );
   // The languages this build has pages for, so Functions only link there.
   return new Response(

@@ -198,7 +198,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
             ...note,
             topic: "painting",
             paintingTitle: painting.title,
-            priceCents: painting.sold ? 0 : painting.priceCents,
+            priceCents: painting.priceCents,
           },
     );
     if (!result.emailed && !result.pushed) {
@@ -227,18 +227,12 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   }
 };
 
-/** Only the catalog can supply a painting's title and price. Older saved
- * notes carry only the title, which must match. */
+/** Only the catalog can supply the title and price sent to the artist. */
 async function inquiryPainting(
   env: AppEnv,
   request: Request,
   body: Record<string, unknown>,
-): Promise<CatalogItem | Response> {
-  const slug = typeof body["slug"] === "string" ? body["slug"] : "";
-  const sentTitle =
-    typeof body["paintingTitle"] === "string"
-      ? body["paintingTitle"].trim()
-      : "";
+): Promise<Pick<CatalogItem, "slug" | "title" | "priceCents"> | Response> {
   let catalog: CatalogItem[] | null = null;
   try {
     const res = await env.ASSETS.fetch(
@@ -251,11 +245,60 @@ async function inquiryPainting(
   // A 5xx keeps the note in the outbox for another try.
   if (catalog === null)
     return serverError("Couldn't send just now — it will try again.");
-  return (
-    catalog.find(
-      (p) => slug !== "" && (p.slug === slug || p.aliases.includes(slug)),
-    ) ??
-    catalog.find((p) => sentTitle !== "" && p.title === sentTitle) ??
-    badRequest("That painting isn't on the site any more.")
-  );
+  const matches = inquiryMatches(catalog, body);
+  const painting = matches[0];
+  if (!painting) return badRequest("That painting isn't on the site any more.");
+  if (matches.length > 1) {
+    // Don't lose a genuine older message or guess which work it concerns.
+    // A separate key keeps it from suppressing an unambiguous inquiry.
+    return {
+      slug:
+        "/uncertain/" +
+        matches
+          .map((p) => p.slug)
+          .sort()
+          .join("/"),
+      title: matches.map((p) => p.title).join(" or "),
+      priceCents: 0,
+    };
+  }
+  return {
+    slug: painting.slug,
+    title: painting.title,
+    priceCents: painting.sold ? 0 : painting.priceCents,
+  };
+}
+
+function inquiryMatches(catalog: CatalogItem[], body: Record<string, unknown>) {
+  // Match the stable file in the public catalog only. If it disappeared,
+  // a different painting at its old address must never inherit the note.
+  if ("paintingFile" in body)
+    return catalog.filter(
+      (p) => p.file !== "" && p.file === body["paintingFile"],
+    );
+
+  // Older pages sent a slug or just an English title. A print and its
+  // original can have occupied the same URL at different times.
+  const title =
+    typeof body["paintingTitle"] === "string"
+      ? body["paintingTitle"].trim()
+      : "";
+  const slug = body["slug"];
+  const bySlug = (name: unknown) =>
+    catalog.filter(
+      (p) =>
+        typeof name === "string" &&
+        name !== "" &&
+        (p.slug === name ||
+          p.aliases.includes(name) ||
+          p.reusedSlugs.includes(name)),
+    );
+  let matches = bySlug(slug);
+  if (!matches.length && title)
+    matches = bySlug(catalog.find((p) => p.title === title)?.slug);
+  if (matches.length < 2) return matches;
+  // The old price is only a tie-breaker among documented owners of this
+  // URL. Never quote a browser-supplied amount in the notification.
+  const priced = matches.filter((p) => p.priceCents === body["priceCents"]);
+  return priced.length === 1 ? priced : matches;
 }

@@ -181,7 +181,7 @@ describe("public/sw.js", () => {
       await responsePromise;
       await Promise.all(waits);
     }
-    const codeEntries = stores.get("gallery-v6-code");
+    const codeEntries = stores.get("gallery-v7-code");
     assert.ok(codeEntries);
     assert.equal(codeEntries.size, 60);
     assert.equal(

@@ -1469,10 +1469,12 @@ const comparisons = room
         for (const field of fields) field.setAttribute("readonly", "");
         if (submitBtn !== null) submitBtn.disabled = true;
         say(status, pageMsg("sending"));
-        const { slug, title, priceCents } = readPageData();
+        // The file stays with the work even when another painting takes
+        // its old title before a queued inquiry gets through.
+        const { slug, title, priceCents, mdPath } = readPageData();
         const subject = privacy
           ? { topic: "privacy" }
-          : { slug, paintingTitle: title, priceCents };
+          : { paintingFile: mdPath, slug, paintingTitle: title, priceCents };
         const locale = document.getElementById("main")?.dataset.locale ?? "en";
         void inquiryToken()
           .then((turnstileToken) =>

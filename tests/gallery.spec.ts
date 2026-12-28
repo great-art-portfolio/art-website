@@ -476,8 +476,9 @@ test("guide drawer fades open and shut, every time", async ({ page }) => {
   );
 });
 
-test("service worker serves the worker script but never caches admin", async ({
+test("offline gallery keeps the last price seen online and never caches admin", async ({
   page,
+  context,
 }) => {
   const sw = await page.goto("/sw.js");
   expect(sw?.ok()).toBeTruthy();
@@ -493,19 +494,32 @@ test("service worker serves the worker script but never caches admin", async ({
       return false;
     });
 
-  // Control case: a public page is cached after repeat visits.
+  // Simulate the price in the installation copy predating the next visit.
   await page.goto("/");
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  await page.goto("/");
-  const homeCached = await page.evaluate(async () => {
-    const keys = await caches.keys();
-    for (const k of keys) {
-      const reqs = await (await caches.open(k)).keys();
-      if (reqs.some((r) => new URL(r.url).pathname === "/")) return true;
-    }
-    return false;
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.evaluate(async () => {
+    const name = (await caches.keys()).find((key) => key.endsWith("-static"));
+    if (!name) throw new Error("Missing install cache");
+    const cache = await caches.open(name);
+    const home = await cache.match("/");
+    if (!home) throw new Error("Missing installed homepage");
+    const old = (await home.text()).replace("$125 CAD", "$90 CAD");
+    await cache.put(
+      "/",
+      new Response(old, { headers: { "content-type": "text/html" } }),
+    );
   });
-  expect(homeCached).toBe(true);
+  const cachedHome = () =>
+    page.evaluate(async () => (await caches.match("/"))?.text());
+  expect(await cachedHome()).toContain("$90 CAD");
+  await page.reload();
+  const price = page.locator('a.card[href="/paintings/first-thaw"] .price');
+  await expect(price).toHaveText("$125 CAD");
+  await expect.poll(cachedHome).toContain("$125 CAD");
+  await context.setOffline(true);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(price).toHaveText("$125 CAD");
+  await context.setOffline(false);
 
   // Studio pages, both dashboard and painting rooms, are not cached.
   await page.goto("/admin");
@@ -614,6 +628,7 @@ test("losing signal before opening Interested still saves and retries the note",
   expect(notes[0]).toMatchObject({
     message: "Can I collect it in person?",
     slug: "first-thaw",
+    paintingFile: "src/content/paintings/1943x1967.md",
   });
   await page.close();
 });

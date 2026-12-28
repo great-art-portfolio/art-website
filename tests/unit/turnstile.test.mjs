@@ -168,7 +168,7 @@ describe("inquiry subjects", async () => {
       },
     ],
   };
-  const send = (body) => {
+  const send = (body, listing = catalog) => {
     const mails = [];
     globalThis.fetch = async (url, init) => {
       if (String(url).startsWith("https://challenges.cloudflare.com/"))
@@ -190,7 +190,7 @@ describe("inquiry subjects", async () => {
         TURNSTILE_SECRET_KEY: "shh",
         RESEND_API_KEY: "re_x",
         ARTIST_INBOX: "artist@resend.dev",
-        ASSETS: { fetch: async () => Response.json(catalog) },
+        ASSETS: { fetch: async () => Response.json(listing) },
       },
     }).then(async (res) => ({ res, mails }));
   };
@@ -238,6 +238,58 @@ describe("inquiry subjects", async () => {
     delete catalog.paintings[0].aliases;
     assert.equal(res.status, 201);
     assert.equal(mails[0].subject, 'New message about "First Thaw"');
+  });
+
+  it("keeps a renamed print distinct from a sold original that took its old URL", async () => {
+    const print = {
+      file: "src/content/paintings/undercurrent.md",
+      slug: "undercurrent-print",
+      title: "Undercurrent - Print",
+      priceCents: 35000,
+      sold: false,
+      reusedSlugs: ["undercurrent"],
+    };
+    const original = {
+      file: "src/content/paintings/undercurrent-2.md",
+      slug: "undercurrent",
+      title: "Undercurrent",
+      priceCents: 65000,
+      sold: true,
+    };
+    const listing = { paintings: [original, print] };
+    const old = {
+      slug: "undercurrent",
+      paintingTitle: "Undercurrent",
+      priceCents: 35000,
+    };
+    for (const note of [
+      old,
+      { ...old, paintingFile: print.file, priceCents: 65000 },
+    ]) {
+      const { res, mails } = await send(note, listing);
+      assert.equal(res.status, 201);
+      assert.equal(
+        mails[0].subject,
+        'New message about "Undercurrent - Print"',
+      );
+      assert.match(mails[0].text, /\$350 CAD/);
+    }
+    const sold = await send({ ...old, paintingFile: original.file }, listing);
+    assert.equal(sold.mails[0].subject, 'New message about "Undercurrent"');
+    assert.doesNotMatch(sold.mails[0].text, /Price/);
+    const missing = await send(
+      { ...old, paintingFile: print.file },
+      { paintings: [original] },
+    );
+    assert.equal(missing.res.status, 400);
+    assert.equal(missing.mails.length, 0);
+    const ambiguous = await send({ ...old, priceCents: 1 }, listing);
+    assert.equal(ambiguous.res.status, 201);
+    assert.match(
+      ambiguous.mails[0].subject,
+      /Undercurrent or Undercurrent - Print/,
+    );
+    assert.doesNotMatch(ambiguous.mails[0].text, /Price/);
   });
 
   it("keeps the note for a retry when the catalog can't be read", async () => {
