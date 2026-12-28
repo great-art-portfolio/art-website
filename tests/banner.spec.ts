@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { todayKey } from "../src/lib/painting-edit";
 
+test.use({ serviceWorkers: "block" });
+
 /**
  * Banner lifecycle e2e. The commit POST is intercepted and its payload
  * asserted, so these tests don't publish a real banner.
@@ -158,22 +160,32 @@ test("editing the wording preserves both dates and a preset counts from the chos
   page,
 }) => {
   const bodies: string[] = [];
+  const original = "starts: 2099-02-01\nexpires: 2099-03-11\nOld title";
+  const path = "src/content/announcement.txt";
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route("**/api/status", (route) => route.fulfill({ json: flags }));
   await page.route("**/api/commit*", async (route) => {
     if (route.request().method() === "POST") {
-      const { files } = route.request().postDataJSON() as {
+      const { files, expected } = route.request().postDataJSON() as {
         files: { contentBase64: string }[];
+        expected: Record<string, string>;
       };
+      expect(expected[path]).toBe(bodies.at(-1) ?? original);
+      if (bodies.length === 3)
+        return route.fulfill({
+          status: 409,
+          json: { error: "The banner changed since you opened it." },
+        });
       bodies.push(
         Buffer.from(files[0]?.contentBase64 ?? "", "base64").toString("utf8"),
       );
       await route.fulfill({ json: { ok: true, commit: "test" }, status: 201 });
     } else {
-      await route.fulfill({
-        json: {
-          announcement: "starts: 2099-02-01\nexpires: 2099-03-11\nOld title",
-        },
-      });
+      await pending;
+      await route.fulfill({ json: { announcement: original } });
     }
   });
   await page.goto("/admin/banner");
@@ -181,6 +193,13 @@ test("editing the wording preserves both dates and a preset counts from the chos
   const last = page.locator("#f-end");
   const duration = page.locator("#f-duration");
   const save = page.locator("#announce-save");
+  try {
+    await expect(page.locator("#f-announce")).not.toBeEditable();
+    await expect(first).toBeDisabled();
+    await expect(save).toBeDisabled();
+  } finally {
+    release();
+  }
   await expect(first).toHaveValue("2099-02-01");
   await expect(last).toHaveValue("2099-03-11");
   await expect(duration).toHaveValue("custom");
@@ -212,6 +231,10 @@ test("editing the wording preserves both dates and a preset counts from the chos
   await save.click();
   await expect(page.locator("#announce-meta")).toContainText("no end date");
   expect(bodies[2]).toBe("starts: 2099-02-10\nWinter show");
+  await page.locator("#announce-clear").click();
+  await expect(page.locator("#admin-status")).toContainText("banner changed");
+  await expect(page.locator("#f-announce")).toHaveValue("Winter show");
+  await expect(first).toHaveValue("2099-02-10");
 });
 
 test("a tab left open shows the whole scheduled range by Calgary time", async ({

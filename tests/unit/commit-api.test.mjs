@@ -64,6 +64,30 @@ const post = (body) =>
   });
 
 describe("POST /api/commit", () => {
+  it("protects both banner edits and removals through the final branch update", async () => {
+    const path = "src/content/announcement.txt";
+    const current = "starts: 2099-01-01\nNew show";
+    for (const [content, expected, note, moved, status] of [
+      [undefined, "", current, false, 201],
+      [current, current, "", false, 201],
+      [current, undefined, "", false, 409],
+      [current, "Old show", "", false, 409],
+      [current, "Old show", "Sunday", false, 409],
+      [current, current, "Sunday", true, 409],
+    ]) {
+      const calls = stubGitHub({ content, moved });
+      const res = await post({
+        message: "Update banner",
+        expected: { [path]: expected },
+        files: [{ path, contentBase64: b64(note) }],
+      });
+      assert.equal(res.status, status);
+      if (status === 409)
+        assert.match((await res.json()).error, /banner changed/);
+      assert.deepEqual(calls.refs, ["base"]);
+      assert.equal(calls.updates, moved || status === 201 ? 1 : 0);
+    }
+  });
   it("requires a fresh photo version when replacing the main image in place", async () => {
     const path = "src/content/paintings/lake.md";
     const md = (version) =>

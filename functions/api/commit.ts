@@ -21,9 +21,7 @@ import type { AppEnv } from "../_lib/env";
 import { badRequest, githubFailure, json, requireAdmin } from "../_lib/http";
 import { parseCommitBody } from "../_lib/validation";
 
-/** Repo path of the homepage banner. An empty file hides it. */
-export const BANNER_PATH = "src/content/announcement.txt";
-
+import { BANNER_CONFLICT, BANNER_PATH } from "../../src/lib/banner";
 import { GALLERY_PATH, isReadableFile } from "../_lib/gallery-paths";
 
 /** Text files go inline in the commit; everything else is one upload each,
@@ -146,21 +144,32 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   const removals = deletePaths.filter((path) => /\.md$/i.test(path));
   const paintings = files.filter((f) => "text" in f && /\.md$/i.test(f.path));
   const uploads = files.filter((f) => "base64" in f);
+  const banner = files.some((file) => file.path === BANNER_PATH);
+  const guarded = banner || paintings.length > 0 || removals.length > 0;
   const changed = () =>
     json(
       {
-        error: removals.length
-          ? "The trash has changed. Refresh the collection and try again."
-          : "The collection changed while you were saving. Your changes weren’t saved. Check the latest painting before trying again.",
+        error: banner
+          ? BANNER_CONFLICT
+          : removals.length
+            ? "The trash has changed. Refresh the collection and try again."
+            : "The collection changed while you were saving. Your changes weren’t saved. Check the latest painting before trying again.",
       },
       { status: 409 },
     );
   try {
-    // Check the exact markdown used for each edit at a single immutable
+    // Check the exact content used for each edit at a single immutable
     // revision. A missing expectation (including an old open tab) must fail.
     // null means create only. Never rebase a stale painting over a later sale.
-    const parent =
-      paintings.length || removals.length ? await headSha(config) : undefined;
+    const parent = guarded ? await headSha(config) : undefined;
+    if (banner) {
+      // The GET returns an empty string until the first note is written.
+      // Clearing writes the empty file, which the static build imports.
+      if (deletePaths.includes(BANNER_PATH))
+        return badRequest("Clear the banner with an empty note.");
+      const current = (await readTextFile(config, BANNER_PATH, parent)) ?? "";
+      if (body.expected[BANNER_PATH] !== current) return changed();
+    }
     const changes = [];
     for (const item of paintings) {
       if (!("text" in item)) continue;
@@ -201,8 +210,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     );
     return json({ ok: true, commit: sha }, { status: 201 });
   } catch (err) {
-    if ((paintings.length || removals.length) && isRefRace(err))
-      return changed();
+    if (guarded && isRefRace(err)) return changed();
     return githubFailure(err, "Publishing failed — the commit did not land.", {
       env: context.env,
       request: context.request,

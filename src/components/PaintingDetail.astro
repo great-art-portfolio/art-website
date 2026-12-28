@@ -102,6 +102,7 @@ const eyebrow =
       : data.print
         ? s.painting.print
         : s.painting.eyebrow;
+const collection = !studio && !preview ? await publicPaintings() : null;
 // The painting hung at true size in the living-room render. Buyer pages
 // only, for paintings still for sale that have a size.
 const room =
@@ -110,6 +111,7 @@ const room =
         Number(data.widthIn),
         Number(data.heightIn),
         data.image.width / data.image.height,
+        collection?.available.map((item) => item.data),
       )
     : null;
 const roomArt =
@@ -124,7 +126,6 @@ const roomArtHeight =
     : 800;
 const at = (b: Box) =>
   `left:${b.left}%;top:${b.top}%;width:${b.width}%;height:${b.height}%`;
-const collection = !studio && !preview ? await publicPaintings() : null;
 const ordered = collection
   ? [
       ...(collection.featured ? [collection.featured] : []),
@@ -975,6 +976,11 @@ const comparisons = room
                   </button>
                 </span>
               )}
+              {room !== null && (
+                <span id="room-error" role="status" hidden>
+                  {s.browse.error}
+                </span>
+              )}
             </p>
           )}
           <div class="desc">
@@ -1371,7 +1377,12 @@ const comparisons = room
     const photo = document.getElementById("photo-wrap");
     const room = document.getElementById("room-view");
     const options = document.getElementById("room-options");
-    if (toggle === null || photo === null || room === null) return;
+    if (
+      !(toggle instanceof HTMLButtonElement) ||
+      photo === null ||
+      room === null
+    )
+      return;
     if (toggle.dataset.wired === "1") return;
     toggle.dataset.wired = "1";
     // The size line can be below the fold while comparing on a phone.
@@ -1392,20 +1403,63 @@ const comparisons = room
     if (typeof window.requestIdleCallback === "function")
       window.requestIdleCallback(preload, { timeout: 3000 });
     else setTimeout(preload, 1500);
-    const ready = () =>
-      Promise.race([
-        Promise.all(
-          pictures.map((img) => {
-            img.loading = "eager";
-            return img.decode().catch(() => undefined);
+    const error = document.getElementById("room-error");
+    const ready = async () => {
+      preload();
+      let timeout = 0;
+      let active = true;
+      try {
+        await Promise.race([
+          Promise.all(
+            pictures.map(async (img) => {
+              try {
+                await img.decode();
+              } catch {
+                // WebKit can reuse the failed request even after reconnecting.
+                // Retry the candidate it picked, with a fresh URL only on failure.
+                if (!active || !img.isConnected) return;
+                const retry = new URL(img.currentSrc || img.src);
+                retry.searchParams.set("retry", String(Date.now()));
+                img.removeAttribute("srcset");
+                img.src = retry.href;
+                await img.decode();
+              }
+            }),
+          ),
+          new Promise((_, reject) => {
+            timeout = window.setTimeout(
+              () => reject(new Error("Room loading timed out")),
+              10000,
+            );
           }),
-        ),
-        // A slow connection still gets the room, just not perfectly.
-        new Promise((resolve) => window.setTimeout(resolve, 1200)),
-      ]);
+        ]);
+        return true;
+      } catch (err) {
+        if (toggle.isConnected)
+          void import("../lib/report").then(({ reportError }) =>
+            reportError("room.load_failed", err),
+          );
+        return false;
+      } finally {
+        active = false;
+        window.clearTimeout(timeout);
+      }
+    };
     toggle.addEventListener("click", async () => {
+      if (toggle.disabled) return;
       const inRoom = !photo.classList.contains("in-room");
-      if (inRoom) await ready();
+      if (inRoom) {
+        if (error) error.hidden = true;
+        toggle.disabled = true;
+        toggle.setAttribute("aria-busy", "true");
+        const loaded = await ready();
+        toggle.disabled = false;
+        toggle.removeAttribute("aria-busy");
+        if (!loaded) {
+          if (error && toggle.isConnected) error.hidden = false;
+          return;
+        }
+      }
       // The next painting may already have replaced this one.
       if (!toggle.isConnected) return;
       photo.classList.toggle("in-room", inRoom);
@@ -2310,6 +2364,7 @@ const comparisons = room
      photo's shape, and fades in over it: nothing on the page moves. */
   .room-layer {
     position: absolute;
+    background: var(--card);
     inset: var(--mat);
     overflow: hidden;
     border-radius: 0.25rem;
@@ -2369,6 +2424,15 @@ const comparisons = room
   /* The dot wraps with the button, never alone at a line's end. */
   .room-cue {
     white-space: nowrap;
+  }
+  #room-error:not([hidden]) {
+    display: block;
+    color: var(--ink);
+    margin-top: 0.5rem;
+  }
+  .room-toggle:disabled {
+    cursor: progress;
+    opacity: 0.65;
   }
   .room-toggle {
     padding: 0;

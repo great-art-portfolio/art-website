@@ -797,9 +797,18 @@ test("send email button confirms the list before broadcasting", async ({
 }) => {
   let total = 3;
   let sends = 0;
+  let finishCount = () => {};
+  const counting = new Promise<void>((resolve) => {
+    finishCount = resolve;
+  });
+  let finishSend = () => {};
+  const sending = new Promise<void>((resolve) => {
+    finishSend = resolve;
+  });
   await page.goto("/admin/email");
   // With three addresses on the list, the button asks before sending.
   await page.route("**/api/collectors", async (route) => {
+    await counting;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -821,6 +830,11 @@ test("send email button confirms the list before broadcasting", async ({
       return;
     }
     sends++;
+    expect(route.request().postDataJSON().email).toEqual({
+      subject: "Art show",
+      body: "Meet me at 5",
+    });
+    await sending;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -835,6 +849,10 @@ test("send email button confirms the list before broadcasting", async ({
   const btn = page.locator("#email-send");
   const status = page.locator("#email-status");
   const asked: string[] = [];
+  const subject = page.locator("#email-subject");
+  const body = page.locator("#email-body");
+  await subject.fill("Art show");
+  await body.fill("Meet me at 5");
   page.on("dialog", async (dialog) => {
     asked.push(dialog.message());
     // First say no, then yes.
@@ -843,15 +861,31 @@ test("send email button confirms the list before broadcasting", async ({
   });
   // Declining sends nothing and re-enables the button.
   await btn.click();
+  try {
+    await expect(subject).not.toBeEditable();
+    await expect(body).not.toBeEditable();
+  } finally {
+    finishCount();
+  }
   await expect.poll(() => asked.length).toBe(1);
   expect(asked[0]).toBe("This will email 3 subscribers. Are you sure?");
   await expect(status).toBeEmpty();
   await expect(btn).toBeEnabled();
-  // Confirming emails all three.
+  await expect(body).toBeEditable();
+  // The same words stay visible while counting and while sending.
   await btn.click();
-  await expect.poll(() => asked.length).toBe(2);
+  try {
+    await expect.poll(() => sends).toBe(1);
+    await expect(subject).not.toBeEditable();
+    await expect(body).not.toBeEditable();
+  } finally {
+    finishSend();
+  }
   await expect(status).toContainText("Emailed 3 subscribers.");
   await expect(btn).toBeEnabled();
+  await expect(subject).toBeEditable();
+  await body.fill("Meet me at 6");
+  await expect(status).toBeEmpty();
   // A zero count must not start an unconfirmed send to a changing list.
   total = 0;
   await btn.click();

@@ -177,21 +177,11 @@ export function publishingKeyExpiry(): string | null {
 export const api = {
   /** Reads the banner text from the repo. */
   async getBanner(): Promise<string> {
-    try {
-      const data = await request("/api/commit", announcementSchema, {
-        headers: adminHeaders(),
-      });
-      return data.announcement;
-    } catch (err) {
-      // Plain `astro dev` (404) or unconfigured GitHub publishing (400).
-      if (
-        err instanceof ApiError &&
-        (err.status === 404 || err.status === 400)
-      ) {
-        return "";
-      }
-      throw err;
-    }
+    const data = await request("/api/commit", announcementSchema, {
+      headers: adminHeaders(),
+      cache: "no-store",
+    });
+    return data.announcement;
   },
   /** Reads a gallery text file (painting .md, translation, languages.json, or
    * instagram.txt), or null when missing/unconfigured. */

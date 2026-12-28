@@ -62,6 +62,26 @@ describe("roomLayout", () => {
     }
   });
 
+  it("keeps all comparisons inside the original frame at the same scale", () => {
+    const sizes = [
+      { widthIn: 36, heightIn: 16 },
+      { widthIn: 24, heightIn: 24 },
+      { widthIn: 42, heightIn: 24 },
+      { widthIn: 30, heightIn: 48 },
+    ];
+    for (const aspect of [2.25, 1, 0.6]) {
+      const { stage } = roomLayout(36, 16, aspect, sizes);
+      for (const { widthIn, heightIn } of sizes) {
+        const { art } = roomLayout(widthIn, heightIn);
+        const left = stage.left + (stage.width * art.left) / 100;
+        const top = stage.top + (stage.height * art.top) / 100;
+        assert.ok(left > 0 && top > 0);
+        assert.ok(left + (stage.width * art.width) / 100 < 100);
+        assert.ok(top + (stage.height * art.height) / 100 < 100);
+      }
+    }
+  });
+
   it("skips paintings without a size", () => {
     assert.equal(roomLayout(0, 24), null);
     assert.equal(roomLayout(Number.NaN, 24), null);

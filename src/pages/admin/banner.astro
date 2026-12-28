@@ -16,6 +16,7 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
         Announcement
         <input
           id="f-announce"
+          disabled
           type="text"
           maxlength="280"
           autocomplete="off"
@@ -27,6 +28,7 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
           First day
           <input
             id="f-start"
+            disabled
             type="date"
             max="9999-12-31"
             aria-describedby="banner-help"
@@ -34,7 +36,7 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
         </label>
         <label>
           Show for
-          <select id="f-duration">
+          <select id="f-duration" disabled>
             <option value="">No end date</option>
             <option value="1">1 day</option>
             <option value="3">3 days</option>
@@ -49,6 +51,7 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
           Last day
           <input
             id="f-end"
+            disabled
             type="date"
             max="9999-12-31"
             aria-describedby="banner-help"
@@ -60,14 +63,16 @@ const sign = ARTIST_NAME === null ? "" : `— ${ARTIST_NAME.split(" ")[0] ?? ""}
         last day, Calgary time.
       </p>
       <div class="row banner-line">
-        <button type="button" id="announce-save" class="primary">
+        <button type="button" id="announce-save" class="primary" disabled>
           Update banner
         </button>
-        <button type="button" id="announce-clear" hidden>
+        <button type="button" id="announce-clear" hidden disabled>
           Remove banner
         </button>
       </div>
-      <p class="hint" id="announce-meta" role="status"></p>
+      <p class="hint" id="announce-meta" role="status">
+        Loading banner…
+      </p>
       <aside id="banner-preview" data-sign={sign} hidden></aside>
     </section>
   </main>

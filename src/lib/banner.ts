@@ -1,4 +1,8 @@
-import { normalizePublishOn, todayKey } from "./painting-edit";
+import { normalizePublishOn, todayKey } from "./painting-edit.ts";
+
+export const BANNER_PATH = "src/content/announcement.txt";
+export const BANNER_CONFLICT =
+  "The banner changed since you opened it. Nothing was saved. Copy any words you want to keep, then reload to check the latest banner.";
 
 /** A single homepage note. Its optional dates are inclusive in Calgary.
  * Older notes have only the expires line, or just the announcement. */

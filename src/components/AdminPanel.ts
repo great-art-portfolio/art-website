@@ -1,4 +1,5 @@
 import {
+  BANNER_PATH,
   bannerStatus,
   expiryForDuration,
   formatAnnouncement,
@@ -2250,10 +2251,10 @@ function init(): void {
     const save = $("announce-save");
     const clear = $("announce-clear");
     const meta = $("announce-meta");
-    let bannerDirty = false;
-    let bannerSaving = false;
+    // The text and its dates are one saved note. Keep the form locked
+    // until all three are known, including the first, empty banner.
+    let loadedBanner: string | null = null;
     const setBannerBusy = (busy: boolean): void => {
-      bannerSaving = busy;
       for (const control of [field, first, last, duration, save, clear])
         control.disabled = busy;
     };
@@ -2267,7 +2268,6 @@ function init(): void {
               first.value || todayKey(),
             );
     };
-    applyDuration();
     // The preview updates as she types. It fades with opacity only, so
     // reduced motion keeps it.
     let previewGen = 0;
@@ -2326,16 +2326,12 @@ function init(): void {
       fadeIn(meta);
     }
     function editSchedule() {
-      bannerDirty = true;
       meta.textContent =
         first.value && first.value > todayKey()
           ? "Saving replaces the current note. The new one will appear on the first day you chose."
           : "";
     }
-    field.addEventListener("input", () => {
-      bannerDirty = true;
-      syncBannerPreview();
-    });
+    field.addEventListener("input", syncBannerPreview);
     first.addEventListener("input", () => {
       editSchedule();
       applyDuration();
@@ -2349,20 +2345,27 @@ function init(): void {
       applyDuration();
       if (duration.value === "custom") last.focus();
     });
+    function loadBanner(raw: string) {
+      if (!field.isConnected) return;
+      loadedBanner = raw;
+      const saved = parseAnnouncement(raw);
+      const preview =
+        !saved.text && isLocalPreview() && getApiToken() === ""
+          ? loadBannerPreview()
+          : null;
+      displayBanner(preview ?? saved, preview !== null);
+      setBannerBusy(false);
+    }
     api
       .getBanner()
-      .then((raw) => {
-        if (!field.isConnected || bannerDirty) return;
-        const saved = parseAnnouncement(raw);
-        const preview =
-          !saved.text && isLocalPreview() && getApiToken() === ""
-            ? loadBannerPreview()
-            : null;
-        displayBanner(preview ?? saved, preview !== null);
-      })
+      .then(loadBanner)
       .catch(async (err: unknown) => {
-        if (!field.isConnected || (await useOverlayMode())) return;
-        meta.textContent = errorMessage(err);
+        if (!field.isConnected) return;
+        if (await useOverlayMode()) return loadBanner("");
+        meta.textContent =
+          err instanceof ApiError && err.status === 401
+            ? "Your sign-in has run out. Reload the page and enter the code from your email."
+            : "Couldn’t load the banner. Reload the page to try again.";
         fadeIn(meta);
         reportError("studio.banner_load_failed", err);
       });
@@ -2371,7 +2374,7 @@ function init(): void {
     save.addEventListener("click", () => void saveBanner(false));
 
     async function saveBanner(clearMode: boolean) {
-      if (bannerSaving) return;
+      if (save.disabled || loadedBanner === null) return;
       const text = clearMode ? "" : field.value.trim().slice(0, 280);
       if (!clearMode) {
         if (!text) {
@@ -2420,10 +2423,16 @@ function init(): void {
               medium: "",
             }).catch(() => null)
           : null;
-        await api.commitFiles("Update homepage banner", [
-          { path: "src/content/announcement.txt", blob: body },
-          ...(translation === null ? [] : [translation]),
-        ]);
+        await api.commitFiles(
+          "Update homepage banner",
+          [
+            { path: BANNER_PATH, blob: body },
+            ...(translation === null ? [] : [translation]),
+          ],
+          [],
+          { [BANNER_PATH]: loadedBanner },
+        );
+        loadedBanner = body;
         clearBannerPreview();
         if (!field.isConnected) return;
         displayBanner(parsed);
@@ -2435,7 +2444,10 @@ function init(): void {
               : "Banner updated on the homepage.",
         );
       } catch (err) {
-        if (await useOverlayMode()) {
+        if (
+          !(err instanceof ApiError && err.status === 409) &&
+          (await useOverlayMode())
+        ) {
           if (!parsed.text) clearBannerPreview();
           else storeBannerPreview(parsed);
           if (!field.isConnected) return;
@@ -2711,28 +2723,42 @@ function wireList(): void {
   void load();
 }
 
-// Email broadcast to the whole list. The server fans out the send. The
-// subscriber count is confirmed first, and cancelling leaves the status
-// line unchanged.
+// The subscriber count, confirmation and receipt all belong to the exact
+// words on the screen when she pressed Send.
 function wireBroadcast(): void {
-  const btnEl = document.getElementById("email-send");
-  const btn = btnEl instanceof HTMLButtonElement ? btnEl : null;
-  if (btn === null) return;
-  btn.addEventListener("click", () => {
-    const status = document.getElementById("email-status");
-    if (status === null || btn.disabled) return;
-    // Locked from the first tap: a second tap during the count would ask
-    // twice and send twice.
-    btn.disabled = true;
-    status.textContent = "Sending…";
+  const btn = document.getElementById("email-send");
+  const status = document.getElementById("email-status");
+  const subject = document.getElementById("email-subject");
+  const body = document.getElementById("email-body");
+  if (
+    !(btn instanceof HTMLButtonElement) ||
+    !status ||
+    !(subject instanceof HTMLInputElement) ||
+    !(body instanceof HTMLTextAreaElement) ||
+    btn.dataset.wired
+  )
+    return;
+  btn.dataset.wired = "1";
+  const busy = (sending: boolean) => {
+    btn.disabled = sending;
+    subject.readOnly = body.readOnly = sending;
+  };
+  const clearReceipt = () => {
+    if (!btn.disabled) status.textContent = "";
+  };
+  subject.addEventListener("input", clearReceipt);
+  body.addEventListener("input", clearReceipt);
+  btn.addEventListener("click", async () => {
+    if (btn.disabled) return;
+    const copy = readEmailCopy();
+    busy(true);
+    status.textContent = "Checking your email list…";
     fadeIn(status);
-    void api.emailSubscriberCount().then((total) => {
+    try {
+      const total = await api.emailSubscriberCount();
       if (!btn.isConnected) return;
-      // Never post without confirmation, even if the first subscriber
-      // joins between this count and the server's final check.
       if (total === 0) {
         status.textContent = "Nobody to email yet — no addresses subscribed.";
-        btn.disabled = false;
         return;
       }
       const question =
@@ -2740,42 +2766,37 @@ function wireBroadcast(): void {
           ? "Couldn't load the subscriber count — send anyway?"
           : `This will email ${total} ${total === 1 ? "subscriber" : "subscribers"}. Are you sure?`;
       if (!window.confirm(question)) {
-        if (status.isConnected) status.textContent = "";
-        btn.disabled = false;
+        status.textContent = "";
         return;
       }
-      api
-        .sendCollectorEmail(readEmailCopy(), total)
-        .then((r) => {
-          if (!status.isConnected || !btn.isConnected) return;
-          if (r.failed) {
-            status.textContent =
-              "Couldn't send the email just now. Try again in a few minutes.";
-          } else if (r.emailTotal === 0) {
-            status.textContent =
-              "Nobody to email yet — no addresses subscribed.";
-          } else if (r.repeat) {
-            status.textContent = "Already emailed. No second copy was sent.";
-          } else if (r.emailed) {
-            status.textContent = `Emailed ${r.emailTotal === 1 ? "1 subscriber" : `${r.emailTotal} subscribers`}.`;
-          } else {
-            status.textContent =
-              "The email list isn't set up yet — try again later.";
-          }
-          fadeIn(status);
-          btn.disabled = false;
-        })
-        .catch((err: unknown) => {
-          if (status.isConnected) {
-            status.textContent =
-              err instanceof ApiError
-                ? err.message
-                : "Couldn't confirm delivery. Try again with the same words to check this send.";
-            fadeIn(status);
-          }
-          btn.disabled = false;
-        });
-    });
+      status.textContent = "Sending…";
+      const r = await api.sendCollectorEmail(copy, total);
+      if (!btn.isConnected) return;
+      if (r.failed) {
+        status.textContent =
+          "Couldn't send the email just now. Try again in a few minutes.";
+      } else if (r.emailTotal === 0) {
+        status.textContent = "Nobody to email yet — no addresses subscribed.";
+      } else if (r.repeat) {
+        status.textContent = "Already emailed. No second copy was sent.";
+      } else if (r.emailed) {
+        status.textContent = `Emailed ${r.emailTotal === 1 ? "1 subscriber" : `${r.emailTotal} subscribers`}.`;
+      } else {
+        status.textContent =
+          "The email list isn't set up yet — try again later.";
+      }
+      fadeIn(status);
+    } catch (err) {
+      if (status.isConnected) {
+        status.textContent =
+          err instanceof ApiError
+            ? err.message
+            : "Couldn't confirm delivery. Try again with the same words to check this send.";
+        fadeIn(status);
+      }
+    } finally {
+      busy(false);
+    }
   });
 }
 

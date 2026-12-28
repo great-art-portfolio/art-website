@@ -92,16 +92,25 @@ describe("studio dev api", () => {
     const banner = async () =>
       (await api.handleCommit(new Request(base + "commit"))).json();
     const instagram = "src/content/instagram.txt";
+    const path = "src/content/announcement.txt";
     assert.equal((await banner()).announcement, "");
     for (const [note, handle] of [
       ["Lilac Festival!", "@barbarastraka"],
       ["", ""],
     ]) {
-      const result = await commit({
-        "src/content/announcement.txt": note,
-        [instagram]: handle,
-      });
+      const before = (await banner()).announcement;
+      const result = await commit(
+        { [path]: note, [instagram]: handle },
+        [],
+        "Update banner",
+        undefined,
+        { [path]: before },
+      );
       assert.equal(result.status, 201);
+      const stale = await commit({ [path]: before }, [], "Old tab", undefined, {
+        [path]: before,
+      });
+      assert.equal(stale.status, 409);
       assert.equal((await banner()).announcement, note);
       const saved = await read(instagram);
       assert.equal((await saved.json()).content, handle);

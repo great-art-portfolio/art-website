@@ -43,6 +43,11 @@ export function roomLayout(
   heightIn: number,
   /** Width / height of the photo whose frame the room fills. */
   aspect = ROOM.width / ROOM.height,
+  /** The camera stays still while any of these paintings replaces this one. */
+  comparisons: readonly {
+    widthIn?: number | undefined;
+    heightIn?: number | undefined;
+  }[] = [],
 ): RoomLayout | null {
   if (!(widthIn > 0 && heightIn > 0 && aspect > 0)) return null;
   const ppm = ROOM.pxPerMeter;
@@ -52,15 +57,32 @@ export function roomLayout(
   const top =
     ROOM.wallOriginY - (ROOM.sofaTopM + ABOVE_SOFA_IN * INCH_M) * ppm - h;
 
-  // A crop about the sofa and its neighbours, or more for a big painting,
-  // kept inside the render.
-  let cw = Math.max(ROOM.sofaWidthM * ppm * 1.9, w * 2.6);
-  cw = Math.min(cw, ROOM.width, ROOM.height * aspect);
+  // Every canvas hangs from the same bottom edge. A wide starting photo
+  // can otherwise leave the top of a taller comparison above the crop.
+  let widest = w;
+  let tallest = h;
+  for (const size of comparisons) {
+    if (!size.widthIn || !size.heightIn) continue;
+    widest = Math.max(widest, size.widthIn * INCH_M * ppm);
+    tallest = Math.max(tallest, size.heightIn * INCH_M * ppm);
+  }
+  const normal = Math.max(ROOM.sofaWidthM * ppm * 1.9, w * 2.6);
+  // Leave air around the largest canvas. Only extreme aspect ratios
+  // need the mat to show beyond the edges of the room.
+  const cw = Math.max(
+    Math.min(normal, ROOM.width, ROOM.height * aspect),
+    widest * 1.2,
+    tallest * 1.25 * aspect,
+  );
   const ch = cw / aspect;
   const cx = ROOM.wallOriginX;
   const cy = (top + ROOM.wallOriginY) / 2 + ch * 0.06;
-  const cl = clamp(cx - cw / 2, 0, ROOM.width - cw);
-  const ct = clamp(cy - ch / 2, 0, ROOM.height - ch);
+  const cl = cx - cw / 2;
+  const highest = top + h - tallest;
+  const ct =
+    ch > ROOM.height
+      ? (ROOM.height - ch) / 2
+      : clamp(Math.min(cy - ch / 2, highest - ch * 0.08), 0, ROOM.height - ch);
 
   const pct = (v: number, of: number) => round((v / of) * 100);
   return {

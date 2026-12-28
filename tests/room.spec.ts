@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+test.use({ serviceWorkers: "block" });
+
 async function holdImages(page: Page, pattern: string) {
   let release: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => {
@@ -47,6 +49,39 @@ test("the hidden room preloads at low priority while the main painting is downlo
     release();
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }
+});
+
+test("a broken room preload retries and a persistent outage keeps the painting visible", async ({
+  page,
+}) => {
+  const path = "/paintings/night-reeds";
+  await page.goto(path);
+  const room = page.locator("#room-view");
+  const art = room.locator(".room-painting");
+  const src = await art.evaluate((img: HTMLImageElement) => img.src);
+  const toggle = page.locator("#room-toggle");
+  await page.route(src, (route) => route.abort(), { times: 1 });
+  await page.reload();
+  await toggle.click();
+  await expect(room).toBeVisible();
+  await expect(art).toHaveJSProperty("naturalWidth", 800);
+  await page.route("**/rooms/living-room-*.webp*", (route) => route.abort());
+  await page.reload();
+  await toggle.click();
+  await expect(page.locator("#room-error")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(room).toBeHidden();
+  await expect(page.locator("#room-options")).toBeHidden();
+  await page.unroute("**/rooms/living-room-*.webp*");
+  await toggle.click();
+  await expect(room).toBeVisible();
+  await expect(page.locator("#room-error")).toBeHidden();
+  await expect(room.locator(".room-bg")).toHaveJSProperty("complete", true);
+  expect(
+    await room
+      .locator(".room-bg")
+      .evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBeGreaterThan(0);
 });
 
 test("a slow room cannot open comparison controls on the next painting", async ({

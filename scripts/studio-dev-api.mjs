@@ -19,8 +19,7 @@ import {
 } from "../src/lib/painting-edit.ts";
 import { dirname, resolve, sep } from "node:path";
 
-/** Repo path of the homepage banner. An empty file hides it. */
-export const BANNER_PATH = "src/content/announcement.txt";
+import { BANNER_CONFLICT, BANNER_PATH } from "../src/lib/banner.ts";
 const PAINTINGS_DIR = "src/content/paintings";
 
 /** Translation files, Instagram handle, and language setting read back like paintings. */
@@ -81,9 +80,20 @@ export function createStudioDevApi(root) {
         return json({ error: "Unknown file" }, { status: 400 });
       return json({ content });
     }
-    const abs = withinRoot(root, BANNER_PATH);
-    const announcement = abs === null ? "" : ((await readText(abs)) ?? "");
-    return json({ announcement });
+    try {
+      return json({ announcement: await readBanner() });
+    } catch {
+      return json({ error: "Couldn’t load the banner." }, { status: 500 });
+    }
+  }
+
+  async function readBanner() {
+    try {
+      return await readFile(resolve(root, BANNER_PATH), "utf8");
+    } catch (err) {
+      if (err.code === "ENOENT") return "";
+      throw err;
+    }
   }
 
   async function handleCommitPut() {
@@ -181,6 +191,17 @@ export function createStudioDevApi(root) {
           { status: 400 },
         );
       }
+      if (input.path === BANNER_PATH) {
+        try {
+          if ((await readBanner()) !== body.expected?.[BANNER_PATH])
+            return json({ error: BANNER_CONFLICT }, { status: 409 });
+        } catch {
+          return json(
+            { error: "Couldn’t check the saved banner." },
+            { status: 500 },
+          );
+        }
+      }
       if (/\.md$/i.test(input.path)) {
         let current;
         try {
@@ -214,6 +235,11 @@ export function createStudioDevApi(root) {
       writes.push({ abs, bytes });
     }
     for (const d of deletePaths) {
+      if (d === BANNER_PATH)
+        return json(
+          { error: "Clear the banner with an empty note." },
+          { status: 400 },
+        );
       const abs = withinRoot(root, d);
       if (abs === null) {
         return json(
