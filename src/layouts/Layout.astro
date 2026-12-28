@@ -256,6 +256,87 @@ const offers = Object.fromEntries(
     <a class="skip" href="#main">
       {s.layout.skip}
     </a>
+    <script is:inline>
+      // Both buttons can be tapped before the deferred modules arrive.
+      // Keep the dialog ahead of them even when the HTML arrives in chunks.
+      if (!window.__notifyOpenerWired) {
+        window.__notifyOpenerWired = true;
+        document.addEventListener("click", (event) => {
+          if (
+            !(event.target instanceof Element) ||
+            !event.target.closest("#notify-nav, #notify-hero")
+          )
+            return;
+          const dialog = document.getElementById("notify-dialog");
+          if (!dialog || dialog.open) return;
+          if (typeof dialog.showModal === "function") dialog.showModal();
+          else dialog.setAttribute("open", "");
+          document.getElementById("notify-close")?.focus();
+          dialog.dispatchEvent(new Event("notify:open"));
+        });
+      }
+    </script>
+    {wordmark === "signature" && (
+      <dialog
+        id="notify-dialog"
+        aria-labelledby="notify-dialog-title"
+        closedby="closerequest"
+      >
+        <form method="dialog" class="notify-close-row">
+          <button type="submit" id="notify-close" aria-label={s.notify.close}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path
+                d="M2 2l12 12M14 2L2 14"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </form>
+        <h2 id="notify-dialog-title">{s.notify.title}</h2>
+        <p>{s.notify.body}</p>
+        <form
+          id="notify-email-form"
+          method="dialog"
+          class="email-capture"
+          data-msgs={JSON.stringify(s.notifyClient)}
+          data-locale={locale}
+        >
+          <label>
+            {s.notify.email}
+            <input
+              type="email"
+              id="notify-email"
+              name="email"
+              required
+              maxlength="254"
+              autocomplete="email"
+              placeholder="you@example.com"
+            />
+          </label>
+          <div id="notify-turnstile-mount" />
+          <button type="submit" class="btn-primary" disabled>
+            {s.notify.join} <span aria-hidden="true">📬</span>
+          </button>
+          <div class="notify-more">
+            <button
+              type="button"
+              id="notify-email-leave"
+              class="text-btn"
+              disabled
+            >
+              {s.notify.leave}
+            </button>
+          </div>
+        </form>
+        <div class="status-wrap" id="notify-status-wrap">
+          <p class="hint" id="notify-status" role="status" />
+        </div>
+        <p class="toast" id="notify-toast" role="status" />
+      </dialog>
+    )}
+
     <header
       class="site-header"
       data-scroll-bar={wordmark === "admin" ? undefined : ""}
@@ -381,61 +462,6 @@ const offers = Object.fromEntries(
         <a id="lang-offer-go" href="/" data-astro-reload></a>
         <button type="button" id="lang-offer-no"></button>
       </aside>
-    )}
-
-    {wordmark === "signature" && (
-      <dialog
-        id="notify-dialog"
-        aria-labelledby="notify-dialog-title"
-        closedby="closerequest"
-      >
-        <form method="dialog" class="notify-close-row">
-          <button type="submit" id="notify-close" aria-label={s.notify.close}>
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path
-                d="M2 2l12 12M14 2L2 14"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              />
-            </svg>
-          </button>
-        </form>
-        <h2 id="notify-dialog-title">{s.notify.title}</h2>
-        <p>{s.notify.body}</p>
-        <form
-          id="notify-email-form"
-          class="email-capture"
-          data-msgs={JSON.stringify(s.notifyClient)}
-          data-locale={locale}
-        >
-          <label>
-            {s.notify.email}
-            <input
-              type="email"
-              id="notify-email"
-              name="email"
-              required
-              maxlength="254"
-              autocomplete="email"
-              placeholder="you@example.com"
-            />
-          </label>
-          <div id="notify-turnstile-mount" />
-          <button type="submit" class="btn-primary">
-            {s.notify.join} <span aria-hidden="true">📬</span>
-          </button>
-          <div class="notify-more">
-            <button type="button" id="notify-email-leave" class="text-btn">
-              {s.notify.leave}
-            </button>
-          </div>
-        </form>
-        <div class="status-wrap" id="notify-status-wrap">
-          <p class="hint" id="notify-status" role="status" />
-        </div>
-        <p class="toast" id="notify-toast" role="status" />
-      </dialog>
     )}
 
     {wordmark === "signature" && (

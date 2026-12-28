@@ -60,23 +60,6 @@ function notifyUnsay(el: HTMLElement) {
   };
 }
 
-function openNotify() {
-  const dlgEl = document.getElementById("notify-dialog");
-  const dlg = dlgEl instanceof HTMLDialogElement ? dlgEl : null;
-  if (dlg === null) return;
-  if (!dlg.open) {
-    if (typeof dlg.showModal === "function") dlg.showModal();
-    else dlg.setAttribute("open", "");
-  }
-  wireNotifyEmail();
-  // Render Turnstile on open, since it mismeasures inside a hidden
-  // modal. Repeat calls do nothing.
-  loadNotifyTurnstile();
-  const closeEl = document.getElementById("notify-close");
-  const closeBtn = closeEl instanceof HTMLButtonElement ? closeEl : null;
-  if (closeBtn !== null) closeBtn.focus();
-}
-
 // Email signup works in every browser. It uses Cloudflare Turnstile
 // when configured, shared with the inquiry form.
 function wireNotifyEmail() {
@@ -88,8 +71,6 @@ function wireNotifyEmail() {
   if (form === null || input === null || hint === null) return;
   if (form.dataset.wired === "1") return;
   form.dataset.wired = "1";
-  // Marks the box as answering, for tests and anything waiting on it.
-  document.getElementById("notify-dialog")?.setAttribute("data-ready", "");
   const leaveEl = document.getElementById("notify-email-leave");
   const leave = leaveEl instanceof HTMLButtonElement ? leaveEl : null;
   const submitEl = form.querySelector('button[type="submit"]');
@@ -220,6 +201,10 @@ function wireNotifyEmail() {
         });
     });
   }
+  // The early dialog accepts typing. Only enable actions after their
+  // handlers can prevent a native submission and validate the address.
+  setBusy(false);
+  form.closest("dialog")?.setAttribute("data-ready", "");
 }
 
 // Toast for the signup card, used for copy confirmations so they
@@ -256,26 +241,15 @@ function copyNotifyStatus(hint: HTMLElement) {
 }
 
 function initNotify() {
-  const navEl = document.getElementById("notify-nav");
-  const nav = navEl instanceof HTMLButtonElement ? navEl : null;
-  if (nav !== null && nav.dataset.wired !== "1") {
-    nav.dataset.wired = "1";
-    nav.addEventListener("click", () => {
-      openNotify();
-    });
-  }
-  const heroEl = document.getElementById("notify-hero");
-  const hero = heroEl instanceof HTMLButtonElement ? heroEl : null;
-  if (hero !== null && hero.dataset.wired !== "1") {
-    hero.dataset.wired = "1";
-    hero.addEventListener("click", () => {
-      openNotify();
-    });
-  }
   const dlgEl = document.getElementById("notify-dialog");
   const dlg = dlgEl instanceof HTMLDialogElement ? dlgEl : null;
   if (dlg !== null && dlg.dataset.wired !== "1") {
     dlg.dataset.wired = "1";
+    wireNotifyEmail();
+    // Turnstile needs a visible dialog. A visitor may have opened it
+    // before this module loaded. Keep their text and focus where they are.
+    dlg.addEventListener("notify:open", loadNotifyTurnstile);
+    if (dlg.open) loadNotifyTurnstile();
     // A backdrop tap closes the modal. A text selection dragged past
     // the card edge also fires a click on the dialog, so ignore clicks
     // while text is selected.
@@ -296,8 +270,6 @@ function initNotify() {
       });
     }
   }
-  // Cloudflare's spam check waits for the box to open.
-  if (dlg !== null) wireNotifyEmail();
 }
 
 initNotify();

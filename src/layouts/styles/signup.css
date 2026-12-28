@@ -216,6 +216,11 @@
   outline-offset: 2px;
   border-radius: 2px;
 }
+/* Typing is available while the signup handlers are still loading. */
+#notify-dialog:not([data-ready]) .email-capture button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
 /* Leave keeps the right end even when the alerts line is hidden. */
 #notify-dialog #notify-email-leave {
   margin-left: auto;

@@ -44,6 +44,8 @@ interface Window {
   __deferredInstall?: Event | null;
   /** Page enter-fade listener, registered once per session. */
   __pageFadeWired?: boolean;
+  /** The inline opener runs before the bundled signup form is ready. */
+  __notifyOpenerWired?: boolean;
   /** Notify modal wiring, registered once per session. */
   __notifyWired?: boolean;
   __langPickWired?: boolean;

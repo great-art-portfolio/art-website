@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { de } from "../src/i18n/de";
 import { stubPreviewRenderer } from "./painting-fixtures";
 
 /** The site in other languages: each page has a copy per switched-on
@@ -136,18 +137,59 @@ test.describe("a Spanish-speaking browser", () => {
   });
 });
 
-test("the sign-up box speaks the page's language", async ({ page }) => {
-  await page.goto("/de");
-  await page.locator("#notify-nav").click();
-  await expect(page.locator("#notify-dialog-title")).not.toHaveText(
-    "Never miss a new painting",
-  );
-  await page.locator("#notify-email").fill("a@b");
-  await page.locator("#notify-email-form button[type=submit]").click();
-  await expect(page.locator("#notify-status")).not.toContainText(
-    "doesn't look right",
-  );
-  await expect(page.locator("#notify-status")).not.toHaveText("");
+test.describe("slow signup startup", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("signup opens while the new language loads and keeps the typed email", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    // Language links replace the document. Hold the new page's modules so
+    // a fast click cannot accidentally run after the signup handlers load.
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/_astro/*.js", async (route) => {
+      await pending;
+      await route.continue();
+    });
+    const dialog = page.locator("#notify-dialog");
+    const input = page.locator("#notify-email");
+    const join = page.locator("#notify-email-form button[type=submit]");
+    const leave = page.locator("#notify-email-leave");
+    try {
+      await page.locator(".lang-pick summary").click();
+      await page
+        .locator('.lang-pick a[lang="de"]')
+        .click({ noWaitAfter: true });
+      await page.waitForURL("**/de", { waitUntil: "commit" });
+      await page.locator("#notify-nav").click();
+      await expect(dialog).toBeVisible();
+      await expect(page.locator("#notify-dialog-title")).toHaveText(
+        de.notify.title,
+      );
+      await expect(join).toBeDisabled();
+      await expect(leave).toBeDisabled();
+      await page.locator("#notify-close").click();
+      await page.locator("#notify-hero").click();
+      await expect(dialog).toBeVisible();
+      await input.fill("a@b");
+      await input.press("Enter");
+      await expect(dialog).toBeVisible();
+      await expect(page).toHaveURL(/\/de$/);
+    } finally {
+      release();
+    }
+    await expect(join).toBeEnabled();
+    await expect(leave).toBeEnabled();
+    await expect(input).toHaveValue("a@b");
+    await expect(input).toBeFocused();
+    await join.click();
+    await expect(page.locator("#notify-status")).toHaveText(
+      de.notifyClient.badEmail,
+    );
+  });
 });
 
 test("the English-only offline page offers no other languages", async ({
