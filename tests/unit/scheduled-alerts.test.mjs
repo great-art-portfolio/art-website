@@ -32,7 +32,7 @@ const base = {
   modelUsdz: "",
 };
 
-it("keeps email alerts only while the painting is scheduled", () => {
+it("keeps the email choice on undated drafts without requesting delivery", () => {
   const scheduled = buildMarkdown({
     ...base,
     publishOn: "2026-11-01",
@@ -46,7 +46,8 @@ it("keeps email alerts only while the painting is scheduled", () => {
     publishOn: "",
     alertOnPublish: "email",
   });
-  assert.doesNotMatch(noDate, /alertOnPublish/);
+  assert.equal(parsePainting(noDate).alertOnPublish, "email");
+  assert.doesNotMatch(noDate, /publishOn:|announcementId:/);
   const edits = parsePainting(scheduled);
   const unticked = patchPainting(scheduled, { ...edits, alertOnPublish: "" });
   assert.equal(parsePainting(unticked)?.alertOnPublish, "");
@@ -56,7 +57,10 @@ it("keeps email alerts only while the painting is scheduled", () => {
   });
   assert.equal(parsePainting(restored)?.alertOnPublish, "email");
   const unscheduled = patchPainting(restored, { ...edits, publishOn: "" });
-  assert.doesNotMatch(unscheduled, /alertOnPublish/);
+  assert.equal(parsePainting(unscheduled).alertOnPublish, "email");
+  assert.doesNotMatch(unscheduled, /publishOn:|announcementId:/);
+  const published = patchPainting(unscheduled, { ...edits, draft: false });
+  assert.doesNotMatch(published, /publishOn:|alertOnPublish:|announcementId:/);
   assert.doesNotMatch(publishDue(scheduled), /alertOnPublish/);
 });
 

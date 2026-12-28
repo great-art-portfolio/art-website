@@ -22,6 +22,7 @@ import {
   appendSlugHistory,
   buildMarkdown,
   formatAlerts,
+  isPublishDue,
   markPublication,
   measurement,
   modelUpdate,
@@ -29,6 +30,7 @@ import {
   normalizePublishOn,
   parsePainting,
   patchPainting,
+  scheduleHint,
   setTrash,
   todayKey,
   type AlertChoice,
@@ -84,11 +86,10 @@ function setStatus(msg: string, isError = false): void {
   }, 6000);
 }
 
-/** Confirms before publishing. Every room and mode asks, which the date
- * hint's "after your confirmation" wording relies on. */
-function confirmPublish(title: string): boolean {
+/** Confirm the actual mailing choice, including one saved with a draft. */
+function confirmPublish(title: string, email: boolean): boolean {
   return window.confirm(
-    `Publish "${title}" now? It goes live on the site in a few minutes.`,
+    `Publish "${title}" now? It goes live on the site in a few minutes.${email ? announcementNote : ""}`,
   );
 }
 
@@ -768,6 +769,7 @@ function goAdmin(flash: string): void {
   }
   // A pending timer must not recreate the backup after a successful save.
   window.clearTimeout(autosaveTimer);
+  autosaveTimer = 0;
   try {
     const key = roomKey();
     if (key !== null) {
@@ -795,9 +797,25 @@ function alertChoice(latest = ""): AlertChoice {
 const announcementNote =
   " Your list will be emailed once the painting is live.";
 
-/** How a scheduled save describes the alerts waiting for its day. */
-function alertsLater(choice: AlertChoice): string {
-  return choice.email ? " Your email list hears about it that day." : "";
+/** Keep the draft's privacy and future email choice clear after saving. */
+function draftSaved(title: string, date: string, choice: AlertChoice): string {
+  const when = date
+    ? `goes live ${date}`
+    : "stays private until you publish it";
+  return `Draft "${title}" saved — ${when}.${choice.email ? announcementNote : ""}`;
+}
+
+function validSchedule(date: string): boolean {
+  const field = maybe("de-publish-on");
+  if (
+    field?.validity.badInput ||
+    (field?.value && !normalizePublishOn(field.value)) ||
+    isPublishDue(date, todayKey())
+  ) {
+    setStatus(scheduleHint, true);
+    return false;
+  }
+  return true;
 }
 
 /** Starts translating her words for the other-language pages while the
@@ -880,7 +898,7 @@ function readFields(): FieldSet | null {
     medium: $("de-medium").value.trim(),
     ...readDims(),
     sold: $("de-sold").checked,
-    publishOn: normalizePublishOn($("de-publish-on").value),
+    publishOn: normalizePublishOn(maybe("de-publish-on")?.value ?? ""),
   };
 }
 
@@ -981,6 +999,7 @@ function scheduleAutosave(): void {
 
 function saveBackup(): void {
   window.clearTimeout(autosaveTimer);
+  autosaveTimer = 0;
   try {
     const key = roomKey();
     if (key === null || leaving) return;
@@ -989,8 +1008,9 @@ function saveBackup(): void {
     const snap: RoomBackup = { savedAt: Date.now() };
     for (const field of backupTextFields) {
       const id = backupIds[field];
-      const input = $(id);
+      const input = maybe(id);
       if (
+        input &&
         (field === "publishOn" ? dateEdited : edited(id)) &&
         !input.validity.badInput
       )
@@ -1037,7 +1057,8 @@ function restoreAutosave(): void {
   }
   for (const field of backupTextFields) {
     const value = next[field];
-    if (value !== undefined) $(backupIds[field]).value = value;
+    const input = maybe(backupIds[field]);
+    if (input && value !== undefined) input.value = value;
   }
   dateEdited = next.publishOn !== undefined;
   if (next.sold !== undefined) $("de-sold").checked = next.sold;
@@ -1185,13 +1206,15 @@ async function saveNew(draft: boolean): Promise<void> {
       return;
     }
   }
+  if (draft && !validSchedule(fields.publishOn)) return;
   if (preparedBlob === null) {
     setStatus("Choose a photo first.", true);
     return;
   }
   const listing = await checkedFiles(fields.title);
   if (listing === null) return;
-  if (!draft && !confirmPublish(fields.title)) return;
+  const choice = alertChoice();
+  if (!draft && !confirmPublish(fields.title, choice.email)) return;
   if (await useOverlayMode()) {
     const slug = slugifyTitle(fields.title);
     const practice: PracticePainting = {
@@ -1230,7 +1253,6 @@ async function saveNew(draft: boolean): Promise<void> {
       id: crypto.randomUUID(),
     };
     const slug = upload.slug;
-    const choice = alertChoice();
     const translating = startTranslation(
       `src/content/paintings/${slug}.md`,
       fields,
@@ -1258,7 +1280,7 @@ async function saveNew(draft: boolean): Promise<void> {
             // Publishing goes live now. A date only applies to drafts, as
             // the scheduled publish date.
             publishOn: draft ? fields.publishOn : "",
-            // Ticked alerts wait for the scheduled day.
+            // This is a preference until the painting is published.
             alertOnPublish: draft ? formatAlerts(choice) : "",
             modelGlb: models === null ? "" : `/models/${slug}.glb`,
             modelUsdz: models === null ? "" : `/models/${slug}.usdz`,
@@ -1293,17 +1315,14 @@ async function saveNew(draft: boolean): Promise<void> {
     buzz();
     const priceCents = Math.round(fields.price * 100);
     const alerts = !draft && choice.email ? announcementNote : "";
-    const scheduled = draft && fields.publishOn !== "";
     const noPreview =
       models === null && fields.widthIn !== null && fields.heightIn !== null
         ? ` ${retryPreview}`
         : "";
     goAdmin(
-      (scheduled
-        ? `Draft "${fields.title}" saved — goes live ${fields.publishOn}.${alertsLater(choice)}`
-        : draft
-          ? `Draft "${fields.title}" saved — publish it from the studio when ready.`
-          : `Published "${fields.title}" (${formatPriceCAD(priceCents)}) — live in a few minutes.${alerts}`) +
+      (draft
+        ? draftSaved(fields.title, fields.publishOn, choice)
+        : `Published "${fields.title}" (${formatPriceCAD(priceCents)}) — live in a few minutes.${alerts}`) +
         noPreview,
     );
   } catch (err) {
@@ -1366,7 +1385,7 @@ function practiceFromInputs(slug: string, draft: boolean): PracticePainting {
     depthIn: fields.depthIn === null ? "" : String(fields.depthIn),
     medium: fields.medium,
     draft,
-    publishOn: fields.publishOn,
+    publishOn: draft ? fields.publishOn : "",
   };
 }
 
@@ -1430,6 +1449,7 @@ async function saveEdit(
   const fields = readFields();
   if (fields === null) return;
   if ((await useOverlayMode()) || !baseRes.ok) {
+    if (draft && !validSchedule(fields.publishOn)) return;
     if (baseRes.ok && baseRes.parsed.trash) {
       setStatus(
         "This painting is in Trash. Restore it from the collection to make changes.",
@@ -1459,7 +1479,7 @@ async function saveEdit(
     );
     return;
   }
-  setStatus("Saving… (live in a few minutes)");
+  setStatus(draft ? "Saving draft…" : "Saving… (live in a few minutes)");
   let previewNote: string | null = null;
   try {
     // The latest copy in git, not the one from when the room opened: a sale
@@ -1474,8 +1494,11 @@ async function saveEdit(
       throw new Error("This painting is in Trash. Restore it before editing.");
     const choice = alertChoice(base.parsed.alertOnPublish);
     const merged = mergedFields(base.parsed, fields);
-    // Save never publishes or unpublishes: git's flag stands.
-    draft = base.parsed.draft;
+    if (draft !== base.parsed.draft)
+      throw new Error(
+        "This painting's publishing status changed. Reload it before saving.",
+      );
+    if (draft && !validSchedule(merged.publishOn)) return;
     const translating = startTranslation(mdPath, {
       ...fields,
       title: merged.title,
@@ -1552,10 +1575,9 @@ async function saveEdit(
       { [mdPath]: base.content },
     );
     buzz();
-    const saved =
-      draft && merged.publishOn !== ""
-        ? `Saved "${merged.title}" — goes live ${merged.publishOn}.${alertsLater(choice)}`
-        : `Saved "${merged.title}" — live in a few minutes.`;
+    const saved = draft
+      ? draftSaved(merged.title, merged.publishOn, choice)
+      : `Saved "${merged.title}" — live in a few minutes.`;
     goAdmin(previewNote === null ? saved : `${saved} ${previewNote}`);
   } catch (err) {
     setStatus(errorMessage(err), true);
@@ -1763,6 +1785,7 @@ function initStudio(): void {
   photoError = "";
   refixPending = false;
   window.clearTimeout(autosaveTimer);
+  autosaveTimer = 0;
   window.clearTimeout(arBuildTimer);
   for (const url of viewerUrls) URL.revokeObjectURL(url);
   viewerUrls = [];
@@ -1780,6 +1803,8 @@ function initStudio(): void {
   refreshPreview();
   emailEdited = false;
   dateEdited = false;
+  const schedule = maybe("de-publish-on");
+  if (schedule) schedule.min = todayKey(new Date(Date.now() + 86_400_000));
   restoreAutosave();
   maybe("de-notify-email")?.addEventListener("change", () => {
     emailEdited = true;
@@ -1796,7 +1821,7 @@ function initStudio(): void {
     "de-sold",
     "de-publish-on",
   ]) {
-    $(id).addEventListener("input", () => {
+    maybe(id)?.addEventListener("input", () => {
       if (id === "de-publish-on") dateEdited = true;
       refreshPreview();
       scheduleAutosave();
@@ -1884,7 +1909,7 @@ function initStudio(): void {
   });
   void basePromise.then(async (baseRes) => {
     if (runRoom !== roomGen || !main.isConnected) return;
-    // A scheduled draft shows the alerts it will send on its day.
+    // A draft remembers its email choice with or without a date.
     if (baseRes.ok && draft) {
       // The deployed page may predate her last schedule change.
       if (!dateEdited) {
@@ -1941,10 +1966,12 @@ function initStudio(): void {
                 );
                 return;
               }
-              if (draft && !confirmPublish(fields.title)) return;
+              if (draft && !confirmPublish(fields.title, alertChoice().email))
+                return;
               practiceUpsert({
                 ...practiceFromInputs(slug, !draft),
                 title: fields.title,
+                publishOn: "",
               });
               buzz();
               goAdmin(
@@ -1954,8 +1981,6 @@ function initStudio(): void {
               );
               return;
             }
-            // Publishing asks first, as in the new room. Unpublishing doesn't.
-            if (draft && !confirmPublish(fields.title)) return;
             if (photoReplaced || details.modified()) {
               setStatus(
                 "Save the photo changes first, then publish or unpublish.",
@@ -1963,7 +1988,6 @@ function initStudio(): void {
               );
               return;
             }
-            setStatus(draft ? "Publishing…" : "Unpublishing…");
             try {
               const latest = await loadEditBaseResult(mdPath);
               if (!latest.ok) {
@@ -1978,6 +2002,15 @@ function initStudio(): void {
                 );
               const announce =
                 draft && alertChoice(latest.parsed.alertOnPublish).email;
+              if (
+                draft &&
+                !confirmPublish(
+                  mergedFields(latest.parsed, fields).title,
+                  announce,
+                )
+              )
+                return;
+              setStatus(draft ? "Publishing…" : "Unpublishing…");
               const previewNote = await patchFlipDraft(
                 mdPath,
                 { content: latest.content, parsed: latest.parsed },
@@ -2054,8 +2087,9 @@ async function patchFlipDraft(
   const edits: PaintingEdits = {
     ...merged,
     draft,
-    // Publishing clears the schedule. Unpublishing keeps it.
-    publishOn: draft ? merged.publishOn : "",
+    // Both actions end the old schedule. Unpublish must stay private.
+    publishOn: "",
+    alertOnPublish: "",
     // Publishing a draft dates it today, as a scheduled publish does, so
     // the homepage features it as her newest.
     ...(!draft && base.parsed.draft ? { dateAdded: todayKey() } : {}),
@@ -2078,6 +2112,17 @@ async function patchFlipDraft(
   });
   return rebuilt.note;
 }
+
+// Flush typing before a swap replaces the form or the phone suspends us.
+// An idle room mustn't overwrite another tab's more recent backup.
+function flushBackup(): void {
+  if (autosaveTimer) saveBackup();
+}
+document.addEventListener("astro:before-swap", flushBackup);
+window.addEventListener("pagehide", flushBackup);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushBackup();
+});
 
 window.addEventListener("pageshow", (e) => {
   if (!e.persisted) return;

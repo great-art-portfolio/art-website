@@ -14,8 +14,7 @@ export interface ParsedPainting {
   sold: boolean;
   /** Scheduled publish date ("YYYY-MM-DD", "" when none). */
   publishOn: string;
-  /** Alerts to send when a scheduled painting goes live: "push", "email",
-   * "push,email", or "" (see formatAlerts). */
+  /** The draft's email choice. Only publication can trigger delivery. */
   alertOnPublish: string;
   announcementId: string;
   uploadId: string;
@@ -61,8 +60,7 @@ export interface PaintingEdits {
   sold: boolean;
   /** A date sets the schedule, "" clears it, and undefined leaves it. */
   publishOn?: string;
-  /** Alerts for the scheduled day (formatAlerts), "" clears them, and
-   * undefined leaves them. Clearing the schedule clears them too. */
+  /** The draft's email choice (formatAlerts). An empty string clears it. */
   alertOnPublish?: string;
   /** A history string sets the previous slugs, and "" clears them. */
   slugHistory?: string | undefined;
@@ -243,6 +241,26 @@ export function isPublishDue(publishOn: string, today: string): boolean {
   return due !== "" && due <= today;
 }
 
+export const scheduleHint =
+  "Choose a future date to schedule this painting, or clear the date to keep it private.";
+
+/** Only drafts can be scheduled. An older tab mustn't introduce an
+ * already-due date or carry one through Unpublish. Existing schedules
+ * still run normally even if the studio was closed on the chosen day. */
+export function scheduleError(
+  before: string | null,
+  after: string,
+): string | null {
+  const next = parsePainting(after);
+  if (!next?.publishOn || next.trash) return null;
+  const prior = before === null ? null : parsePainting(before);
+  if (prior?.draft === next.draft && prior.publishOn === next.publishOn)
+    return null;
+  if (!next.draft || prior?.draft === false)
+    return "Unpublish without a date first. You can schedule the draft afterwards.";
+  return isPublishDue(next.publishOn, todayKey()) ? scheduleHint : null;
+}
+
 /** Parses previous slugs, newest first, capped at ten. */
 export function parseSlugHistory(raw: string): string[] {
   const seen = new Set<string>();
@@ -399,19 +417,18 @@ export function patchPainting(md: string, edits: PaintingEdits): string {
   next = patchKey(next, "sold", edits.sold ? "true" : "false");
   next = patchKey(next, "draft", edits.draft ? "true" : "false");
   if (edits.draft) next = dropKey(next, "announcementId");
-  // Undefined leaves the key alone. A date is quoted, since bare dates
-  // break the content schema. "" removes the line.
-  if (edits.publishOn !== undefined) {
-    const due = normalizePublishOn(edits.publishOn);
-    if (due === "") {
-      next = dropKey(next, "publishOn");
-      // Alerts only wait for a scheduled day.
-      next = dropKey(next, "alertOnPublish");
-    } else {
-      next = patchKey(next, "publishOn", yamlQuote(due));
-    }
+  // Publishing consumes both the schedule and the preference.
+  if (!edits.draft) {
+    next = dropKey(dropKey(next, "publishOn"), "alertOnPublish");
   }
-  if (edits.alertOnPublish !== undefined && hasKey(next, "publishOn")) {
+  if (edits.draft && edits.publishOn !== undefined) {
+    const due = normalizePublishOn(edits.publishOn);
+    next =
+      due === ""
+        ? dropKey(next, "publishOn")
+        : patchKey(next, "publishOn", yamlQuote(due));
+  }
+  if (edits.draft && edits.alertOnPublish !== undefined) {
     const alerts = formatAlerts(parseAlerts(edits.alertOnPublish));
     next =
       alerts === ""
@@ -510,7 +527,7 @@ export function buildMarkdown(input: {
   draft: boolean;
   /** Scheduled publish date, "" when none. */
   publishOn: string;
-  /** Alerts for the scheduled day (formatAlerts). Kept only with a date. */
+  /** Preference for either a manual or a scheduled publication. */
   alertOnPublish?: string;
   modelGlb: string;
   modelUsdz: string;
@@ -532,9 +549,9 @@ export function buildMarkdown(input: {
   ];
   if (input.uploadId) lines.push(`uploadId: ${yamlQuote(input.uploadId)}`);
   const due = normalizePublishOn(input.publishOn ?? "");
-  if (due !== "") lines.push(`publishOn: ${yamlQuote(due)}`);
+  if (input.draft && due !== "") lines.push(`publishOn: ${yamlQuote(due)}`);
   const alerts = formatAlerts(parseAlerts(input.alertOnPublish ?? ""));
-  if (due !== "" && alerts !== "")
+  if (input.draft && alerts !== "")
     lines.push(`alertOnPublish: ${yamlQuote(alerts)}`);
   if (input.widthIn !== null) lines.push(`widthIn: ${input.widthIn}`);
   if (input.heightIn !== null) lines.push(`heightIn: ${input.heightIn}`);

@@ -86,12 +86,19 @@ export function editDetails(report: (msg: string) => void) {
     }
     preparing = true;
     render();
+    const skipped: number[] = [];
     try {
       // Decode one camera photo at a time on a phone.
-      for (const file of files) {
-        const { blob, previewUrl } = await prepareImage(
-          await loadImageFile(file),
-        );
+      for (const [index, file] of files.entries()) {
+        if (!list.isConnected) return;
+        let prepared;
+        try {
+          prepared = await prepareImage(await loadImageFile(file));
+        } catch {
+          skipped.push(index + 1);
+          continue;
+        }
+        const { blob, previewUrl } = prepared;
         if (!list.isConnected) {
           URL.revokeObjectURL(previewUrl);
           return;
@@ -102,6 +109,10 @@ export function editDetails(report: (msg: string) => void) {
           blob,
         });
       }
+      if (skipped.length && list.isConnected)
+        report(
+          `Couldn't add ${skipped.length === 1 ? "photo" : "photos"} ${skipped.join(", ")} from your selection. Check the photo list before saving.`,
+        );
     } catch (err) {
       if (list.isConnected)
         report(errorMessage(err) + ". Check the photo list before saving.");

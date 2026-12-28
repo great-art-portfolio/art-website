@@ -41,8 +41,8 @@ const paintings = defineCollection({
       // as a Date and fails this schema. The dashboard publishes due drafts
       // the next time it loads.
       publishOn: z.string().optional(),
-      // Alerts to send when it goes live on that date: "push", "email", or
-      // "push,email". Removed when it publishes.
+      // A draft remembers the email choice with or without a date.
+      // Publishing and restoring from Trash both clear it.
       alertOnPublish: z.string().optional(),
       announcementId: z.string().optional(),
       uploadId: z.string().optional(),

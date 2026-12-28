@@ -12,7 +12,7 @@ import {
  * tests can drive them with a temp dir and no socket.
  */
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { eligibleTrash } from "../src/lib/painting-edit.ts";
+import { eligibleTrash, scheduleError } from "../src/lib/painting-edit.ts";
 import { dirname, resolve, sep } from "node:path";
 
 /** Repo path of the homepage banner. An empty file hides it. */
@@ -197,11 +197,10 @@ export function createStudioDevApi(root) {
             },
             { status: 409 },
           );
-        changes.push({
-          path: input.path,
-          before: current,
-          after: bytes.toString("utf8"),
-        });
+        const after = bytes.toString("utf8");
+        const problem = scheduleError(current, after);
+        if (problem) return json({ error: problem }, { status: 400 });
+        changes.push({ path: input.path, before: current, after });
       }
       writes.push({ abs, bytes });
     }

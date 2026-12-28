@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { onRequestPost } from "../../functions/api/commit.ts";
+import { todayKey } from "../../src/lib/painting-edit.ts";
 
 /** Saves reach GitHub as real files: text inline in the tree, photos and
  * models as base64 blobs passed through untouched. */
@@ -63,6 +64,29 @@ const post = (body) =>
   });
 
 describe("POST /api/commit", () => {
+  it("rejects old tabs introducing a due date or rescheduling while unpublishing", async () => {
+    const path = "src/content/paintings/lake.md";
+    const md = (draft, date = "") =>
+      `---\ntitle: "Lake"\ndraft: ${draft}\n${date ? `publishOn: "${date}"\n` : ""}---\n`;
+    const overdue = md(true, "2001-01-01");
+    for (const [content, after, status] of [
+      [undefined, overdue, 400],
+      [md(true), md(true, todayKey()), 400],
+      [md(false), md(true, "2999-01-01"), 400],
+      [md(false), md(true), 201],
+      [md(true), md(true, "2999-01-01"), 201],
+      [overdue, md(false), 201],
+    ]) {
+      const calls = stubGitHub({ content });
+      const res = await post({
+        message: "Save",
+        expected: { [path]: content ?? null },
+        files: [{ path, contentBase64: b64(after) }],
+      });
+      assert.equal(res.status, status);
+      assert.equal(calls.updates, status === 201 ? 1 : 0);
+    }
+  });
   it("writes text inline and uploads photos as blobs", async () => {
     const calls = stubGitHub();
     const photo = b64("\xff\xd8\xff binary");

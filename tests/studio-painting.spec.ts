@@ -86,10 +86,17 @@ test("autosave drops expired backups and restores only edited fields", async ({
       ),
     )
     .toEqual({ desc: "Snow on water", d: "", savedAt: expect.any(Number) });
+  // Don't wait for a second autosave tick before leaving the editor.
+  await page.locator("#de-desc").fill("Snow on water at dawn");
   await page.reload();
-  await expect(page.locator("#de-desc")).toHaveValue("Snow on water");
+  await expect(page.locator("#de-desc")).toHaveValue("Snow on water at dawn");
   await expect(page.locator("#de-d")).toHaveValue("");
   await expect(page.locator("#de-w")).toHaveValue("12");
+  await page.locator("#de-desc").fill("Snow on water at sunset");
+  await page.locator(".crumbs a").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#de-desc")).toHaveValue("Snow on water at sunset");
 });
 
 test("draft edits update the buyer preview without flashing", async ({
@@ -249,13 +256,28 @@ test("publishing saves detail photos and translations and queues a single announ
     });
   });
   const commits = await prepareDraft(page, "Channel Check");
-  await page
-    .locator("#de-detail-files")
-    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
-  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  const photo = (name: string) => ({
+    name,
+    mimeType: "image/jpeg",
+    buffer: readFileSync("tests/fixtures/site/content/paintings/" + name),
+  });
+  await page.locator("#de-detail-files").setInputFiles([
+    photo("2122x2118.jpg"),
+    {
+      name: "broken.jpg",
+      mimeType: "image/jpeg",
+      buffer: Buffer.from("broken"),
+    },
+    photo("1943x1967.jpg"),
+  ]);
+  await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
+  await expect(page.locator("#de-status")).toContainText(
+    "Couldn't add photo 2",
+  );
   await page.locator("#de-notify-email").check();
   page.on("dialog", async (dialog) => {
     expect(dialog.message()).toContain('Publish "Channel Check" now?');
+    expect(dialog.message()).toContain("Your list will be emailed");
     await dialog.accept();
   });
   await page.locator("#de-publish").click();
@@ -269,17 +291,20 @@ test("publishing saves detail photos and translations and queues a single announ
     "src/content/translations/channel-check.json",
   );
   expect(JSON.parse(translation).fr.title).toBe("fr title");
-  const extra = commit?.files.find((f) => f.path.includes("/detail-"));
-  expect(extra?.path).toMatch(
-    /^src\/content\/paintings\/detail-[a-f0-9-]+\.jpg$/,
-  );
+  const extras = commit?.files.filter((f) => f.path.includes("/detail-")) ?? [];
+  expect(extras).toHaveLength(2);
+  for (const extra of extras)
+    expect(extra.path).toMatch(
+      /^src\/content\/paintings\/detail-[a-f0-9-]+\.jpg$/,
+    );
   const md = committedText(commit, "src/content/paintings/channel-check.md");
   expect(postedNotify).toBeNull();
   expect(md).toMatch(/^announcementId: "[a-f0-9-]+"$/m);
   // Estimated dimensions from the preview must never become real measurements.
   expect(md).not.toMatch(/^(widthIn|heightIn|depthIn):/m);
   expect(md).toContain(
-    "detailPhotos: " + JSON.stringify(extra?.path.split("/").pop()),
+    "detailPhotos: " +
+      JSON.stringify(extras.map((f) => f.path.split("/").pop()).join(", ")),
   );
 });
 
@@ -385,6 +410,77 @@ test("a failed scheduled save restores her unchecked email choice and cannot pub
   expect(md).not.toMatch(/alertOnPublish|announcementId/);
 });
 
+test("an undated draft stays private and remembers the email choice until confirmed publication", async ({
+  page,
+}) => {
+  const path = "src/content/paintings/hidden-study.md";
+  let current = readFileSync(
+    "tests/fixtures/site/content/paintings/hidden-study.md",
+    "utf8",
+  );
+  await page.route("**/api/commit*", (route) =>
+    route.fulfill({ json: { content: current } }),
+  );
+  const commits = await captureDraft(page);
+  await page.route("**/api/translate", (route) =>
+    route.fulfill({ json: { langs: {} } }),
+  );
+  const room = "/admin/paintings/hidden-study";
+  await page.goto(room);
+  await page.locator("#de-notify-email").check();
+  const when = page.locator("#de-publish-on");
+  await when.fill("2001-01-02");
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-status")).toContainText("future date");
+  expect(commits).toHaveLength(0);
+  await when.fill("");
+  await page.locator("#de-save").click();
+  await expect(page.locator("#admin-status")).toContainText("stays private");
+  current = committedText(commits[0], path);
+  expect(current).toMatch(/^draft: true$/m);
+  expect(current).toMatch(/^alertOnPublish: "email"$/m);
+  expect(current).not.toMatch(/publishOn:|announcementId:/);
+  await page.goto(room);
+  await expect(page.locator("#de-notify-email")).toBeChecked();
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("Your list will be emailed");
+    await dialog.accept();
+  });
+  await page.locator("#de-visibility").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  const live = committedText(commits[1], path);
+  expect(live).toMatch(/^draft: false$/m);
+  expect(live).toMatch(/^announcementId:/m);
+  expect(live).not.toMatch(/publishOn:|alertOnPublish:/);
+});
+
+test("unpublishing clears any stale date and email request", async ({
+  page,
+}) => {
+  const path = "src/content/paintings/1943x1967.md";
+  const content = readFileSync(
+    "tests/fixtures/site/content/paintings/1943x1967.md",
+    "utf8",
+  ).replace(
+    "draft: false",
+    'draft: false\npublishOn: "2001-01-02"\nalertOnPublish: "email"\nannouncementId: "earlier"',
+  );
+  await page.route("**/api/commit*", (route) =>
+    route.fulfill({ json: { content } }),
+  );
+  const commits = await captureDraft(page);
+  await page.route("**/api/translate", (route) =>
+    route.fulfill({ json: { langs: {} } }),
+  );
+  await stubPreviewRenderer(page);
+  await page.goto("/admin/paintings/first-thaw");
+  await page.locator("#de-visibility").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  const md = committedText(commits[0], path);
+  expect(md).toMatch(/^draft: true$/m);
+  expect(md).not.toMatch(/publishOn:|alertOnPublish:|announcementId:/);
+});
+
 test("dismissing the publish ask keeps the draft", async ({ page }) => {
   const commits = await prepareDraft(page, "Second Thoughts");
   const publish = page.locator("#de-publish");
@@ -467,7 +563,7 @@ test("the edit room loads the saved painting and blocks an invalid change", asyn
   const preview = page.locator("#de-preview");
   await expect(preview).toHaveAttribute("href", "/admin/preview/first-thaw");
   await expect(preview).toHaveAttribute("target", "_blank");
-  await expect(page.locator("#de-publish-on")).toHaveValue("");
+  await expect(page.locator("#de-publish-on")).toHaveCount(0);
   await expect(page.locator("#de-replace-file")).not.toHaveAttribute("capture");
   await expect(page.locator("#de-replace")).toHaveText("Replace photo");
   // The studio has no inquiry form.
@@ -613,6 +709,10 @@ test("a double tap saves one scheduled draft with its email preference", async (
   let release: () => void = () => {};
   const held = new Promise<void>((r) => (release = r));
   const commits = await prepareDraft(page, "Future Thaw", { hold: held });
+  await page.locator("#de-publish-on").fill("2001-01-02");
+  await page.locator("#de-save-draft").click();
+  await expect(page.locator("#de-status")).toContainText("future date");
+  expect(commits).toHaveLength(0);
   await page.locator("#de-publish-on").fill("2999-06-01");
   // The email box waits for that day instead of being dropped.
   await page.locator("#de-notify-email").check();

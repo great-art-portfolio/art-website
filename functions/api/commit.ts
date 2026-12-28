@@ -12,7 +12,7 @@ import {
   readTextFile,
   type RepoFile,
 } from "../_lib/github";
-import { eligibleTrash } from "../../src/lib/painting-edit";
+import { eligibleTrash, scheduleError } from "../../src/lib/painting-edit";
 import type { AppEnv } from "../_lib/env";
 import { badRequest, githubFailure, json, requireAdmin } from "../_lib/http";
 import { parseCommitBody } from "../_lib/validation";
@@ -166,6 +166,8 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         (await readTextFile(config, path, parent)) !== expected
       )
         return changed();
+      const problem = scheduleError(expected, item.text);
+      if (problem) return badRequest(problem);
       changes.push({ path, before: expected, after: item.text });
     }
     const duplicate = await titleConflict(
