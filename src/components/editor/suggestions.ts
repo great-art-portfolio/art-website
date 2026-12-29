@@ -17,11 +17,7 @@ export function createSuggestions() {
   }
 
   /** The photo the helper looks at: a new upload, else the saved one. */
-  async function suggestPhoto(preparedBlob: Blob | null): Promise<Blob | null> {
-    if (preparedBlob !== null) return preparedBlob;
-    const img = document.querySelector<HTMLImageElement>("#photo-wrap img");
-    if (img === null) return null;
-    const src = img.currentSrc !== "" ? img.currentSrc : img.src;
+  async function suggestPhoto(src: string): Promise<Blob | null> {
     if (src === "") return null;
     const res = await fetch(src);
     return res.ok ? await res.blob() : null;
@@ -41,7 +37,10 @@ export function createSuggestions() {
    * Shown only when the server has its key. Nothing is filled in until she
    * taps an idea, except alt text when that field is still empty. */
   function initSuggest(
-    photos: Pick<Photos, "photoSettled" | "uploadGen" | "preparedBlob">,
+    photos: Pick<
+      Photos,
+      "photoSettled" | "uploadGen" | "preparedBlob" | "sharePhotoUrl"
+    >,
   ): void {
     const box = maybe("de-suggest");
     if (box === null) return;
@@ -64,7 +63,9 @@ export function createSuggestions() {
           gen === photos.uploadGen &&
           box.isConnected &&
           !document.querySelector(".studio-toolbar [data-busy]");
-        const photo = await suggestPhoto(photos.preparedBlob).catch(() => null);
+        const photo =
+          photos.preparedBlob ??
+          (await suggestPhoto(photos.sharePhotoUrl()).catch(() => null));
         if (!current() || go.disabled) return;
         if (photo === null) {
           say("Add a photo first — the helper works from the picture.");

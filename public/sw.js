@@ -1,7 +1,7 @@
 /* Gallery service worker: offline shell, cached artwork, and outbox replay.
  * Bump the cache version whenever behavior changes.
  */
-const VERSION = "gallery-v8";
+const VERSION = "gallery-v9";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const CODE_CACHE = `${VERSION}-code`;
@@ -106,6 +106,14 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
+          // A confirmed removal supersedes the last successful visit.
+          // Temporary server errors leave the offline copy usable.
+          if (res.status === 404 || res.status === 410) {
+            event.waitUntil(
+              caches.open(name).then((cache) => cache.delete(key)),
+            );
+            return res;
+          }
           if (!res.ok) return res;
           const copy = res.clone();
           event.waitUntil(

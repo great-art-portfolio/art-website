@@ -117,24 +117,30 @@ export function createForm(
     for (const field of backupTextFields) {
       const { id, key } = fieldsByKey[field];
       const input = maybe(id);
-      if (
-        !input ||
-        input.validity.badInput ||
-        (field === "publishOn" ? dateEdited : edited(id))
-      )
-        continue;
+      if (!input || input.validity.badInput) continue;
       const raw = fresh[key];
       const value =
         input.type === "number" && raw !== "" ? String(Number(raw)) : raw;
-      if (input.value === value) continue;
-      input.defaultValue = value;
-      input.value = value;
+      const changed =
+        field === "publishOn"
+          ? dateEdited
+          : edited(id) || originals?.[field] !== undefined;
+      // After a lost reply the backup can already be saved. Compare later
+      // edits to that saved value, even if she returns to the old price.
+      // Keep the earlier baseline separately for genuine conflicts.
+      if (changed && input.value !== value) {
+        (originals ??= {})[field] ??= input.defaultValue;
+      } else {
+        if (originals) delete originals[field];
+        if (field === "publishOn") dateEdited = false;
+        if (input.value !== value) input.value = value;
+      }
+      if (input.defaultValue !== value) input.defaultValue = value;
     }
-    if (!edited("de-sold")) {
-      const sold = $("de-sold");
-      sold.defaultChecked = fresh.sold;
-      sold.checked = fresh.sold;
-    }
+    const sold = $("de-sold");
+    const checked = edited("de-sold") ? sold.checked : fresh.sold;
+    sold.defaultChecked = fresh.sold;
+    sold.checked = checked;
     const email = maybe("de-notify-email");
     if (email && !emailEdited)
       email.checked = parseAlerts(fresh.alertOnPublish).email;

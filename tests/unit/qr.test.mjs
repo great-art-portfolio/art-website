@@ -3,13 +3,19 @@ import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import sharp from "sharp";
 import { paintedQrSvg, paintingPageUrl, qrSvg } from "../../src/lib/qr.ts";
-import { paintingLabelPath } from "../../src/lib/painting-label.ts";
+import {
+  favouriteKey,
+  paintingLabelPath,
+} from "../../src/lib/painting-label.ts";
 
-it("keeps printed links with their upload when a filename is reused", () => {
+it("keeps printed links and favourites with their upload when a filename is reused", () => {
   const first = paintingLabelPath("item.md", "abc");
   assert.equal(first, paintingLabelPath("renamed.md", "abc"));
   assert.notEqual(first, paintingLabelPath("item.md", "def"));
   assert.notEqual(first, paintingLabelPath("item.md"));
+  assert.equal(favouriteKey("paintings/item.md"), "item.md");
+  assert.equal(favouriteKey("paintings/item.md", "abc"), first);
+  assert.notEqual(favouriteKey("item.md", "def"), first);
 });
 
 async function scanRasterSvg(svg, px, bg = "#ffffff") {

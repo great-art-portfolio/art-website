@@ -65,6 +65,7 @@ async function requestBackgroundSync(): Promise<void> {
 }
 
 let flushing = false;
+let flushRequested = false;
 let flushOnPublicPage: (() => void) | undefined;
 let retryTimer: number | undefined;
 
@@ -267,6 +268,10 @@ export async function flushOutbox(
   } finally {
     db.close();
     flushing = false;
+    if (flushRequested) {
+      flushRequested = false;
+      flushOnPublicPage?.();
+    }
   }
 }
 
@@ -310,7 +315,9 @@ export async function queuePost(
   }
 }
 
-export function armOutboxFlush(freshToken: () => Promise<string>): void {
+export function armOutboxFlush(
+  freshToken: (retry: () => void) => Promise<string>,
+): void {
   if (flushOnPublicPage) return;
   try {
     receipts = new BroadcastChannel("gallery-inquiry-delivery");
@@ -323,8 +330,11 @@ export function armOutboxFlush(freshToken: () => Promise<string>): void {
   }
   let previous: HTMLElement | null = null;
   const flush = (): void => {
-    if (document.getElementById("outbox-turnstile") !== null)
-      void flushOutbox(freshToken);
+    if (document.getElementById("outbox-turnstile") === null) return;
+    // A late check can finish while the 403 is still in flight. Coalesce
+    // wakeups and re-read the outbox after the current pass completes.
+    if (flushing) flushRequested = true;
+    else void flushOutbox(() => freshToken(flush));
   };
   flushOnPublicPage = flush;
   const visit = (): void => {

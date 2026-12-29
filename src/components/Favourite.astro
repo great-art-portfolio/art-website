@@ -1,16 +1,18 @@
 ---
+import { favouriteKey } from "../lib/painting-label";
 interface Props {
   file: string;
+  uploadId?: string | undefined;
   label: string;
   title: string;
 }
-const { file, label, title } = Astro.props;
+const { file, uploadId, label, title } = Astro.props;
 ---
 
 <button
   type="button"
   class="heart"
-  data-favourite={file.split("/").pop()}
+  data-favourite={favouriteKey(file, uploadId)}
   aria-label={`${label} · ${title}`}
   aria-pressed="false"
   title={label}

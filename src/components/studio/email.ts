@@ -145,14 +145,20 @@ function wireList(): void {
   newer?.addEventListener("click", () => turn(-1));
   older?.addEventListener("click", () => turn(1));
 
+  // Each removal starts a refresh. Only the newest snapshot can replace
+  // the rows or count, including when an earlier read fails late.
+  let generation = 0;
   const load = async (): Promise<void> => {
+    const current = ++generation;
     let data: Awaited<ReturnType<typeof api.listContacts>>;
     try {
       data = await api.listContacts();
     } catch (err) {
+      if (current !== generation) return;
       summary.textContent = `Couldn't load the list: ${errorMessage(err)}`;
       return;
     }
+    if (current !== generation) return;
     const off = data.contacts.length - data.total;
     summary.textContent =
       data.total === 0 && off === 0

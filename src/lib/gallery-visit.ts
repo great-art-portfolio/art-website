@@ -240,7 +240,7 @@ function wireComparison() {
     title.textContent = option.dataset.title ?? "";
     if (price) price.textContent = option.dataset.price ?? "";
     if (heart) {
-      heart.dataset.favourite = option.dataset.file ?? "";
+      heart.dataset.favourite = option.dataset.favouriteKey ?? "";
       heart.setAttribute("aria-label", heart.title + " · " + title.textContent);
       paintSaved();
     }

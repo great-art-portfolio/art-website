@@ -164,6 +164,44 @@ describe("public/sw.js", () => {
     }
   });
 
+  it("forgets a withdrawn painting offline, but keeps it through outages", async () => {
+    let status = 200;
+    const { listeners } = loadSw({
+      fetchImpl: async () => {
+        if (!status) throw new Error("offline");
+        return new Response("painting", { status });
+      },
+    });
+    const visit = async (code) => {
+      status = code;
+      const waits = [];
+      let response;
+      listeners.get("fetch")({
+        request: {
+          method: "GET",
+          mode: "navigate",
+          url: "https://barbart.ca/fr/paintings/test?source=" + code,
+        },
+        respondWith(p) {
+          response = p;
+        },
+        waitUntil(p) {
+          waits.push(p);
+        },
+      });
+      const result = await response;
+      await Promise.all(waits);
+      return result?.status;
+    };
+    for (const gone of [404, 410]) {
+      await visit(200);
+      await visit(503);
+      assert.equal(await visit(0), 200);
+      assert.equal(await visit(gone), gone);
+      assert.equal(await visit(0), undefined);
+    }
+  });
+
   it("caps code asset cache size across deploys", async () => {
     const { listeners, stores } = loadSw();
     const onFetch = listeners.get("fetch");
@@ -186,7 +224,9 @@ describe("public/sw.js", () => {
       await responsePromise;
       await Promise.all(waits);
     }
-    const codeEntries = stores.get("gallery-v8-code");
+    const codeEntries = [...stores.entries()].find(([key]) =>
+      key.endsWith("-code"),
+    )?.[1];
     assert.ok(codeEntries);
     assert.equal(codeEntries.size, 60);
     assert.equal(

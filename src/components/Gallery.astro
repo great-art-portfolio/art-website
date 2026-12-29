@@ -139,6 +139,7 @@ const slotClass = (i: number): string[] => {
     </a>
     <Favourite
       file={featured.filePath ?? featured.id}
+      uploadId={featured.data.uploadId}
       label={s.browse.heart}
       title={words(featured).title}
     />
@@ -233,6 +234,7 @@ const slotClass = (i: number): string[] => {
           </a>
           <Favourite
             file={painting.filePath ?? painting.id}
+            uploadId={painting.data.uploadId}
             label={s.browse.heart}
             title={words(painting).title}
           />
@@ -288,6 +290,7 @@ const slotClass = (i: number): string[] => {
           </a>
           <Favourite
             file={painting.filePath ?? painting.id}
+            uploadId={painting.data.uploadId}
             label={s.browse.heart}
             title={words(painting).title}
           />

@@ -1567,6 +1567,41 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   expect(repoInstagram).toBe("");
 });
 
+test("deleting the last search match below the search threshold unlocks reordering", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const files = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [i + ".md", stubMd("Painting " + i)]),
+  );
+  files["removed.md"] = stubMd(
+    "Removed",
+    `trash: true\ntrashedAt: "${new Date().toISOString().slice(0, 10)}"\n`,
+  );
+  await stubPaintingFiles(page, files);
+  await page.clock.install();
+  await page.goto("/admin");
+  const search = page.locator("#collection-search");
+  await search.fill("Removed");
+  await page.locator(".row-del[data-purge]").click();
+  await confirmDeletion(page);
+  await expect(search).toBeHidden();
+  await expect(search).toHaveValue("");
+  await expect(page.locator(".row-card")).toHaveCount(12);
+  expect(
+    await page
+      .locator(".row-card")
+      .first()
+      .evaluate((el) =>
+        el.dispatchEvent(
+          new DragEvent("dragstart", { bubbles: true, cancelable: true }),
+        ),
+      ),
+  ).toBe(true);
+});
+
 test("a long collection gets a search box that filters every group", async ({
   page,
 }) => {
@@ -1689,6 +1724,14 @@ test("a refused GitHub key reads as that, not a connection problem", async ({
   );
   await expect(page.locator("#edit-list")).not.toContainText("connection");
   await expect(page.locator("#key-note")).toBeHidden();
+  // Exactly the same paintings as the original HTML. Retry must replace
+  // the error even when there is no newer collection to display.
+  await stubPaintingFiles(page);
+  await page.locator("#collection-refresh").click();
+  await expect(page.locator("#edit-list .row-card")).toHaveCount(
+    Object.keys(paintingFiles).length,
+  );
+  await expect(page.locator("#collection-refresh")).toBeHidden();
 });
 
 test("the email list shows everyone and adds or removes in plain words", async ({
@@ -1710,6 +1753,7 @@ test("the email list shows everyone and adds or removes in plain words", async (
     },
   ];
   const posts: Array<Record<string, string>> = [];
+  const delayed: Route[] = [];
   let release = () => {};
   const hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -1717,6 +1761,10 @@ test("the email list shows everyone and adds or removes in plain words", async (
   await page.route("**/api/collectors*", async (route) => {
     const req = route.request();
     if (req.method() === "GET") {
+      if (people.length === 1) {
+        delayed.push(route);
+        return;
+      }
       await route.fulfill({
         json: {
           total: people.filter((p) => !p.unsubscribed).length,
@@ -1765,6 +1813,19 @@ test("the email list shows everyone and adds or removes in plain words", async (
   );
   await expect(rows).toHaveCount(1);
   expect(posts[1]).toEqual({ action: "remove", email: "ada@resend.dev" });
+  await expect.poll(() => delayed.length).toBe(1);
+  const older = [...people];
+  page.once("dialog", (d) => void d.accept());
+  await rows.first().getByRole("button", { name: "Remove" }).click();
+  await expect(page.locator("#list-summary")).toContainText("Nobody yet");
+  const finished = page.waitForEvent(
+    "requestfinished",
+    (req) => req === delayed[0]?.request(),
+  );
+  await delayed[0]?.fulfill({ json: { total: 0, contacts: older } });
+  await finished;
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator("#list-summary")).toContainText("Nobody yet");
 });
 
 test("a big email list pages 10 at a time and searches everyone", async ({

@@ -9,7 +9,18 @@ import { parseCatalog, type CatalogItem } from "../_lib/validation";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type Attempt = { id: number; at: string };
+type Attempt = { id: number; at: string; receipt: string | null };
+
+// The random submission ID alone mustn't confirm delivery of a different
+// work, buyer or message. Never keep their details in the receipt table.
+async function receiptFor(match: (string | null)[]): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(match));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
+const DELIVERED = `SELECT 1 FROM inquiry_receipts WHERE fingerprint = ?
+  AND at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')`;
 
 // A retry may arrive long after the ordinary double-submit window. Match
 // its queue id only within the same buyer, work and message. Older clients
@@ -42,13 +53,14 @@ async function recordInquiry(
   let duplicate = false;
   try {
     const match = [row.workKey, row.buyerEmail, row.message, row.submissionId];
+    const receipt = row.submissionId ? await receiptFor(match) : null;
     // Select and reclaim the same backup atomically. A NULL id allocates a
     // new row. A delivered or in-flight row cannot be reclaimed.
     const attempt = await env.DB.prepare(
       `INSERT INTO inquiries (slug, painting_title, buyer_name, buyer_email, message, locale, work_key, submission_id, id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, (
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, (
          SELECT id FROM inquiries WHERE ${MATCH_INQUIRY} ORDER BY at DESC, id DESC LIMIT 1
-       ))
+       ) WHERE NOT EXISTS (${DELIVERED})
        ON CONFLICT(id) DO UPDATE SET
          status = 'received', error = '', at = excluded.at,
          slug = excluded.slug, painting_title = excluded.painting_title,
@@ -68,16 +80,18 @@ async function recordInquiry(
         row.workKey,
         row.submissionId,
         ...match,
+        receipt,
       )
-      .first<Attempt>();
-    if (attempt != null) return attempt;
+      .first<{ id: number; at: string }>();
+    if (attempt != null) return { ...attempt, receipt };
     // Only a recorded delivery lets the outbox discard its copy.
     duplicate = true;
     const sent = await env.DB.prepare(
-      `SELECT id FROM inquiries WHERE ${MATCH_INQUIRY} AND status = 'sent' LIMIT 1`,
+      `SELECT 1 FROM inquiries WHERE ${MATCH_INQUIRY} AND status = 'sent'
+       UNION ALL ${DELIVERED} LIMIT 1`,
     )
-      .bind(...match)
-      .first<{ id: number }>();
+      .bind(...match, receipt)
+      .first();
     return sent == null ? "pending" : "repeat";
   } catch (err) {
     await logEvent(env, {
@@ -109,6 +123,13 @@ async function markInquiry(
     )
       .bind(status, error.slice(0, 500), attempt.id, attempt.at, status)
       .run();
+    if (status === "sent" && attempt.receipt) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO inquiry_receipts (fingerprint) VALUES (?)",
+      )
+        .bind(attempt.receipt)
+        .run();
+    }
   } catch (err) {
     await logEvent(env, {
       event: "inquiry.status_failed",
@@ -123,6 +144,11 @@ async function markInquiry(
  * Runs best-effort via waitUntil so it never delays the buyer's response. */
 async function pruneInquiries(env: AppEnv): Promise<void> {
   if (env.DB?.prepare === undefined) return;
+  await env.DB.prepare(
+    "DELETE FROM inquiry_receipts WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')",
+  )
+    .run()
+    .catch(() => undefined);
   await env.DB.prepare(
     "DELETE FROM inquiries WHERE " +
       "(status = 'sent' AND at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')) OR " +

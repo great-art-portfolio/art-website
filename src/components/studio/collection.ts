@@ -488,6 +488,11 @@ async function showCollectionLoadError(
 ): Promise<void> {
   const retry = maybe("collection-refresh");
   if (!active() || retry === null) return;
+  // The error replaces the cards. A successful retry must draw them
+  // again even when every file still matches the built page.
+  lastRowsKey = null;
+  lastRenderedRows = [];
+  window.clearTimeout(pageCheck);
   // GitHub refused the site's key: say so, not "check the connection".
   if (err instanceof ApiError && err.status === 503) {
     const note = document.createElement("p");

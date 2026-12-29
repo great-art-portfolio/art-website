@@ -14,6 +14,9 @@ export function applySearch(list: HTMLElement): void {
   const cards = list.querySelectorAll(".row-card");
   const long = cards.length > SEARCH_FROM;
   wrap.hidden = !long;
+  // A hidden search must not keep blocking drag-to-reorder.
+  const search = maybe("collection-search");
+  if (!long && search) search.value = "";
   const query = long ? searchQuery() : "";
   let shown = 0;
   for (const card of cards) {

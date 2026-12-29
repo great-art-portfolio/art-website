@@ -83,13 +83,21 @@ interface Widget {
 const widgets = new Map<string, Widget>();
 /** Sends that asked before the widget rendered, keyed by mount. */
 const early = new Map<string, Array<(token: string) => void>>();
+// Only a timed-out outbox wait needs waking. A normal widget reset
+// also issues a token and must never start another delivery.
+const late = new Map<string, () => void>();
 
 function deliver(mountSelector: string, token: string): void {
   const widget = widgets.get(mountSelector);
   if (widget === undefined) return;
   const next = widget.waiters.shift();
-  if (next === undefined) widget.token = token;
-  else next(token);
+  if (next !== undefined) return next(token);
+  widget.token = token;
+  const wake = late.get(mountSelector);
+  if (token && wake) {
+    late.delete(mountSelector);
+    wake();
+  }
 }
 
 /**
@@ -148,7 +156,9 @@ export function ensureTurnstile(mountSelector: string): void {
 export async function takeTurnstileToken(
   mountSelector: string,
   waitMs = 15_000,
+  onLateToken?: () => void,
 ): Promise<string> {
+  late.delete(mountSelector);
   if ((await getTurnstileSiteKey()) === "") return "";
   // Blocked or offline: no widget will ever render, so don't make the
   // visitor wait for one.
@@ -190,7 +200,9 @@ export async function takeTurnstileToken(
       else
         early.set(mountSelector, [...(early.get(mountSelector) ?? []), settle]);
       setTimeout(() => {
+        if (done) return;
         // Give up quietly; a token that shows up later stays for the retry.
+        if (onLateToken) late.set(mountSelector, onLateToken);
         const w = widgets.get(mountSelector);
         if (w !== undefined) w.waiters = w.waiters.filter((x) => x !== settle);
         const e = early.get(mountSelector);
@@ -220,4 +232,5 @@ export function __resetTurnstileCache(): void {
   scriptPromise = null;
   widgets.clear();
   early.clear();
+  late.clear();
 }

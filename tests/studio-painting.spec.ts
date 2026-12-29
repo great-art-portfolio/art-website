@@ -183,6 +183,51 @@ test("a restored partial price cannot silently replace a later save in another t
   expect(current).toContain('medium: "Oil on canvas"');
 });
 
+test("a lost edit reply cannot hide a later price and Sold reversal", async ({
+  page,
+}) => {
+  const path = "src/content/paintings/1943x1967.md";
+  let current = paintingFiles["1943x1967.md"]!;
+  let writes = 0;
+  await stubPreviewRenderer(page);
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await page.route("**/api/translate", (r) =>
+    r.fulfill({ json: { langs: {} } }),
+  );
+  await page.route("**/api/commit*", (r) => {
+    const req = r.request();
+    if (req.method() === "GET")
+      return r.fulfill({ json: { content: current } });
+    if (req.method() === "PUT") return r.fulfill({ json: { files: [] } });
+    current = committedText(req.postDataJSON(), path);
+    if (++writes === 1) return r.abort();
+    return r.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+  });
+  await page.goto("/admin/paintings/first-thaw");
+  const price = page.locator("#de-price");
+  const sold = page.locator("#de-sold");
+  await expect(page.locator("#de-share")).toBeVisible();
+  await price.fill("199");
+  await sold.press("Space");
+  await page.locator("#de-save").press("Enter");
+  await expect.poll(() => writes).toBe(1);
+  await expect(price).toBeEditable();
+  expect(current).toContain("price: 199.00");
+  expect(current).toContain("sold: true");
+  await page.reload();
+  await expect(page.locator("#de-share")).toBeVisible();
+  await expect(price).toHaveValue("199");
+  await expect(sold).toBeChecked();
+  await price.fill("125");
+  await sold.press("Space");
+  await page.locator("#de-save").press("Enter");
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(current).toContain("price: 125.00");
+  expect(current).toContain("sold: false");
+});
+
 test("edits matching an older build survive reload and can't follow a reused file", async ({
   page,
 }) => {
@@ -200,7 +245,8 @@ test("edits matching an older build survive reload and can't follow a reused fil
   await page.goto("/admin/paintings/winter-light");
   await expect(page.locator("#de-price")).toHaveValue("175");
   await page.locator("#de-price").fill("150");
-  await page.locator("#de-sold").uncheck();
+  await expect(page.locator("#de-sold")).toBeChecked();
+  await page.locator("#de-sold").press("Space");
   for (const key of ["w", "h", "d"]) await page.locator("#de-" + key).fill("");
   await page.reload();
   await expect(page.locator("#de-share")).toBeVisible();
@@ -1096,7 +1142,18 @@ test("an open crop cannot overwrite a replacement and sharing uses the saved JPE
   expect(writes).toBe(1);
   // The static room still contains the original responsive picture.
   await other.bringToFront();
+  await other.route("**/api/suggest", (r) =>
+    r.fulfill({ json: { enabled: true } }),
+  );
+  const pending: import("@playwright/test").Route[] = [];
+  await other.route("**/api/photo*", (r) => {
+    pending.push(r);
+  });
   await other.goto(room);
+  await expect.poll(() => pending.length).toBe(1);
+  await expect(other.locator("#de-suggest")).toBeHidden();
+  await pending[0]?.fulfill({ contentType: "image/jpeg", body: photo });
+  await expect(other.locator("#de-suggest")).toBeVisible();
   await expect(other.locator("#de-share")).toBeVisible();
   await expect(other.locator("#photo-wrap img")).toHaveAttribute(
     "src",

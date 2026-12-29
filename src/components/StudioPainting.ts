@@ -34,9 +34,9 @@ function initStudio(): void {
   const { refreshPreview, initShare } = createPreview(photos.sharePhotoUrl);
   const form = createForm(main, refreshPreview, photos);
   const { whileBusy, beginSave, details } = createSession(main, form, photos);
-  suggestions.initSuggest(photos);
   currentForm = form;
   if (mode === "draft") {
+    suggestions.initSuggest(photos);
     photos.initPhotoFix(() => Promise.resolve(null));
     // Clicking the preview title or price focuses its field.
     for (const [pvId, fieldId, name] of [
@@ -93,14 +93,15 @@ function initStudio(): void {
     if (!main.isConnected) return;
     if (baseRes.ok) {
       form.refreshSavedFields(baseRes.parsed);
-      const [photoReady, detailsReady] = await Promise.all([
-        photos.refreshSavedPhoto(main, baseRes.parsed),
-        details.refresh(baseRes.parsed.detailPhotos ?? []),
-      ]);
-      if (detailsReady && detailsBox instanceof HTMLFieldSetElement)
-        detailsBox.disabled = false;
-      if (!photoReady) return;
-      if (!main.isConnected) return;
+      void details.refresh(baseRes.parsed.detailPhotos ?? []).then((ready) => {
+        if (ready && detailsBox instanceof HTMLFieldSetElement)
+          detailsBox.disabled = false;
+      });
+      // The built image can belong to the previous save. Don't send it
+      // to the writing helper while the current photo is downloading.
+      const photoReady = await photos.refreshSavedPhoto(main, baseRes.parsed);
+      if (!photoReady || !main.isConnected) return;
+      suggestions.initSuggest(photos);
       // Keep sharing hidden until the caption and photo are both current.
       if (!baseRes.parsed.draft && !baseRes.parsed.trash) initShare();
       return;
@@ -108,6 +109,7 @@ function initStudio(): void {
     const practice = await useOverlayMode();
     if (!main.isConnected) return;
     if (practice) {
+      suggestions.initSuggest(photos);
       if (detailsBox instanceof HTMLFieldSetElement)
         detailsBox.disabled = false;
       initShare();

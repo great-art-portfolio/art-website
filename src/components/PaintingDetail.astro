@@ -5,6 +5,7 @@
 import { getImage, Picture } from "astro:assets";
 import { MESSAGE_LIMIT } from "../lib/inquiry";
 import { modelUrl } from "../lib/model-files";
+import { favouriteKey } from "../lib/painting-label";
 import Favourite from "./Favourite.astro";
 import { publicPaintings } from "../lib/collection";
 import { parseSlugHistory } from "../lib/painting-edit";
@@ -186,7 +187,7 @@ const comparisons = room
               price: SHOW_PRICES
                 ? formatPriceCAD(Math.round(p.data.price * 100))
                 : undefined,
-              file: (p.filePath ?? p.id).split("/").pop(),
+              favourite: favouriteKey(p.filePath ?? p.id, p.data.uploadId),
               href: localePath(locale, `/paintings/${slug}`),
               art: at(placement.art),
               light: at(placement.light),
@@ -211,7 +212,7 @@ const comparisons = room
   data-alt={data.alt}
   data-md-path={data.mdPath}
   data-label-path={data.labelPath}
-  data-upload-id={data.uploadId}
+  data-upload-id={studio ? data.uploadId : undefined}
   data-photo-version={data.photoVersion}
   data-slug={data.slug}
   data-draft={data.draft ? "1" : ""}
@@ -222,6 +223,7 @@ const comparisons = room
       <span class="browse-tools">
         <Favourite
           file={data.mdPath}
+          uploadId={data.uploadId}
           label={s.browse.heart}
           title={data.title}
         />
@@ -697,7 +699,7 @@ const comparisons = room
                 data-alt={s.painting.roomAlt(item.title)}
                 data-title={item.title}
                 data-price={item.price}
-                data-file={item.file}
+                data-favourite-key={item.favourite}
               >
                 {item.title} · {item.size}
               </option>

@@ -539,16 +539,24 @@ test("offline gallery keeps the last price seen online and never caches admin", 
   expect(await adminCached()).toBe(false);
 });
 
-test("without background sync the homepage retries a pending inquiry with a fresh check", async ({
+test("without background sync a late check wakes the homepage and a pending inquiry retries", async ({
   browser,
 }) => {
   const page = await browser.newPage({ serviceWorkers: "block" });
   await stubPreviewRenderer(page);
   const notes: Record<string, unknown>[] = [];
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
   await page.route("**/api/inquiries", async (route) => {
     notes.push(route.request().postDataJSON());
     if (notes.length === 1) return route.abort("failed");
-    if (notes.length === 2)
+    if (notes.length === 2) {
+      await held;
+      return route.fulfill({ status: 403, json: {} });
+    }
+    if (notes.length === 3)
       return route.fulfill({
         status: 503,
         headers: { "Retry-After": "60" },
@@ -577,7 +585,7 @@ test("without background sync the homepage retries a pending inquiry with a fres
       body: `window.turnstile = {
       render(selector, options) {
         this.send = options.callback;
-        this.send("home-token");
+        window.addEventListener("complete-check",()=>this.send("home-token"),{once:true});
         return "widget";
       },
       reset() {this.send("new-token")}
@@ -586,8 +594,20 @@ test("without background sync the homepage retries a pending inquiry with a fres
   );
   await page.clock.install();
   await page.goto("/");
+  await expect(page.locator("#outbox-turnstile")).toHaveAttribute(
+    "data-turnstile-wired",
+    "1",
+  );
+  await page.waitForLoadState("networkidle");
+  await page.clock.fastForward(16_000);
   await expect.poll(() => notes.length).toBe(2);
-  expect(notes[1]).toMatchObject({
+  expect(notes[1]?.turnstileToken).toBe("");
+  // Completing the check before the refusal arrives must also wake the
+  // queue. No new page, online event or second click.
+  await page.evaluate(() => window.dispatchEvent(new Event("complete-check")));
+  release();
+  await expect.poll(() => notes.length).toBe(3);
+  expect(notes[2]).toMatchObject({
     topic: "privacy",
     message: "How long are messages kept?",
     turnstileToken: "home-token",
@@ -595,8 +615,8 @@ test("without background sync the homepage retries a pending inquiry with a fres
   await page.waitForLoadState("networkidle");
   await expect(page.locator("#outbox-pending")).toBeVisible();
   await page.clock.fastForward(62000);
-  await expect.poll(() => notes.length).toBe(3);
-  expect(notes[2]?.turnstileToken).toBe("new-token");
+  await expect.poll(() => notes.length).toBe(4);
+  expect(notes[3]?.turnstileToken).toBe("new-token");
   await expect(page.locator("#outbox-pending")).toBeHidden();
   await expect(page.locator("#outbox-result")).toContainText(
     "sent to the artist",

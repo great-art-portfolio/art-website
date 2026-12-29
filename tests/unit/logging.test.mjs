@@ -198,6 +198,7 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
   const schema = readFileSync("migrations/0009_gallery.sql", "utf8");
   sql.exec(schema);
   sql.exec(readFileSync("migrations/0012_inquiry_retries.sql", "utf8"));
+  sql.exec(readFileSync("migrations/0013_inquiry_receipts.sql", "utf8"));
   const DB = {
     prepare(query) {
       const statement = sql.prepare(query);
@@ -302,6 +303,29 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
   const other = await request(note, { paintingFile: otherFile });
   assert.deepEqual(await other.json(), { ok: true });
   assert.equal(attempts, 3);
+
+  // The browser may retry for 30 days, but delivery backups last one day.
+  sql.exec(
+    "UPDATE inquiries SET at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-25 hours')",
+  );
+  const queued = { paintingFile: firstFile, submissionId };
+  const delayed = await request(note, queued);
+  assert.equal((await delayed.json()).repeat, true);
+  assert.equal(attempts, 3);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM inquiries").get().n, 0);
+  const receipt = sql.prepare("SELECT * FROM inquiry_receipts").get();
+  assert.deepEqual(Object.keys(receipt), ["fingerprint", "at"]);
+  assert.notEqual(receipt.fingerprint, submissionId);
+  assert.equal((await request("Different note", queued)).status, 201);
+  assert.equal(attempts, 4);
+  sql.exec(
+    "UPDATE inquiry_receipts SET at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 days')",
+  );
+  await request("Different note", queued);
+  assert.equal(
+    sql.prepare("SELECT COUNT(*) AS n FROM inquiry_receipts").get().n,
+    0,
+  );
 });
 
 describe("POST /api/log", () => {
