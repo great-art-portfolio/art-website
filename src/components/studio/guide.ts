@@ -2,7 +2,7 @@ import { wireLanguageChoices } from "../StudioSettings";
 import { api, getApiToken, setApiToken } from "../../lib/api";
 import { $, maybe } from "../../lib/dom";
 import { wireDrawers } from "../../lib/drawer";
-import { onStudioPage, setStatus, useOverlayMode } from "./common";
+import { onStudioPage, setStatus } from "./common";
 
 let netListenersWired = false;
 
@@ -57,7 +57,7 @@ async function refreshFlags(): Promise<void> {
 }
 
 onStudioPage("admin-token", () => {
-  wireLanguageChoices(useOverlayMode, setStatus);
+  wireLanguageChoices();
   // Animate the Advanced drawer in script for consistent easing.
   wireDrawers(document, "#sec-info details");
   const tokenInput = $("admin-token");

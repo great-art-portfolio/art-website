@@ -70,7 +70,7 @@
   color: var(--ink);
   margin-top: 0.5rem;
 }
-.room-toggle:disabled {
+.room-toggle[aria-busy="true"] {
   cursor: progress;
   opacity: 0.65;
 }

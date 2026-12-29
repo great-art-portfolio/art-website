@@ -514,6 +514,28 @@ test("an open trash confirmation cannot remove a newly published draft", async (
   expect(commits()).toHaveLength(0);
 });
 
+test("a stale Restore cannot put a newer version of a trashed draft on sale", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const { files, commits } = await stubPaintingFiles(page, {
+    "study.md": stubMd("Study", "draft: true\ntrash: true\n"),
+  });
+  await page.goto("/admin");
+  await page.locator(".trash-fold summary").click();
+  await expect(page.locator(".row-restore")).toBeVisible();
+  // Another tab restored, published and trashed the same painting again.
+  files["study.md"] = stubMd("Study", "trash: true\n");
+  await page.locator(".row-restore").click();
+  await expect(page.locator("#admin-status")).toContainText(
+    "Nothing was restored",
+  );
+  await expect(page.locator(".trash-fold .row-title")).toHaveText("Study");
+  expect(commits()).toHaveLength(0);
+});
+
 test("delete moves to trash, restore brings it back, purge destroys", async ({
   browser,
 }) => {
@@ -1887,6 +1909,22 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   await expect(page.locator("#plaque-ig-card")).toBeVisible();
   await expect(page.locator("#plaque-ig-add")).toBeHidden();
 
+  // Only Remove can clear a saved account. A partial URL must not
+  // silently become a different username on Save or on the printed card.
+  await page.locator("#plaque-ig-edit").click();
+  for (const partial of ["@", "", "https", "www"]) {
+    await page.locator("#plaque-ig-input").fill(partial);
+    await page.locator("#plaque-ig-save").click();
+    await expect(page.locator("#plaque-ig-error")).toBeVisible();
+    await expect(page.locator("#plaque-ig-card")).toBeHidden();
+    await expect(page.locator("#plaque-pdf")).toBeDisabled();
+  }
+  expect(commits).toHaveLength(1);
+  await page.locator("#plaque-ig-cancel").click();
+  await expect(page.locator("#plaque-ig-card-link")).toHaveText(
+    "@barbarastraka",
+  );
+  await expect(page.locator("#plaque-pdf")).toBeEnabled();
   await page.locator("#plaque-ig-remove").click();
   await expect(page.locator("#plaque-ig-add")).toBeVisible();
   expect(commits).toHaveLength(2);
@@ -1901,22 +1939,29 @@ test("deleting the last search match below the search threshold unlocks reorderi
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
   const files = Object.fromEntries(
-    Array.from({ length: 12 }, (_, i) => [i + ".md", stubMd("Painting " + i)]),
+    Array.from({ length: 11 }, (_, i) => [i + ".md", stubMd("Painting " + i)]),
   );
   files["removed.md"] = stubMd(
     "Removed",
     `trash: true\ntrashedAt: "${new Date().toISOString().slice(0, 10)}"\n`,
   );
+  files["kept.md"] = stubMd("Kept", "trash: true\n");
   await stubPaintingFiles(page, files);
   await page.clock.install();
   await page.goto("/admin");
   const search = page.locator("#collection-search");
   await search.fill("Removed");
-  await page.locator(".row-del[data-purge]").click();
+  // Empty trash would also delete Kept, even though she can't see it.
+  await expect(page.locator(".row-empty")).toBeHidden();
+  await page.locator(".row-del[data-purge]:visible").click();
   await confirmDeletion(page);
   await expect(search).toBeHidden();
   await expect(search).toHaveValue("");
   await expect(page.locator(".row-card")).toHaveCount(12);
+  await expect(page.locator(".trash-fold")).not.toHaveAttribute("open", "");
+  await page.locator(".trash-fold summary").click();
+  await expect(page.locator(".row-empty")).toBeVisible();
+  await expect(page.locator(".trash-fold .row-title")).toHaveText("Kept");
   expect(
     await page
       .locator(".row-card")
@@ -1962,20 +2007,24 @@ test("a long collection gets a search box that filters every group", async ({
   const search = page.locator("#collection-search");
   await expect(search).toBeVisible();
   const visible = page.locator("#edit-list .row-card:visible");
-  // Accents and case don't matter, and a sold match opens its fold.
+  // A matching search takes precedence even if Sold is still closing.
+  const sold = page.locator('details[data-group="sold"]');
+  await sold.locator("summary").click();
   await search.fill("riviere");
+  await sold.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((a) => a.finished));
+  });
   await expect(visible).toHaveCount(4);
   for (const title of await visible.locator(".row-del").all())
     expect(await title.getAttribute("data-title")).toMatch(/^Rivière Rouge/);
-  await expect(page.locator('details[data-group="sold"]')).toHaveAttribute(
-    "open",
-    "",
-  );
+  await expect(sold).toHaveAttribute("open", "");
   await search.fill("nothing like this");
   await expect(visible).toHaveCount(0);
   await expect(page.locator("#collection-search-none")).toBeVisible();
   await search.fill("");
   await expect(page.locator("#collection-search-none")).toBeHidden();
+  await expect(sold).not.toHaveAttribute("open", "");
+  await sold.locator("summary").click();
   expect(await visible.count()).toBeGreaterThan(12);
 });
 

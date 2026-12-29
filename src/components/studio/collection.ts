@@ -1,17 +1,12 @@
 import { api, ApiError, publishingKeyExpiry } from "../../lib/api";
 import { $, isLocalPreview, maybe } from "../../lib/dom";
-import { drawerOpen, wireDrawer, wireDrawers } from "../../lib/drawer";
+import { wireDrawers } from "../../lib/drawer";
 import { errorMessage } from "../../lib/errors";
 import { parseBakedCollection, type BakedRow } from "../../lib/schemas";
 import { paintingViewCounts } from "../../lib/metrics-view";
 import { keyWarning } from "../../lib/key-expiry";
-import { studioRowHtml as rowHtml, viewsLabel } from "../../lib/studio-rows";
-import {
-  compareGalleryOrder,
-  groupByAvailability,
-  SITE_URL,
-  slugifyTitle,
-} from "../../lib/site";
+import { studioCollectionHtml, viewsLabel } from "../../lib/studio-rows";
+import { compareGalleryOrder, SITE_URL, slugifyTitle } from "../../lib/site";
 import { requireSamePainting } from "../../lib/painting-save";
 import { paintingLabelPath } from "../../lib/painting-label";
 import { parsePainting, setOrder } from "../../lib/painting-edit";
@@ -33,7 +28,7 @@ import {
   wireReorderHint,
   hideReorderHint,
 } from "./reorder";
-import { wireSearch, applySearch } from "./search";
+import { wireSearch, applySearch, foldBeforeSearch } from "./search";
 
 /** `/api/status` is public, so it doubles as the API-presence probe. */
 async function apiReachable(): Promise<boolean> {
@@ -82,7 +77,7 @@ export interface LocalPainting {
 let localRows: LocalPainting[] | null = null;
 /** Git updates before the static pages. Match both file and URL so an
  * old URL reused by a different painting never opens the wrong room. */
-let builtPages: Map<string, BakedRow> | null = null;
+let builtPages = new Map<string, BakedRow>();
 let pageCheck = 0;
 
 function pageReady(row: LocalPainting, baked: BakedRow | undefined): boolean {
@@ -100,7 +95,7 @@ function rowFor(mdPath: string, content: string | null): LocalPainting[] {
   const p = parsePainting(content);
   if (p === null || p.title === "") return [];
   const slug = slugifyTitle(p.title);
-  const baked = builtPages?.get(mdPath);
+  const baked = builtPages.get(mdPath);
   return [
     {
       slug,
@@ -146,7 +141,7 @@ async function checkDeployment(
     const content = await api.getPaintingFile(row.mdPath);
     if (!active() || row.snapshot !== before) return;
     const [fresh] = rowFor(row.mdPath, content);
-    const deployed = builtPages?.get(row.mdPath);
+    const deployed = builtPages.get(row.mdPath);
     if (
       fresh &&
       !fresh.trash &&
@@ -206,7 +201,7 @@ function waitForPages(
                   ready.trash
                 )
                   continue;
-                const prior = previous?.get(row.mdPath);
+                const prior = previous.get(row.mdPath);
                 const changedBuild =
                   !prior ||
                   prior.slug !== ready.slug ||
@@ -308,16 +303,7 @@ function mergePractice(
 /** Renders the baked collection merged with the practice overlay, without
  * the API. Returns false when the page has no baked list. */
 function renderLocalCollection(): boolean {
-  if (localRows === null) {
-    const el = document.getElementById("local-collection");
-    if (el === null) return false;
-    const baked = parseBakedCollection(el.textContent ?? "");
-    if (baked === null) return false;
-    localRows = seedLocalRows(baked);
-    // The static markup already shows these rows. Recording the key keeps
-    // the first render from swapping in identical HTML, which flickers photos.
-    if (lastRowsKey === null) lastRowsKey = rowsKey(localRows);
-  }
+  if (localRows === null) return false;
   const overlay = loadPracticeOverlay();
   // Practice has no backend to publish to, so due drafts show as live for
   // this visit only.
@@ -344,17 +330,6 @@ function renderLocalCollection(): boolean {
     });
   }
   return true;
-}
-
-/** Seeds the rows key from the baked list so an identical API response skips
- * the rebuild, which would flicker every photo. */
-function seedRowsKey(): void {
-  if (lastRowsKey !== null) return;
-  const el = document.getElementById("local-collection");
-  if (el === null) return;
-  const baked = parseBakedCollection(el.textContent ?? "");
-  // If the baked list doesn't parse, the API render rebuilds unconditionally.
-  if (baked !== null) lastRowsKey = rowsKey(seedLocalRows(baked));
 }
 
 /** Signature of the rendered fields in display order, used to skip renders
@@ -433,89 +408,29 @@ function renderRows(rows: LocalPainting[]): void {
   lastRenderedRows = rows;
   applyViewCounts(list, rows);
   waitForPages(list, rows);
-  // These are idempotent, so they also cover the server-rendered first paint.
+  const key = rowsKey(rows);
+  if (key !== lastRowsKey) {
+    // Search temporarily opens matching folds. Carry the artist's own
+    // choices through a redraw, then apply the current search on top.
+    const folds = new Map<string, boolean>();
+    for (const el of list.querySelectorAll("details[data-group]")) {
+      if (el instanceof HTMLDetailsElement && el.dataset.group)
+        folds.set(el.dataset.group, foldBeforeSearch(el));
+    }
+    list.innerHTML = studioCollectionHtml(rows);
+    lastRowsKey = key;
+    for (const el of list.querySelectorAll("details[data-group]")) {
+      if (el instanceof HTMLDetailsElement && el.dataset.group)
+        el.open = folds.get(el.dataset.group) ?? el.open;
+    }
+    wireDrawers(list, "details");
+  }
+  // The first paint may already have matching cards.
   wireReorder(list, persistOrder);
   wireReorderHint(list);
-  wireDrawers(list, "details");
   wireSearch(list);
-  // Fill QRs before the unchanged-rows early return, or the server-rendered
-  // rows would never get theirs.
-  void fillRowQrs(list);
-  const key = rowsKey(rows);
-  if (key === lastRowsKey) {
-    applySearch(list);
-    return;
-  }
-  lastRowsKey = key;
-  if (rows.length === 0) {
-    list.innerHTML =
-      '<p class="list-plain">Nothing here yet — tap Add painting above.</p>';
-    applySearch(list);
-    return;
-  }
-  // Keep each fold's open state across the swap. A fold mid-animation counts
-  // as its target state. New folds use their markup default.
-  const foldOpen = new Map<string, boolean>();
-  for (const el of list.querySelectorAll("details[data-group]")) {
-    if (el instanceof HTMLDetailsElement && el.dataset.group !== undefined) {
-      foldOpen.set(el.dataset.group, drawerOpen(el));
-    }
-  }
-  const byTitle = (a: LocalPainting, b: LocalPainting): number =>
-    a.title.localeCompare(b.title);
-  const live = rows.filter((r) => !r.trash);
-  const trashed = [...rows].filter((r) => r.trash).sort(byTitle);
-  const drafts = [...live].filter((r) => r.draft).sort(byTitle);
-  const groups = groupByAvailability(live.filter((r) => !r.draft));
-  const available = [...groups.available].sort(compareGalleryOrder);
-  const sold = [...groups.sold].sort(compareGalleryOrder);
-  let html =
-    `<div class="list-group" data-group="available">` +
-    `<ul class="group-rows">` +
-    (available.length === 0
-      ? `<li class="list-plain">Nothing available right now.</li>`
-      : available.map(rowHtml).join("")) +
-    `</ul></div>`;
-  if (drafts.length > 0) {
-    html +=
-      `<details class="drafts-fold" data-group="drafts" open>` +
-      `<summary>${drafts.length === 1 ? "1 draft" : `${drafts.length} drafts`}</summary>` +
-      `<ul class="group-rows">` +
-      drafts.map(rowHtml).join("") +
-      `</ul></details>`;
-  }
-  if (sold.length > 0) {
-    html +=
-      `<details class="sold-fold" data-group="sold" open>` +
-      `<summary>${sold.length === 1 ? "1 sold" : `${sold.length} sold`}</summary>` +
-      `<ul class="group-rows">` +
-      sold.map(rowHtml).join("") +
-      `</ul></details>`;
-  }
-  if (trashed.length > 0) {
-    html +=
-      `<details class="trash-fold" data-group="trash">` +
-      `<summary>${trashed.length === 1 ? "1 trashed" : `${trashed.length} trashed`}</summary>` +
-      `<div class="fold-tools">` +
-      `<button type="button" class="row-empty">Empty trash</button>` +
-      `</div>` +
-      `<p class="hint">Anything here over 30 days old clears itself. Deleted forever is forever.</p>` +
-      `<ul class="group-rows">` +
-      trashed.map(rowHtml).join("") +
-      `</ul></details>`;
-  }
-  list.innerHTML = html;
-  void fillRowQrs(list);
-  wireReorder(list, persistOrder);
   applySearch(list);
-  // Restore fold state without animating, since this is a re-render.
-  for (const el of list.querySelectorAll("details[data-group]")) {
-    if (!(el instanceof HTMLDetailsElement) || el.dataset.group === undefined)
-      continue;
-    const keep = foldOpen.get(el.dataset.group);
-    if (keep !== undefined) el.open = keep;
-    wireDrawer(el);
-  }
+  void fillRowQrs(list);
 }
 
 /** Writes one group's DOM order back as 0..n `order:` frontmatter. */
@@ -699,12 +614,6 @@ async function refreshCollection(cleanup = true): Promise<void> {
     renderRows([]);
     return;
   }
-  if (builtPages === null) {
-    const text = document.getElementById("local-collection")?.textContent ?? "";
-    builtPages = new Map(
-      (parseBakedCollection(text) ?? []).map((row) => [row.mdPath, row]),
-    );
-  }
   // Fetch all files in parallel. Sequential fetches took seconds per visit.
   let contents: Array<{ f: string; content: string | null }>;
   try {
@@ -764,7 +673,7 @@ async function refreshCollection(cleanup = true): Promise<void> {
   }
   if (!active()) return;
   for (const row of live)
-    row.building = !row.trash && !pageReady(row, builtPages?.get(row.mdPath));
+    row.building = !row.trash && !pageReady(row, builtPages.get(row.mdPath));
   renderRows(live);
   void catchUpTranslations(live);
 }
@@ -819,16 +728,15 @@ onStudioPage("edit-list", () => {
     // Session storage is unavailable, so skip the toast.
   }
 
-  // Clear stale module caches so ClientRouter swaps never leave pre-edit SSR
-  // rows or old practice state onscreen when returning to the dashboard.
-  lastRowsKey = null;
+  // Read the initial collection once per visit. It seeds practice mode,
+  // deployed links and the render key that keeps unchanged photos in place.
+  const baked = parseBakedCollection($("local-collection").textContent ?? "");
+  localRows = baked ? seedLocalRows(baked) : null;
+  builtPages = new Map((baked ?? []).map((row) => [row.mdPath, row]));
+  lastRowsKey = localRows ? rowsKey(localRows) : null;
   lastRenderedRows = [];
   pageViews = [];
-  builtPages = null;
-  localRows = null;
-  // Clear any tooltip left from the previous page.
   hideReorderHint();
-  seedRowsKey();
   void refreshCollection();
   void refreshRowViews($("edit-list"));
 });

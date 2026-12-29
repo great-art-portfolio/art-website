@@ -30,6 +30,20 @@ export interface ElementMap {
   "announce-save": HTMLButtonElement;
   "announce-clear": HTMLButtonElement;
   "announce-meta": HTMLElement;
+  // Artist plaque and Instagram card (admin/qr-codes.astro).
+  "plaque-print": HTMLButtonElement;
+  "plaque-pdf": HTMLButtonElement;
+  "plaque-ig-add": HTMLButtonElement;
+  "plaque-ig-edit": HTMLButtonElement;
+  "plaque-ig-remove": HTMLButtonElement;
+  "plaque-ig-link": HTMLAnchorElement;
+  "plaque-ig-form": HTMLFormElement;
+  "plaque-ig-input": HTMLInputElement;
+  "plaque-ig-save": HTMLButtonElement;
+  "plaque-ig-cancel": HTMLButtonElement;
+  "plaque-ig-preview-link": HTMLAnchorElement;
+  "plaque-ig-card-link": HTMLAnchorElement;
+  "plaque-ig-print": HTMLButtonElement;
   // Mailing list and broadcast (admin/email.astro).
   "list-add": HTMLFormElement;
   "list-add-email": HTMLInputElement;
@@ -44,6 +58,8 @@ export interface ElementMap {
   "flag-email": HTMLElement;
   "flag-push": HTMLElement;
   "flag-social": HTMLElement;
+  "lang-choices": HTMLFieldSetElement;
+  "lang-save": HTMLButtonElement;
   "admin-token": HTMLInputElement;
   "cap-sw": HTMLElement;
   "cap-sync": HTMLElement;

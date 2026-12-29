@@ -150,8 +150,9 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   await expect(room).toBeHidden();
   await expect(toggle).toHaveText("See it in a room");
   const before = await photo.boundingBox();
-  await toggle.click();
+  await toggle.press("Enter");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#room-close")).toBeFocused();
   await waitForRoomFade(room);
   await expect(room).toBeVisible();
   await expect(room).toHaveCSS("opacity", "1");
@@ -204,13 +205,14 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   await page.locator("#compare-back").click();
   await expect(art).toHaveAttribute("alt", /Night Reeds/);
   await expect(page.locator("#inquiry-reveal")).toBeVisible();
-  // Close from inside the room without also opening the full-screen photo.
-  await page.locator("#room-close").click();
+  // A second click during the fade must neither reopen the room nor zoom.
+  await page.locator("#room-close").dblclick();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#lightbox")).toBeHidden();
   await waitForRoomFade(room);
   await expect(room).toBeHidden();
   await expect(photo).not.toHaveClass(/in-room/);
+  await expect(photo).toBeFocused();
 });
 
 test("landscape phone holds painting frame size before load and keeps room view unclipped", async ({

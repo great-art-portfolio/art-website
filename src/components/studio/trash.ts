@@ -1,10 +1,8 @@
 import { api } from "../../lib/api";
-import { $, maybe, maybeButton } from "../../lib/dom";
+import { $ } from "../../lib/dom";
 import { errorMessage } from "../../lib/errors";
 import { translationPath } from "../../i18n/painting-text";
-import { requireSamePainting } from "../../lib/painting-save";
-import { parsePainting } from "../../lib/painting-edit";
-import { practiceDelete } from "../../lib/practice";
+import { practiceDelete, practiceUpsert } from "../../lib/practice";
 import {
   eligibleTrash,
   paintingFilePaths,
@@ -53,137 +51,115 @@ export function wireRowDelete(
   refreshCollection: (cleanup?: boolean) => Promise<void>,
   renderLocalCollection: () => boolean,
 ): void {
-  /** Moves a painting to trash, where it can be restored for 30 days. Only
-   * emptying or purging the trash deletes files. */
-  async function trashRow(
-    slug: string,
-    title: string,
-    mdPath: string,
-    snapshot: string | undefined,
-  ): Promise<void> {
-    if (await useOverlayMode()) {
-      practiceDelete(slug);
-      renderLocalCollection();
-      setStatus(`Deleted "${title}" from this tab's practice list.`);
-      return;
-    }
-    setStatus(`Moving "${title}" to trash…`);
-    try {
-      await api.moveToTrash(mdPath, snapshot);
-    } catch (err) {
-      await refreshCollection(false);
-      throw err;
-    }
-    await refreshCollection();
-    setStatus(`Moved "${title}" to trash — 30 days to change your mind.`);
-  }
+  const list = $("edit-list");
+  if (list.dataset.delWired === "1") return;
+  list.dataset.delWired = "1";
+  const overlay = $("row-confirm");
+  const titleEl = $("row-confirm-title");
+  const body = $("row-confirm-body");
+  const no = $("row-confirm-no");
+  const yes = $("row-confirm-yes");
 
-  /** Restores a painting from trash. It's reversible, so there's no modal. */
-  async function restoreRow(btn: HTMLButtonElement): Promise<void> {
-    const title =
-      btn.dataset.title === ""
-        ? "this painting"
-        : (btn.dataset.title ?? "this painting");
-    const md = btn.dataset.md ?? "";
-    const idle = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "Restoring…";
-    try {
-      if (md === "") throw new Error("Couldn't find this painting's file.");
-      setStatus(`Restoring "${title}"…`);
-      const content = await api.getPaintingFile(md);
-      if (content === null)
-        throw new Error("Couldn't load this painting's file.");
-      const parsed = requireSamePainting(
-        parsePainting(content),
-        btn.dataset.uploadId ?? "",
-      );
-      if (!parsed.trash) {
-        await refreshCollection(false);
-        setStatus("This painting has already been restored.");
-        return;
-      }
-      await api.commitFiles(
-        `Restore painting: ${parsed.title}`,
-        [{ path: md, blob: setTrash(content, false, null) }],
-        [],
-        { [md]: content },
-      );
-      await refreshCollection();
-      setStatus(
-        parsed.draft
-          ? `Restored "${parsed.title}" as a private draft. Choose a new date to schedule it.`
-          : `Restored "${parsed.title}" — back in the collection.`,
-      );
-    } catch (err: unknown) {
-      btn.disabled = false;
-      btn.textContent = idle;
-      setStatus(errorMessage(err), true);
-    }
-  }
+  type Action = "trash" | "restore" | "purge" | "empty";
+  const busy = {
+    trash: "Moving…",
+    restore: "Restoring…",
+    purge: "Deleting…",
+    empty: "Emptying…",
+  };
 
-  async function confirmPurge(
+  /** Keep the exact version she chose. A restore can put a painting back
+   * on sale, so it needs the same check as a permanent deletion. */
+  async function change(
+    action: Action,
     rows: LocalPainting[],
-    mode: "purge" | "empty",
-  ): Promise<void> {
-    if (rows.length === 0) {
-      await refreshCollection(false);
-      setStatus("The trash changed. Please check the updated collection.");
-      return;
+  ): Promise<string> {
+    const [row] = rows;
+    if (!row) throw new Error("The collection changed. Please check it again.");
+    const { mdPath, snapshot, title } = row;
+    if (action === "trash") {
+      setStatus(`Moving "${title}" to trash…`);
+      await api.moveToTrash(mdPath, snapshot);
+      return `Moved "${title}" to trash — 30 days to change your mind.`;
     }
-    if (await useOverlayMode()) {
-      for (const row of rows) practiceDelete(row.slug);
-      renderLocalCollection();
-      setStatus("Removed from this tab’s practice list.");
-      return;
+    if (action === "restore") {
+      setStatus(`Restoring "${title}"…`);
+      const content = await api.getPaintingFile(mdPath);
+      if (!content || !eligibleTrash(content, snapshot, false))
+        throw new Error(
+          "The trash changed. Nothing was restored. Please check the updated collection.",
+        );
+      await api.commitFiles(
+        `Restore painting: ${title}`,
+        [{ path: mdPath, blob: setTrash(content, false, null) }],
+        [],
+        { [mdPath]: content },
+      );
+      return row.draft
+        ? `Restored "${title}" as a private draft. Choose a new date to schedule it.`
+        : `Restored "${title}" — back in the collection.`;
     }
-    setStatus(mode === "empty" ? "Emptying the trash…" : "Deleting forever…");
-    let done: number;
-    try {
-      done = await purgeRows(rows, mode);
-    } catch (err) {
-      await refreshCollection(false);
-      throw err;
-    }
-    await refreshCollection(false);
-    if (done < rows.length) {
-      setStatus(
+    setStatus(action === "empty" ? "Emptying the trash…" : "Deleting forever…");
+    const done = await purgeRows(rows, action);
+    if (done < rows.length)
+      throw new Error(
         done === 0
           ? "Nothing was deleted. The trash changed or couldn't be checked."
           : `Deleted ${done} of ${rows.length}. The other paintings changed or couldn't be checked, so they were left alone.`,
-        true,
       );
-      return;
-    }
-    setStatus(
-      mode === "purge"
-        ? `Deleted "${rows[0]?.title}" forever.`
-        : `Emptied the trash — ${done === 1 ? "1 painting" : `${done} paintings`}, gone for good.`,
-    );
+    return action === "purge"
+      ? `Deleted "${title}" forever.`
+      : `Emptied the trash — ${done === 1 ? "1 painting" : `${done} paintings`}, gone for good.`;
   }
 
-  const list = $("edit-list");
-  const overlay = maybe("row-confirm");
-  const titleEl = maybe("row-confirm-title");
-  const body = maybe("row-confirm-body");
-  const no = maybeButton("row-confirm-no");
-  const yes = maybeButton("row-confirm-yes");
-  if (overlay === null || no === null || yes === null) {
-    return;
+  async function run(
+    btn: HTMLButtonElement,
+    action: Action,
+    rows: LocalPainting[],
+  ) {
+    const idle = Array.from(btn.childNodes);
+    btn.disabled = true;
+    btn.textContent = busy[action];
+    try {
+      if (await useOverlayMode()) {
+        if (!list.isConnected) return;
+        for (const row of rows) {
+          if (action === "restore") practiceUpsert({ ...row, publishOn: "" });
+          else practiceDelete(row.slug);
+        }
+        renderLocalCollection();
+        setStatus(
+          action === "restore"
+            ? "Restored to this tab’s practice list."
+            : action === "trash"
+              ? `Deleted "${rows[0]?.title}" from this tab's practice list.`
+              : "Removed from this tab’s practice list.",
+        );
+        return;
+      }
+      if (!list.isConnected) return;
+      const message = await change(action, rows);
+      // If she returned while this was saving, reread her new dashboard
+      // without starting another round of cleanup or changing its toast.
+      await refreshCollection(
+        list.isConnected && (action === "restore" || action === "trash"),
+      );
+      if (list.isConnected) setStatus(message);
+    } catch (err) {
+      if (list.isConnected) await refreshCollection(false);
+      if (list.isConnected) setStatus(errorMessage(err), true);
+    } finally {
+      // An unchanged refresh reuses this exact button, including its icon.
+      btn.disabled = false;
+      btn.replaceChildren(...idle);
+    }
   }
-  if (list.dataset.delWired === "1") return;
-  list.dataset.delWired = "1";
+
   let timer: number | null = null;
   let pending: {
-    mode: "trash" | "purge" | "empty";
-    targets?: LocalPainting[];
-    snapshot?: string | undefined;
-    slug: string;
-    title: string;
-    md: string;
     btn: HTMLButtonElement;
-    busy: string;
-    idle: string;
+    action: Action;
+    rows: LocalPainting[];
   } | null = null;
 
   const close = () => {
@@ -191,20 +167,21 @@ export function wireRowDelete(
       window.clearInterval(timer);
       timer = null;
     }
+    const selected = pending;
     pending = null;
     overlay.hidden = true;
+    return selected;
   };
+  const cancel = () => close()?.btn.focus();
   const arm = (
     heading: string,
     bodyText: string,
     confirm: string,
-    next: Omit<NonNullable<typeof pending>, "busy" | "idle"> & {
-      busy: string;
-    },
+    next: NonNullable<typeof pending>,
   ) => {
-    pending = { ...next, idle: next.btn.textContent };
-    if (titleEl !== null) titleEl.textContent = heading;
-    if (body !== null) body.textContent = bodyText;
+    pending = next;
+    titleEl.textContent = heading;
+    body.textContent = bodyText;
     overlay.hidden = false;
     yes.disabled = true;
     // Compare against a deadline so a throttled tab still enables on time.
@@ -224,109 +201,65 @@ export function wireRowDelete(
     timer = window.setInterval(tick, 250);
     no.focus();
   };
-  const rowOf = (
-    btn: HTMLButtonElement,
-  ): Omit<NonNullable<typeof pending>, "mode" | "busy" | "idle"> => {
-    const title =
-      btn.dataset.title === ""
-        ? "this painting"
-        : (btn.dataset.title ?? "this painting");
-    return {
-      slug: btn.dataset.slug ?? "",
-      title,
-      md: btn.dataset.md ?? "",
-      btn,
-    };
-  };
-  const openTrash = (btn: HTMLButtonElement) => {
-    const row = rowOf(btn);
-    const snapshot = currentRows().find(
-      (r) =>
-        !r.trash &&
-        r.mdPath === row.md &&
-        r.title === row.title &&
-        r.uploadId === btn.dataset.uploadId,
-    )?.snapshot;
-    arm(
-      "Move to trash?",
-      `This removes "${row.title}" from the site. Anything in trash ` +
-        `restores in one tap, for 30 days.`,
-      "Move to trash",
-      { ...row, snapshot, mode: "trash", busy: "Moving…" },
-    );
-  };
-  const openPurge = (btn: HTMLButtonElement) => {
-    const row = rowOf(btn);
-    arm(
-      "Delete forever?",
-      `"${row.title}" and its photo are gone for good. This can't be undone.`,
-      "Delete forever",
-      {
-        ...row,
-        mode: "purge",
-        targets: currentRows().filter(
-          (r) =>
-            r.trash &&
-            r.mdPath === row.md &&
-            r.slug === row.slug &&
-            r.uploadId === row.btn.dataset.uploadId,
-        ),
-        busy: "Deleting…",
-      },
-    );
-  };
-  const openEmpty = (btn: HTMLButtonElement) => {
-    const targets = currentRows().filter((r) => r.trash);
-    const n = targets.length;
-    arm(
-      "Empty trash?",
-      `${n === 1 ? "1 painting" : `${n} paintings`}, gone for good. ` +
-        `This can't be undone.`,
-      "Empty trash",
-      {
-        slug: "",
-        title: "",
-        md: "",
-        btn,
-        mode: "empty",
-        targets,
-        busy: "Emptying…",
-      },
-    );
-  };
 
   list.addEventListener("click", (e) => {
-    const t = e.target instanceof Element ? e.target : null;
-    const restore = t?.closest(".row-restore");
-    if (restore instanceof HTMLButtonElement && !restore.disabled) {
-      void restoreRow(restore);
+    if (!(e.target instanceof Element) || pending) return;
+    const btn = e.target.closest(".row-del, .row-restore, .row-empty");
+    if (
+      !(btn instanceof HTMLButtonElement) ||
+      btn.disabled ||
+      btn.closest("[hidden]")
+    )
+      return;
+    const current = currentRows();
+    // The static cards can appear before their saved versions arrive.
+    if (!current.length) {
+      setStatus("The collection is loading. Please try again in a moment.");
       return;
     }
-    const empty = t?.closest(".row-empty");
-    if (empty instanceof HTMLButtonElement && !empty.disabled) {
-      openEmpty(empty);
+    if (btn.classList.contains("row-empty")) {
+      const rows = current.filter((row) => row.trash);
+      const n = rows.length;
+      arm(
+        "Empty trash?",
+        `${n === 1 ? "1 painting" : `${n} paintings`}, gone for good. This can't be undone.`,
+        "Empty trash",
+        { btn, action: "empty", rows },
+      );
       return;
     }
-    const del = t?.closest(".row-del");
-    if (!(del instanceof HTMLButtonElement) || del.disabled) return;
-    if (del.dataset.purge === "1") openPurge(del);
-    else openTrash(del);
+    const row = current.find(
+      (r) =>
+        r.mdPath === btn.dataset.md &&
+        r.uploadId === btn.dataset.uploadId &&
+        r.slug === btn.dataset.slug,
+    );
+    if (!row) return;
+    if (btn.classList.contains("row-restore")) {
+      void run(btn, "restore", [row]);
+    } else if (row.trash) {
+      arm(
+        "Delete forever?",
+        `"${row.title}" and its photo are gone for good. This can't be undone.`,
+        "Delete forever",
+        { btn, action: "purge", rows: [row] },
+      );
+    } else {
+      arm(
+        "Move to trash?",
+        `This removes "${row.title}" from the site. Anything in trash restores in one tap, for 30 days.`,
+        "Move to trash",
+        { btn, action: "trash", rows: [{ ...row }] },
+      );
+    }
   });
-  no.addEventListener("click", () => {
-    const btn = pending?.btn;
-    close();
-    // Return focus to the row that opened the modal, if it still exists.
-    if (btn !== undefined && btn.isConnected) btn.focus();
-  });
+  no.addEventListener("click", cancel);
   overlay.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      const btn = pending?.btn;
-      close();
-      if (btn !== undefined && btn.isConnected) btn.focus();
+      cancel();
       return;
     }
-    // Trap Tab between the modal's two buttons.
     if (e.key === "Tab") {
       e.preventDefault();
       (document.activeElement === no ? yes : no).focus();
@@ -334,24 +267,8 @@ export function wireRowDelete(
   });
   yes.addEventListener("click", () => {
     if (yes.disabled || pending === null) return;
-    if (timer !== null) {
-      window.clearInterval(timer);
-      timer = null;
-    }
-    const { mode, slug, title, md, btn, busy, idle, targets, snapshot } =
-      pending;
-    pending = null;
-    overlay.hidden = true;
-    btn.disabled = true;
-    btn.textContent = busy;
-    const done =
-      mode === "trash"
-        ? trashRow(slug, title, md, snapshot)
-        : confirmPurge(targets ?? [], mode);
-    void done.catch((err: unknown) => {
-      btn.disabled = false;
-      btn.textContent = idle;
-      setStatus(errorMessage(err), true);
-    });
+    const { btn, action, rows } = pending;
+    close();
+    void run(btn, action, rows);
   });
 }

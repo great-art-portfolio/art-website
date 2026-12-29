@@ -1,26 +1,36 @@
 import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { reportError } from "../lib/report";
-import { LANGUAGES_PATH, type SettingPath } from "../lib/studio-settings";
+import {
+  BANNER_PATH,
+  LANGUAGES_PATH,
+  type SettingPath,
+} from "../lib/studio-settings";
 import { isLocale } from "../i18n/locales";
+import { setStatus, useOverlayMode } from "./studio/common";
+import { $ } from "../lib/dom";
+import type { TranslationFile } from "../lib/translations";
 
-type PracticeCheck = () => Promise<boolean>;
 export type OpenSetting =
   | { mode: "practice" }
   | {
       mode: "repo";
       readonly text: string;
-      save(message: string, next: string): Promise<void>;
+      save(
+        message: string,
+        next: string,
+        translation?: TranslationFile | null,
+      ): Promise<void>;
     };
 
 /** A field can be edited only after we know what its save would replace.
  * Keep the same backend for the life of this page, including after errors. */
-export async function openSetting(
-  path: SettingPath,
-  practice: PracticeCheck,
-): Promise<OpenSetting> {
-  if (await practice()) return { mode: "practice" };
-  const raw = await api.getPaintingFile(path);
+export async function openSetting(path: SettingPath): Promise<OpenSetting> {
+  if (await useOverlayMode()) return { mode: "practice" };
+  const raw =
+    path === BANNER_PATH
+      ? await api.getBanner()
+      : await api.getPaintingFile(path);
   if (raw === null) throw new Error("Couldn't read " + path);
   let text = raw;
   return {
@@ -28,8 +38,10 @@ export async function openSetting(
     get text() {
       return text;
     },
-    async save(message, next) {
-      await api.commitFiles(message, [{ path, blob: next }], [], {
+    async save(message, next, translation) {
+      const files = [{ path, blob: next }];
+      if (translation) files.push(translation);
+      await api.commitFiles(message, files, [], {
         [path]: text,
       });
       text = next;
@@ -52,27 +64,19 @@ function languages(text: string): string[] {
   return data.languages;
 }
 
-export function wireLanguageChoices(
-  practice: PracticeCheck,
-  status: (text: string, error?: boolean) => void,
-): void {
-  const box = document.getElementById("lang-choices");
-  const save = document.getElementById("lang-save");
-  if (
-    !(box instanceof HTMLFieldSetElement) ||
-    !(save instanceof HTMLButtonElement) ||
-    save.dataset.wired
-  )
-    return;
-  save.dataset.wired = "1";
+export function wireLanguageChoices(): void {
+  const box = $("lang-choices");
+  const save = $("lang-save");
   const choices = [
     ...box.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
   ];
   const busy = (on: boolean) => {
     box.disabled = save.disabled = on;
   };
+  // Firefox can restore the previous page's enabled buttons on reload.
+  busy(true);
   const init = async () => {
-    const setting = await openSetting(LANGUAGES_PATH, practice);
+    const setting = await openSetting(LANGUAGES_PATH);
     if (!save.isConnected) return;
     if (setting.mode === "repo") {
       const codes = languages(setting.text);
@@ -80,17 +84,17 @@ export function wireLanguageChoices(
         choice.checked = codes.includes(choice.value);
     }
     busy(false);
-    box.addEventListener("change", () => status(""));
+    box.addEventListener("change", () => setStatus(""));
     save.addEventListener("click", async () => {
       if (save.disabled) return;
       if (setting.mode === "practice") {
-        status("Practice mode: languages only save on the live site.");
+        setStatus("Practice mode: languages only save on the live site.");
         return;
       }
       const codes = choices.filter((c) => c.checked).map((c) => c.value);
       const n = codes.length;
       busy(true);
-      status("Saving languages…");
+      setStatus("Saving languages…");
       try {
         await setting.save(
           n === 0
@@ -99,13 +103,13 @@ export function wireLanguageChoices(
           JSON.stringify({ languages: codes }, null, 2) + "\n",
         );
         if (save.isConnected)
-          status(
+          setStatus(
             n === 0
               ? "Saved — the site goes back to English only in a few minutes."
               : "Saved — the language pages update in a few minutes. Open the Collection page afterwards and any new language gets its translations.",
           );
       } catch (err) {
-        if (save.isConnected) status(errorMessage(err), true);
+        if (save.isConnected) setStatus(errorMessage(err), true);
       } finally {
         busy(false);
       }
@@ -115,7 +119,7 @@ export function wireLanguageChoices(
     reportError("studio.language_load_failed", err);
     if (save.isConnected) {
       save.textContent = "Reload to edit languages";
-      status(
+      setStatus(
         "Couldn't load the saved languages. Reload the page to try again.",
         true,
       );

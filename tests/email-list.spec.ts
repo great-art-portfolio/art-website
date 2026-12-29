@@ -108,12 +108,23 @@ test("Back and Reload never repeat a confirmation or a goodbye", async ({
 
 test("a failed email action offers a retry without claiming success", async ({
   page,
+  browserName,
 }) => {
-  await page.route("**/api/collectors", (route) =>
-    route.request().postDataJSON().action === "confirm"
-      ? route.fulfill({ status: 500, json: { error: "Try again" } })
-      : route.abort("internetdisconnected"),
-  );
+  const forwarded: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/redirect-target"))
+      forwarded.push(request.method());
+  });
+  await page.route("**/api/collectors", (route) => {
+    if (route.request().postDataJSON().action === "confirm")
+      return route.fulfill({ status: 500, json: { error: "Try again" } });
+    // Playwright's WebKit cannot fulfill redirects. Exercise a dropped connection there.
+    if (browserName === "webkit") return route.abort("internetdisconnected");
+    return route.fulfill({
+      status: 307,
+      headers: { location: "/redirect-target" },
+    });
+  });
   for (const path of ["confirmed", "goodbye"]) {
     await page.goto(
       "/email/" + path + "?email=visitor%40local.test&token=local",
@@ -123,6 +134,8 @@ test("a failed email action offers a retry without claiming success", async ({
     );
     await expect(page).toHaveTitle(/New-painting alerts/);
   }
+  // The address and emailed token belong only at the original endpoint.
+  expect(forwarded).toEqual([]);
 });
 
 test("a signup dialog opened offline can join or leave after reconnecting", async ({
@@ -181,6 +194,7 @@ test("a signup dialog opened offline can join or leave after reconnecting", asyn
 test("the list answers for the address submitted, including when leaving", async ({
   page,
 }) => {
+  await page.clock.install();
   const pending: Route[] = [];
   await page.route("**/api/collectors", (route) => {
     pending.push(route);
@@ -197,6 +211,10 @@ test("the list answers for the address submitted, including when leaving", async
     await expect(hint).toBeEmpty();
     await page.locator(button).click();
     await expect.poll(() => pending.length).toBe(1);
+    // A slow reply must not leave a locked form with no explanation.
+    await page.clock.fastForward(5500);
+    await expect(page.locator("#notify-status-wrap")).toHaveClass(/\bopen\b/);
+    await expect(hint).toHaveText(i === 0 ? "Joining…" : "Leaving…");
     await expect(email).not.toBeEditable();
     await pending
       .shift()

@@ -1,288 +1,179 @@
 import type { Strings } from "../i18n/en";
+import { submitCollector } from "../lib/collector-action";
 import { pageMessage } from "../lib/page-data";
-import { readReceipt } from "../lib/receipt";
 import { ensureTurnstile, takeTurnstileToken } from "../lib/turnstile-widget";
+
+const mount = "#notify-turnstile-mount";
 
 function notifyMsg(key: keyof Strings["notifyClient"]) {
   return pageMessage("notify-email-form", key);
 }
-// View Transitions keep this script alive across navigations, so
-// elements are looked up on each use. Wiring runs immediately and on
-// astro:page-load, guarded against wiring the same DOM twice.
-// Keep the small loader with the form. WebKit remembers a failed dynamic
-// import if the dialog first opens offline. The external check still waits
-// until the dialog opens.
-function loadNotifyTurnstile() {
-  ensureTurnstile("#notify-turnstile-mount");
-}
 
-function notifyToken() {
-  // The dialog may have opened offline. Retry the mount on either action.
-  loadNotifyTurnstile();
-  return takeTurnstileToken("#notify-turnstile-mount");
-}
+// Each dialog owns its feedback. A delayed copy or fade from the previous
+// page must never replace a message on the next one.
+function wireStatus(hint: HTMLElement, toast: HTMLElement) {
+  const wrap = hint.closest(".status-wrap");
+  let toastTimer = 0;
+  let fadeTimer = 0;
+  let fade: Animation | undefined;
 
-function checkMessage() {
-  const mount = document.getElementById("notify-turnstile-mount");
-  return notifyMsg(
-    mount?.dataset.turnstileWired === "1" ? "finishCheck" : "failed",
-  );
-}
+  hint.title = notifyMsg("tapToCopy");
+  hint.addEventListener("click", async (event) => {
+    if (event.target instanceof HTMLAnchorElement) return;
+    const text = hint.textContent?.trim();
+    if (!text) return;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      // Without clipboard access, the text can still be selected.
+    }
+    if (!toast.isConnected) return;
+    window.clearTimeout(toastTimer);
+    toast.textContent = notifyMsg(copied ? "copied" : "copyFailed");
+    toast.classList.add("show");
+    toastTimer = window.setTimeout(() => {
+      toast.classList.remove("show");
+      toast.textContent = "";
+    }, 2500);
+  });
 
-// Shows a status message that fades in and later out. The fade is
-// opacity-only so reduced motion keeps it. A counter skips a stale
-// fade-out when a newer message arrives. Sticky messages stay until
-// replaced.
-function notifySay(el: HTMLElement, msg: string, sticky = false) {
-  const n = Number(el.dataset.say ?? "0") + 1;
-  el.dataset.say = String(n);
-  el.textContent = msg;
-  const wrap = el instanceof HTMLElement ? el.closest(".status-wrap") : null;
-  if (wrap !== null) wrap.classList.toggle("open", msg !== "");
-  if (typeof el.animate === "function" && msg !== "") {
-    // Delayed until the wrapper has unfolded.
-    el.animate([{ opacity: 0 }, { opacity: 1 }], {
+  return (message: string | HTMLAnchorElement, sticky = false) => {
+    window.clearTimeout(fadeTimer);
+    if (fade) {
+      fade.onfinish = null;
+      fade.cancel();
+    }
+    hint.replaceChildren(message);
+    wrap?.classList.toggle("open", message !== "");
+    if (message === "") return;
+    fade = hint.animate?.([{ opacity: 0 }, { opacity: 1 }], {
       duration: 200,
       delay: 100,
     });
-  }
-  if (!sticky && msg !== "") {
-    window.setTimeout(() => {
-      if (el.dataset.say === String(n)) notifyUnsay(el);
-    }, 5000);
-  }
-}
-function notifyUnsay(el: HTMLElement) {
-  const n = Number(el.dataset.say ?? "0") + 1;
-  el.dataset.say = String(n);
-  const wrap = el instanceof HTMLElement ? el.closest(".status-wrap") : null;
-  if (wrap !== null) wrap.classList.remove("open");
-  if (el.textContent === "" || typeof el.animate !== "function") {
-    el.textContent = "";
-    return;
-  }
-  const out = el.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration: 150,
-  });
-  out.onfinish = () => {
-    if (el.dataset.say === String(n)) el.textContent = "";
-  };
-}
-
-// Email signup works in every browser. It uses Cloudflare Turnstile
-// when configured, shared with the inquiry form.
-function wireNotifyEmail() {
-  const formEl = document.getElementById("notify-email-form");
-  const form = formEl instanceof HTMLFormElement ? formEl : null;
-  const inputEl = document.getElementById("notify-email");
-  const input = inputEl instanceof HTMLInputElement ? inputEl : null;
-  const hint = document.getElementById("notify-status");
-  if (form === null || input === null || hint === null) return;
-  if (form.dataset.wired === "1") return;
-  form.dataset.wired = "1";
-  const leaveEl = document.getElementById("notify-email-leave");
-  const leave = leaveEl instanceof HTMLButtonElement ? leaveEl : null;
-  const submitEl = form.querySelector('button[type="submit"]');
-  const submitBtn = submitEl instanceof HTMLButtonElement ? submitEl : null;
-  let busy = false;
-  const setBusy = (next = false) => {
-    busy = next;
-    input.readOnly = next;
-    if (submitBtn !== null) submitBtn.disabled = next;
-    if (leave !== null) leave.disabled = next;
-  };
-  input.addEventListener("input", () => notifySay(hint, ""));
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (busy) return;
-    const email = input.value.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      notifySay(hint, notifyMsg("badEmail"));
-      input.focus();
-      return;
-    }
-    setBusy(true);
-    notifySay(hint, notifyMsg("joining"));
-    notifyToken()
-      .then((turnstileToken) =>
-        fetch("/api/collectors", {
-          signal: AbortSignal.timeout(30000),
-          redirect: "error",
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email,
-            turnstileToken,
-            // The confirm email and its page come in this language.
-            locale: formEl?.dataset.locale ?? "en",
-          }),
-        }),
-      )
-      .then(async (res) => {
-        if (res.ok) {
-          const d = await readReceipt(res);
-          if (!d || !("emailed" in d) || d.emailed !== true) {
-            notifySay(hint, notifyMsg("failed"));
-            return;
-          }
-          input.value = "";
-          if (
-            "devConfirmUrl" in d &&
-            typeof d.devConfirmUrl === "string" &&
-            d.devConfirmUrl !== ""
-          ) {
-            // Dev mock list only. Show the confirm link so the
-            // loop can be finished locally. notifySay animates
-            // the wrapper in, then the text is replaced with the
-            // link. It's sticky so it doesn't fade before use.
-            notifySay(hint, "open the confirm page", true);
-            hint.textContent = "";
-            const go = document.createElement("a");
-            go.href = d.devConfirmUrl;
-            go.textContent = "open the confirm page";
-            go.dataset.astroReload = "";
-            go.addEventListener("click", (e) => {
-              e.stopPropagation();
-            });
-            hint.appendChild(go);
-          } else {
-            notifySay(hint, notifyMsg("checkInbox"));
-          }
-        } else if (res.status === 403) {
-          notifySay(hint, checkMessage());
-        } else if (res.status === 400) {
-          notifySay(hint, notifyMsg("badEmail"));
-        } else {
-          notifySay(hint, notifyMsg("failed"));
-        }
-      })
-      .catch(() => {
-        notifySay(hint, notifyMsg("failed"));
-      })
-      .finally(() => {
-        setBusy(false);
+    if (sticky) return;
+    fadeTimer = window.setTimeout(() => {
+      wrap?.classList.remove("open");
+      fade = hint.animate?.([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 150,
       });
-  });
-  // Leaving by typed address needs the spam check too (an emailed
-  // link carries its own proof instead). The reply is the same
-  // whether or not the address was on the list.
-  if (leave !== null) {
-    leave.addEventListener("click", () => {
-      if (busy) return;
-      const email = input.value.trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        notifySay(hint, notifyMsg("typeFirst"));
-        input.focus();
-        return;
-      }
-      setBusy(true);
-      notifySay(hint, notifyMsg("leaving"));
-      notifyToken()
-        .then((turnstileToken) =>
-          fetch("/api/collectors", {
-            signal: AbortSignal.timeout(30000),
-            redirect: "error",
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "unsubscribe",
-              email,
-              turnstileToken,
-              locale: formEl?.dataset.locale ?? "en",
-            }),
-          }),
-        )
-        .then(async (res) => {
-          if (await readReceipt(res)) {
-            notifySay(hint, notifyMsg("left"));
-            input.value = "";
-          } else if (res.status === 403) {
-            notifySay(hint, checkMessage());
-          } else {
-            notifySay(hint, notifyMsg("failed"));
-          }
-        })
-        .catch(() => {
-          notifySay(hint, notifyMsg("failed"));
-        })
-        .finally(() => {
-          setBusy(false);
-        });
-    });
-  }
-  // The early dialog accepts typing. Only enable actions after their
-  // handlers can prevent a native submission and validate the address.
-  setBusy(false);
-  form.closest("dialog")?.setAttribute("data-ready", "");
-}
-
-// Toast for the signup card, used for copy confirmations so they
-// don't overwrite the status line.
-let notifyToastTimer = 0;
-function notifyToast(msg: string) {
-  const toastEl = document.getElementById("notify-toast");
-  const toast = toastEl instanceof HTMLElement ? toastEl : null;
-  if (toast === null) return;
-  window.clearTimeout(notifyToastTimer);
-  toast.textContent = msg;
-  toast.classList.add("show");
-  notifyToastTimer = window.setTimeout(() => {
-    toast.classList.remove("show");
-    toast.textContent = "";
-  }, 2500);
-}
-// Copies the status line and confirms with a toast. The Clipboard API
-// needs a secure context. Without it, the text can still be selected.
-function copyNotifyStatus(hint: HTMLElement) {
-  const text = (hint.textContent ?? "").trim();
-  if (text === "") return;
-  if (
-    typeof navigator.clipboard === "undefined" ||
-    typeof navigator.clipboard.writeText !== "function"
-  ) {
-    notifyToast(notifyMsg("copyFailed"));
-    return;
-  }
-  navigator.clipboard.writeText(text).then(
-    () => notifyToast(notifyMsg("copied")),
-    () => notifyToast(notifyMsg("copyFailed")),
-  );
+      if (!fade) hint.textContent = "";
+      else
+        fade.onfinish = () => {
+          hint.textContent = "";
+        };
+    }, 5000);
+  };
 }
 
 function initNotify() {
-  const dlgEl = document.getElementById("notify-dialog");
-  const dlg = dlgEl instanceof HTMLDialogElement ? dlgEl : null;
-  if (dlg !== null && dlg.dataset.wired !== "1") {
-    dlg.dataset.wired = "1";
-    wireNotifyEmail();
-    // Turnstile needs a visible dialog. A visitor may have opened it
-    // before this module loaded. Keep their text and focus where they are.
-    dlg.addEventListener("notify:open", loadNotifyTurnstile);
-    if (dlg.open) loadNotifyTurnstile();
-    // A backdrop tap closes the modal. A text selection dragged past
-    // the card edge also fires a click on the dialog, so ignore clicks
-    // while text is selected.
-    dlg.addEventListener("click", (e) => {
-      if (e.target !== dlg) return;
-      const sel = window.getSelection();
-      if (sel !== null && sel.toString() !== "") return;
-      dlg.close();
-    });
-    // Selecting text by hand is fiddly in the card, so a tap copies it.
-    const hintEl = document.getElementById("notify-status");
-    const hint = hintEl instanceof HTMLElement ? hintEl : null;
-    if (hint !== null && hint.dataset.copyWired !== "1") {
-      hint.dataset.copyWired = "1";
-      hint.title = notifyMsg("tapToCopy");
-      hint.addEventListener("click", () => {
-        copyNotifyStatus(hint);
-      });
+  const dialog = document.getElementById("notify-dialog");
+  if (
+    !(dialog instanceof HTMLDialogElement) ||
+    dialog.hasAttribute("data-ready")
+  )
+    return;
+  const form = dialog.querySelector("#notify-email-form");
+  const input = dialog.querySelector("#notify-email");
+  const join = dialog.querySelector('#notify-email-form button[type="submit"]');
+  const leave = dialog.querySelector("#notify-email-leave");
+  const hint = dialog.querySelector("#notify-status");
+  const toast = dialog.querySelector("#notify-toast");
+  if (
+    !(form instanceof HTMLFormElement) ||
+    !(input instanceof HTMLInputElement) ||
+    !(join instanceof HTMLButtonElement) ||
+    !(leave instanceof HTMLButtonElement) ||
+    !(hint instanceof HTMLElement) ||
+    !(toast instanceof HTMLElement)
+  )
+    return;
+
+  const say = wireStatus(hint, toast);
+  const setBusy = (busy: boolean) => {
+    input.readOnly = busy;
+    join.disabled = busy;
+    leave.disabled = busy;
+  };
+
+  const submit = async (action: "subscribe" | "unsubscribe") => {
+    if (input.readOnly) return;
+    const joining = action === "subscribe";
+    const email = input.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      say(notifyMsg(joining ? "badEmail" : "typeFirst"));
+      input.focus();
+      return;
     }
-  }
+
+    setBusy(true);
+    say(notifyMsg(joining ? "joining" : "leaving"), true);
+    try {
+      // Opening offline may have failed to load the check. Retry on either action.
+      ensureTurnstile(mount);
+      const turnstileToken = await takeTurnstileToken(mount);
+      if (!form.isConnected) return;
+      const result = await submitCollector({
+        action,
+        email,
+        turnstileToken,
+        locale: form.dataset.locale ?? "en",
+      });
+      if (!form.isConnected) return;
+      switch (result.outcome) {
+        case "check": {
+          const wired = form
+            .querySelector(mount)
+            ?.getAttribute("data-turnstile-wired");
+          say(notifyMsg(wired === "1" ? "finishCheck" : "failed"));
+          return;
+        }
+        case "invalid":
+          say(notifyMsg("badEmail"));
+          return;
+        case "retry":
+          say(notifyMsg("failed"));
+          return;
+      }
+      input.value = "";
+      if (result.devConfirmUrl) {
+        // The local mock delivers its link in place of an actual email.
+        const link = document.createElement("a");
+        link.href = result.devConfirmUrl;
+        link.textContent = "open the confirm page";
+        link.dataset.astroReload = "";
+        say(link, true);
+      } else {
+        say(notifyMsg(joining ? "checkInbox" : "left"));
+      }
+    } catch {
+      say(notifyMsg("failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  input.addEventListener("input", () => say(""));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submit("subscribe");
+  });
+  leave.addEventListener("click", () => void submit("unsubscribe"));
+
+  // A backdrop tap closes the dialog. A drag selection past the card
+  // edge also fires a click on the dialog, so keep selected text visible.
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog && !window.getSelection()?.toString())
+      dialog.close();
+  });
+  // The early opener allows typing while this module loads. Keep the
+  // visitor's text and focus, then enable both actions together.
+  dialog.addEventListener("notify:open", () => ensureTurnstile(mount));
+  if (dialog.open) ensureTurnstile(mount);
+  setBusy(false);
+  dialog.setAttribute("data-ready", "");
 }
 
 initNotify();
-if (window.__notifyWired !== true) {
-  window.__notifyWired = true;
-  document.addEventListener("astro:page-load", initNotify);
-}
+document.addEventListener("astro:page-load", initNotify);

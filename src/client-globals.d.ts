@@ -38,16 +38,12 @@ interface Window {
     ) => string | undefined;
     reset: (widgetId?: string) => void;
   };
-  /** Detail lightbox doc-level listeners, registered once per session. */
-  __detailDocWired?: boolean;
   /** Deferred PWA install prompt, kept until the footer button is tapped. */
   __deferredInstall?: Event | null;
   /** Page enter-fade listener, registered once per session. */
   __pageFadeWired?: boolean;
   /** Respond to early taps before the signup and painting modules arrive. */
   __openersWired?: boolean;
-  /** Notify modal wiring, registered once per session. */
-  __notifyWired?: boolean;
   __langPickWired?: boolean;
   __scrollBarWired?: boolean;
 }

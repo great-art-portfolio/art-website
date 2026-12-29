@@ -1,31 +1,5 @@
 import { pageMessage } from "./page-data";
-import { readReceipt } from "./receipt";
-
-type EmailAction = "confirm" | "unsubscribe";
-
-async function settleToken(
-  action: EmailAction,
-  email: string,
-  token: string,
-  locale: string,
-): Promise<"ok" | "invalid" | "retry"> {
-  try {
-    const res = await fetch("/api/collectors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action,
-        email,
-        token,
-        ...(locale !== "en" ? { locale } : {}),
-      }),
-    });
-    if (res.status === 400) return "invalid";
-    return (await readReceipt(res)) ? "ok" : "retry";
-  } catch {
-    return "retry";
-  }
-}
+import { submitCollector } from "./collector-action";
 
 export function initEmailAction(): void {
   const main = document.getElementById("main");
@@ -55,9 +29,16 @@ export function initEmailAction(): void {
   url.searchParams.delete("email");
   url.searchParams.delete("token");
   history.replaceState({ ...history.state, emailAction: action }, "", url);
-  void settleToken(action, email, token, main.dataset.locale ?? "en").then(
-    (result) => {
-      if (status.isConnected) status.textContent = pageMessage("main", result);
-    },
-  );
+  void submitCollector({
+    action,
+    email,
+    token,
+    locale: main.dataset.locale ?? "en",
+  }).then(({ outcome }) => {
+    if (status.isConnected)
+      status.textContent = pageMessage(
+        "main",
+        outcome === "check" ? "retry" : outcome,
+      );
+  });
 }

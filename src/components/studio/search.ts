@@ -1,4 +1,5 @@
 import { $, maybe } from "../../lib/dom";
+import { drawerOpen, snapDrawer } from "../../lib/drawer";
 import { SEARCH_FROM, matchesSearch } from "../../lib/studio-rows";
 
 /** Studio search: once the list is long, a box filters every group by
@@ -6,6 +7,12 @@ import { SEARCH_FROM, matchesSearch } from "../../lib/studio-rows";
  * she left them when the box is cleared. */
 export function searchQuery(): string {
   return maybe("collection-search")?.value.trim() ?? "";
+}
+
+export function foldBeforeSearch(group: HTMLDetailsElement): boolean {
+  return group.dataset.openBefore === undefined
+    ? drawerOpen(group)
+    : group.dataset.openBefore === "1";
 }
 
 export function applySearch(list: HTMLElement): void {
@@ -26,6 +33,10 @@ export function applySearch(list: HTMLElement): void {
     card.hidden = query !== "" && !matchesSearch(title, query);
     if (!card.hidden) shown += 1;
   }
+  // A bulk deletion would also remove paintings hidden by this search.
+  const tools = list.querySelector(".fold-tools");
+  if (tools instanceof HTMLElement)
+    tools.hidden = list.querySelector(".trash-fold .row-card[hidden]") !== null;
   for (const group of list.querySelectorAll("[data-group]")) {
     if (!(group instanceof HTMLElement)) continue;
     const any = group.querySelector(".row-card:not([hidden])") !== null;
@@ -33,10 +44,10 @@ export function applySearch(list: HTMLElement): void {
     if (group instanceof HTMLDetailsElement) {
       if (query !== "" && any) {
         if (group.dataset.openBefore === undefined)
-          group.dataset.openBefore = group.open ? "1" : "0";
-        group.open = true;
+          group.dataset.openBefore = drawerOpen(group) ? "1" : "0";
+        snapDrawer(group, true);
       } else if (query === "" && group.dataset.openBefore !== undefined) {
-        group.open = group.dataset.openBefore === "1";
+        snapDrawer(group, foldBeforeSearch(group));
         delete group.dataset.openBefore;
       }
     }
@@ -50,6 +61,3 @@ export function wireSearch(list: HTMLElement): void {
   input.dataset.wired = "1";
   input.addEventListener("input", () => applySearch(list));
 }
-
-/** Available sits on top, with Drafts, Sold, and Trash in folds below.
- * Only Available and Sold can be dragged to reorder. */

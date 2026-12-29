@@ -2,12 +2,8 @@
 import Layout from "../layouts/Layout.astro";
 import { getCollection } from "astro:content";
 import { readdirSync } from "node:fs";
-import {
-  compareGalleryOrder,
-  groupByAvailability,
-  slugifyTitle,
-} from "../lib/site";
-import { studioRowHtml } from "../lib/studio-rows";
+import { slugifyTitle } from "../lib/site";
+import { studioCollectionHtml } from "../lib/studio-rows";
 import "../components/studio.css";
 import bannerRaw from "../content/announcement.txt?raw";
 import { ENABLED } from "../i18n";
@@ -95,33 +91,6 @@ const behindJson = JSON.stringify({
   paintings: behindPaintings,
   banner: bannerBehind ? banner.text : "",
 }).replace(/</g, "\\u003c");
-
-// Render the rows as static markup. The client script renders identical HTML
-// over them, so loading causes no layout shift.
-const byTitle = (a: { title: string }, b: { title: string }): number =>
-  a.title.localeCompare(b.title);
-const live = localCollection.filter((p) => !p.trash);
-const ssrTrash = [...localCollection].filter((p) => p.trash).sort(byTitle);
-const ssrDrafts = [...live].filter((p) => p.draft).sort(byTitle);
-const ssrGroups = groupByAvailability(live.filter((p) => !p.draft));
-const ssrAvailable = [...ssrGroups.available].sort(compareGalleryOrder);
-// Sold is reorderable like Available, so sort by `order:` rather than title.
-const ssrSold = [...ssrGroups.sold].sort(compareGalleryOrder);
-const ssrDraftCount = ssrDrafts.length;
-const ssrDraftLabel =
-  ssrDraftCount === 1 ? "1 draft" : `${ssrDraftCount} drafts`;
-// Uses the client's row renderer so the markup matches exactly.
-const availableHtml =
-  ssrAvailable.length === 0
-    ? `<li class="list-plain">Nothing available right now.</li>`
-    : ssrAvailable.map(studioRowHtml).join("");
-const draftsHtml = ssrDrafts.map(studioRowHtml).join("");
-const soldHtml = ssrSold.map(studioRowHtml).join("");
-const soldCount = ssrSold.length;
-const soldLabel = soldCount === 1 ? "1 sold" : `${soldCount} sold`;
-const trashHtml = ssrTrash.map(studioRowHtml).join("");
-const trashCount = ssrTrash.length;
-const trashLabel = trashCount === 1 ? "1 trashed" : `${trashCount} trashed`;
 ---
 
 <Layout title="Admin - Collection" wordmark="admin" backdrop="collection">
@@ -150,38 +119,7 @@ const trashLabel = trashCount === 1 ? "1 trashed" : `${trashCount} trashed`;
         No painting by that name.
       </p>
     </div>
-    <div id="edit-list">
-      <div class="list-group" data-group="available">
-        <ul class="group-rows" set:html={availableHtml} />
-      </div>
-      {ssrDrafts.length > 0 && (
-        <details class="drafts-fold" data-group="drafts" open>
-          <summary>{ssrDraftLabel}</summary>
-          <ul class="group-rows" set:html={draftsHtml} />
-        </details>
-      )}
-      {soldCount > 0 && (
-        <details class="sold-fold" data-group="sold" open>
-          <summary>{soldLabel}</summary>
-          <ul class="group-rows" set:html={soldHtml} />
-        </details>
-      )}
-      {trashCount > 0 && (
-        <details class="trash-fold" data-group="trash">
-          <summary>{trashLabel}</summary>
-          <div class="fold-tools">
-            <button type="button" class="row-empty">
-              Empty trash
-            </button>
-          </div>
-          <p class="hint">
-            Anything here over 30 days old clears itself. Deleted forever is
-            forever.
-          </p>
-          <ul class="group-rows" set:html={trashHtml} />
-        </details>
-      )}
-    </div>
+    <div id="edit-list" set:html={studioCollectionHtml(localCollection)} />
     <button type="button" id="practice-reset" hidden>
       Clear practice changes
     </button>

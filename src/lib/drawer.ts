@@ -21,8 +21,8 @@ function stopAnims(details: HTMLDetailsElement): void {
   }
 }
 
-/** Toggles without animation, for reduced motion and older browsers. */
-function snap(details: HTMLDetailsElement, open: boolean): void {
+/** Apply a new state immediately, cancelling any previous toggle. */
+export function snapDrawer(details: HTMLDetailsElement, open: boolean): void {
   stopAnims(details);
   details.style.overflow = "";
   details.open = open;
@@ -51,7 +51,7 @@ export function setDrawerOpen(
   open: boolean,
 ): void {
   if (typeof details.animate !== "function") {
-    snap(details, open);
+    snapDrawer(details, open);
     return;
   }
   // Already animating toward this state. Restarting would snap.

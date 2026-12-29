@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { todayKey } from "../src/lib/painting-edit";
 
 test.use({ serviceWorkers: "block" });
@@ -8,13 +8,11 @@ test.use({ serviceWorkers: "block" });
  * asserted, so these tests don't publish a real banner.
  */
 
-const flags = {
-  stripe: false,
-  shippo: false,
-  socialPost: false,
-  email: false,
-  push: false,
-};
+async function enablePublishing(page: Page) {
+  await page.route("**/api/studio-dev", (route) =>
+    route.fulfill({ json: { local: true } }),
+  );
+}
 
 function studioDate(offsetDays: number): string {
   const d = new Date(todayKey() + "T00:00:00Z");
@@ -40,9 +38,7 @@ test("studio banner form offers lifetimes and saves with an expiry", async ({
       await route.fulfill({ json: { announcement: "" } });
     }
   });
-  await page.route("**/api/status", async (route) => {
-    await route.fulfill({ json: flags });
-  });
+  await enablePublishing(page);
 
   await page.clock.setFixedTime(new Date("2027-02-01T05:59:59Z"));
   await page.goto("/admin/banner");
@@ -104,9 +100,7 @@ test("empty update is refused, Remove clears the file", async ({ page }) => {
       });
     }
   });
-  await page.route("**/api/status", async (route) => {
-    await route.fulfill({ json: flags });
-  });
+  await enablePublishing(page);
 
   await page.goto("/admin/banner");
   await expect(page.locator("#announce-meta")).toContainText("Showing now", {
@@ -143,18 +137,10 @@ test("dev without a backend keeps a banner preview for this browser", async ({
     "You can find me in the big tent near the food court, next to the entrance. " +
     "Come say hello and see my latest paintings from the Bow River valley. " +
     "I’ll have a few smaller pieces with me too!";
-  await page.route("**/api/commit*", async (route) => {
-    if (route.request().method() === "POST") {
-      await route.fulfill({
-        json: { error: "GitHub publishing is not configured" },
-        status: 400,
-      });
-    } else {
-      await route.fulfill({ json: { announcement: "" } });
-    }
-  });
-  await page.route("**/api/status", async (route) => {
-    await route.fulfill({ json: flags });
+  const writes: string[] = [];
+  await page.route(/\/api\/(?:commit|translate)/, (route) => {
+    writes.push(route.request().method());
+    return route.abort();
   });
 
   await page.goto("/admin/banner");
@@ -166,6 +152,9 @@ test("dev without a backend keeps a banner preview for this browser", async ({
   // With no backend the text is stored in this browser, and the homepage
   // shows it above the collection like the real banner.
   await expect(page.locator("#admin-status")).toContainText("preview kept");
+  await page.reload();
+  await expect(page.locator("#f-announce")).toHaveValue(note);
+  expect(writes).toEqual([]);
   await page.goto("/");
   await expect(page.locator(".announce")).toHaveText(note);
   await page.evaluate(() => document.fonts.ready.then(() => {}));
@@ -187,7 +176,7 @@ test("editing the wording preserves both dates and a preset counts from the chos
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/api/status", (route) => route.fulfill({ json: flags }));
+  await enablePublishing(page);
   await page.route("**/api/commit*", async (route) => {
     if (route.request().method() === "POST") {
       const { files, expected } = route.request().postDataJSON() as {

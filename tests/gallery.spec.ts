@@ -392,7 +392,10 @@ test("fullscreen reuses the photo until keyboard zoom needs the original", async
   await page.keyboard.press("Enter");
   const box = page.locator("#lightbox");
   await expect(box).toBeVisible();
-  await expect(box).toBeFocused();
+  const stage = page.locator("#lightbox-stage");
+  if (await page.evaluate(() => document.fullscreenEnabled))
+    await expect(page.locator("#lightbox-stage:fullscreen")).toBeVisible();
+  await expect(stage).toBeFocused();
   const full = page.locator("#lightbox-img");
   const original = await full.getAttribute("data-original");
   expect(original).toBeTruthy();
@@ -420,6 +423,9 @@ test("fullscreen reuses the photo until keyboard zoom needs the original", async
   expect(transfers.slice(1).every((bytes) => bytes === 0)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(box).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(false);
   // Focus comes back to the photo, then Space opens it too.
   await expect(photo).toBeFocused();
   await page.keyboard.press(" ");

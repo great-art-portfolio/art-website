@@ -9,14 +9,17 @@ export function initRoom() {
     return;
   if (toggle.dataset.wired === "1") return;
   toggle.dataset.wired = "1";
-  // The size line can be below the fold while comparing on a phone.
-  document.getElementById("room-close")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    toggle.click();
+  // Restore the exact fullscreen button the painting started with.
+  const attributes = ["role", "tabindex", "title", "aria-label"].map(
+    (name) => ({ name, value: photo.getAttribute(name) }),
+  );
+  const close = document.getElementById("room-close");
+  close?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    // The button stays visible during the fade. A second tap must not reopen it.
+    if (photo.classList.contains("in-room")) toggle.click();
     photo.focus({ preventScroll: true });
   });
-  photo.dataset.origTitle = photo.getAttribute("title") ?? "";
-  photo.dataset.origAriaLabel = photo.getAttribute("aria-label") ?? "";
   // Start the low-priority room images together at idle, even if the
   // main painting is still downloading. An earlier tap starts them too.
   const pictures = Array.from(room.querySelectorAll("img"));
@@ -44,9 +47,14 @@ export function initRoom() {
               if (!active || !img.isConnected) return;
               const retry = new URL(img.currentSrc || img.src);
               retry.searchParams.set("retry", String(Date.now()));
+              // Firefox can still decode the failed request on this element
+              // immediately after changing src. Decode the retry separately.
+              const replacement = new Image();
+              replacement.src = retry.href;
+              await replacement.decode();
+              if (!active || !img.isConnected) return;
               img.removeAttribute("srcset");
-              img.src = retry.href;
-              await img.decode();
+              img.src = replacement.src;
             }
           }),
         ),
@@ -69,50 +77,46 @@ export function initRoom() {
       window.clearTimeout(timeout);
     }
   };
-  toggle.addEventListener("click", async () => {
-    if (toggle.disabled) return;
-    const inRoom = !photo.classList.contains("in-room");
-    if (inRoom) {
-      if (error) error.hidden = true;
-      toggle.disabled = true;
-      toggle.setAttribute("aria-busy", "true");
-      const loaded = await ready();
-      toggle.disabled = false;
-      toggle.removeAttribute("aria-busy");
-      if (!loaded) {
-        if (error && toggle.isConnected) error.hidden = false;
-        return;
-      }
-    }
-    // The next painting may already have replaced this one.
-    if (!toggle.isConnected) return;
+  const showRoom = (inRoom: boolean) => {
     photo.classList.toggle("in-room", inRoom);
-    if (inRoom) {
-      photo.removeAttribute("role");
-      photo.removeAttribute("tabindex");
-      photo.removeAttribute("title");
-      photo.removeAttribute("aria-label");
-    } else {
-      photo.setAttribute("role", "button");
-      photo.setAttribute("tabindex", "0");
-      if ((photo.dataset.origTitle ?? "") !== "") {
-        photo.setAttribute("title", photo.dataset.origTitle ?? "");
-      }
-      if ((photo.dataset.origAriaLabel ?? "") !== "") {
-        photo.setAttribute("aria-label", photo.dataset.origAriaLabel ?? "");
-      }
+    for (const { name, value } of attributes) {
+      if (inRoom || value === null) photo.removeAttribute(name);
+      else photo.setAttribute(name, value);
     }
     room.setAttribute("aria-hidden", String(!inRoom));
     toggle.setAttribute("aria-pressed", String(inRoom));
-    if (options !== null) options.hidden = !inRoom;
+    if (options) options.hidden = !inRoom;
     toggle.textContent =
       (inRoom ? toggle.dataset.hide : toggle.dataset.show) ?? "";
     // On a phone the photo can be scrolled off; bring the swap into view.
     photo.scrollIntoView({ block: "nearest" });
+  };
+  const open = async () => {
+    if (error) error.hidden = true;
+    // Keep keyboard focus during decoding. A real disabled button loses it.
+    toggle.disabled = false;
+    toggle.setAttribute("aria-disabled", "true");
+    toggle.setAttribute("aria-busy", "true");
+    const loaded = await ready();
+    if (!toggle.isConnected) return;
+    toggle.removeAttribute("aria-disabled");
+    toggle.removeAttribute("aria-busy");
+    if (!loaded) {
+      if (error) error.hidden = false;
+      return;
+    }
+    if (document.querySelector("#lightbox[open]")) return;
+    showRoom(true);
+    if (document.activeElement === toggle)
+      close?.focus({ preventScroll: true });
+  };
+  toggle.addEventListener("click", () => {
+    if (toggle.hasAttribute("aria-busy")) return;
+    if (photo.classList.contains("in-room")) showRoom(false);
+    else void open();
   });
   if (toggle.dataset.pending) {
     delete toggle.dataset.pending;
-    toggle.disabled = false;
-    toggle.click();
+    void open();
   }
 }

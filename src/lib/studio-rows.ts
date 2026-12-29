@@ -1,4 +1,5 @@
 import { dollarsToCents, formatPriceCAD } from "./money";
+import { groupByAvailability, compareGalleryOrder } from "./site";
 import { viewsLabel } from "./views";
 
 /** One dashboard row. The server and client share this renderer so their
@@ -93,6 +94,51 @@ export function studioRowHtml(r: StudioRowInput): string {
     // Price, schedule, and views share one line under the title.
     `<span class="row-meta">${price}${schedule}${views}</span>` +
     `<span class="row-actions">${actions}</span></span></li>`
+  );
+}
+
+type CollectionRow = StudioRowInput & {
+  sold: boolean;
+  order: number | null;
+};
+
+/** Both the initial page and each refresh use the same grouping, order,
+ * counts and actions. Values from paintings are escaped in studioRowHtml. */
+export function studioCollectionHtml(rows: CollectionRow[]): string {
+  if (!rows.length)
+    return '<p class="list-plain">Nothing here yet — tap Add painting above.</p>';
+  const byTitle = (a: CollectionRow, b: CollectionRow) =>
+    a.title.localeCompare(b.title);
+  const live = rows.filter((r) => !r.trash);
+  const { available, sold } = groupByAvailability(live.filter((r) => !r.draft));
+  const drafts = live.filter((r) => r.draft).sort(byTitle);
+  const trash = rows.filter((r) => r.trash).sort(byTitle);
+  const cards = (group: CollectionRow[]) =>
+    `<ul class="group-rows">${group.map(studioRowHtml).join("") || '<li class="list-plain">Nothing available right now.</li>'}</ul>`;
+  const fold = (
+    group: "drafts" | "sold" | "trash",
+    paintings: CollectionRow[],
+    label: string,
+  ) => {
+    if (!paintings.length) return "";
+    const tools =
+      group === "trash"
+        ? '<div class="fold-tools"><button type="button" class="row-empty">Empty trash</button></div>' +
+          '<p class="hint">Anything here over 30 days old clears itself. Deleted forever is forever.</p>'
+        : "";
+    return (
+      `<details class="${group}-fold" data-group="${group}"${group === "trash" ? "" : " open"}>` +
+      `<summary>${paintings.length} ${label}</summary>` +
+      tools +
+      cards(paintings) +
+      "</details>"
+    );
+  };
+  return (
+    `<div class="list-group" data-group="available">${cards(available.sort(compareGalleryOrder))}</div>` +
+    fold("drafts", drafts, drafts.length === 1 ? "draft" : "drafts") +
+    fold("sold", sold.sort(compareGalleryOrder), "sold") +
+    fold("trash", trash, "trashed")
   );
 }
 

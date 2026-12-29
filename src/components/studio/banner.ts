@@ -6,14 +6,15 @@ import {
   parseAnnouncement,
   type Banner,
 } from "../../lib/banner";
-import { api, ApiError, getApiToken } from "../../lib/api";
-import { $, isLocalPreview } from "../../lib/dom";
+import { openSetting, type OpenSetting } from "../StudioSettings";
+import { ApiError } from "../../lib/api";
+import { $ } from "../../lib/dom";
 import { errorMessage } from "../../lib/errors";
 import { parseBannerPreview } from "../../lib/schemas";
 import { translationFor } from "../../lib/translations";
 import { todayKey } from "../../lib/painting-edit";
 import { reportError } from "../../lib/report";
-import { onStudioPage, setStatus, fadeIn, useOverlayMode } from "./common";
+import { onStudioPage, setStatus, fadeIn } from "./common";
 
 /** Dev-only banner preview. Without a publishing backend, the banner is kept
  * in this browser's storage and the homepage renders it in place of the
@@ -37,20 +38,14 @@ function loadBannerPreview(): Banner | null {
   }
 }
 
-function storeBannerPreview(banner: Banner): void {
+function storeBannerPreview(banner: Banner | null): boolean {
   try {
-    window.localStorage.setItem(BANNER_PREVIEW_KEY, JSON.stringify(banner));
+    if (banner?.text)
+      localStorage.setItem(BANNER_PREVIEW_KEY, JSON.stringify(banner));
+    else localStorage.removeItem(BANNER_PREVIEW_KEY);
+    return true;
   } catch {
-    // Storage is unavailable in private mode, so the preview lasts for this
-    // page only.
-  }
-}
-
-function clearBannerPreview(): void {
-  try {
-    window.localStorage.removeItem(BANNER_PREVIEW_KEY);
-  } catch {
-    // ignore
+    return false; // Private browsing may block local storage.
   }
 }
 
@@ -69,7 +64,7 @@ onStudioPage("f-announce", () => {
   const meta = $("announce-meta");
   // The text and its dates are one saved note. Keep the form locked
   // until all three are known, including the first, empty banner.
-  let loadedBanner: string | null = null;
+  let setting: OpenSetting | undefined;
   const setBannerBusy = (busy: boolean): void => {
     for (const control of [field, first, last, duration, save, clear])
       control.disabled = busy;
@@ -181,23 +176,19 @@ onStudioPage("f-announce", () => {
     applyDuration();
     if (duration.value === "custom") last.focus();
   });
-  function loadBanner(raw: string) {
-    if (!field.isConnected) return;
-    loadedBanner = raw;
-    const saved = parseAnnouncement(raw);
-    const preview =
-      !saved.text && isLocalPreview() && getApiToken() === ""
-        ? loadBannerPreview()
-        : null;
-    displayBanner(preview ?? saved, preview !== null);
-    setBannerBusy(false);
-  }
-  api
-    .getBanner()
-    .then(loadBanner)
-    .catch(async (err: unknown) => {
+  setBannerBusy(true);
+  void openSetting(BANNER_PATH)
+    .then((loaded) => {
       if (!field.isConnected) return;
-      if (await useOverlayMode()) return loadBanner("");
+      setting = loaded;
+      if (loaded.mode === "practice") {
+        const preview = loadBannerPreview();
+        displayBanner(preview ?? parseAnnouncement(""), !!preview);
+      } else displayBanner(parseAnnouncement(loaded.text));
+      setBannerBusy(false);
+    })
+    .catch((err: unknown) => {
+      if (!field.isConnected) return;
       meta.textContent =
         err instanceof ApiError && err.status === 401
           ? "Your sign-in has run out. Reload the page and enter the code from your email."
@@ -210,7 +201,7 @@ onStudioPage("f-announce", () => {
   save.addEventListener("click", () => void saveBanner(false));
 
   async function saveBanner(clearMode: boolean) {
-    if (save.disabled || loadedBanner === null) return;
+    if (save.disabled || !setting) return;
     const text = clearMode ? "" : field.value.trim().slice(0, 280);
     if (!clearMode) {
       if (!text) {
@@ -248,6 +239,19 @@ onStudioPage("f-announce", () => {
     }
     const body = formatAnnouncement(text, last.value || null, first.value);
     const parsed = parseAnnouncement(body);
+    if (setting.mode === "practice") {
+      if (!storeBannerPreview(parsed)) {
+        setStatus("This browser couldn’t store the banner preview.", true);
+        return;
+      }
+      displayBanner(parsed, !!parsed.text);
+      setStatus(
+        parsed.text
+          ? "Banner preview kept in this browser — open the homepage to see it."
+          : "Banner cleared in this browser.",
+      );
+      return;
+    }
     setBannerBusy(true);
     setStatus("Publishing banner… (live in a few minutes)");
     try {
@@ -259,17 +263,9 @@ onStudioPage("f-announce", () => {
             medium: "",
           }).catch(() => null)
         : null;
-      await api.commitFiles(
-        "Update homepage banner",
-        [
-          { path: BANNER_PATH, blob: body },
-          ...(translation === null ? [] : [translation]),
-        ],
-        [],
-        { [BANNER_PATH]: loadedBanner },
-      );
-      loadedBanner = body;
-      clearBannerPreview();
+      if (!field.isConnected) return;
+      await setting.save("Update homepage banner", body, translation);
+      storeBannerPreview(null);
       if (!field.isConnected) return;
       displayBanner(parsed);
       setStatus(
@@ -280,21 +276,6 @@ onStudioPage("f-announce", () => {
             : "Banner updated on the homepage.",
       );
     } catch (err) {
-      if (
-        !(err instanceof ApiError && err.status === 409) &&
-        (await useOverlayMode())
-      ) {
-        if (!parsed.text) clearBannerPreview();
-        else storeBannerPreview(parsed);
-        if (!field.isConnected) return;
-        displayBanner(parsed, !!parsed.text);
-        setStatus(
-          !parsed.text
-            ? "Banner cleared in this browser."
-            : "Banner preview kept in this browser — open the homepage to see it.",
-        );
-        return;
-      }
       if (field.isConnected) setStatus(errorMessage(err), true);
       reportError("studio.banner_failed", err);
     } finally {
