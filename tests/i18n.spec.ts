@@ -6,7 +6,7 @@ import { stubPreviewRenderer } from "./painting-fixtures";
  * language, search engines are told about every copy, visitors can switch,
  * and a browser in one of her languages is offered it once. */
 
-test("the French homepage is in French and names every other copy", async ({
+test("translated homepages link to local paintings and fit a narrow phone", async ({
   page,
 }) => {
   await page.goto("/fr");
@@ -23,6 +23,14 @@ test("the French homepage is in French and names every other copy", async ({
   // Cards link to the French painting pages.
   const card = page.locator("#gallery-static a.card").first();
   await expect(card).toHaveAttribute("href", /^\/fr\/paintings\//);
+
+  // The long German headline used to widen the whole grid past the screen.
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/de");
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
 });
 
 test("the language menu goes to the same painting in another language", async ({
