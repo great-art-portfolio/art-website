@@ -120,12 +120,11 @@ async function request<T>(
   } catch {
     throw notJson(res.status);
   }
-  // A refusal means her day-long email sign-in ran out mid-visit. The
-  // studio rooms autosave her words, so a reload keeps them.
+  // Only painting rooms autosave edits. Never promise recovery elsewhere.
   if (res.status === 401)
     throw new ApiError(
       401,
-      "Your sign-in has run out. Reload the page and enter the code from your email — your words are kept.",
+      "Your sign-in has run out. Copy any unsaved text first. Then reload the page and enter the code from your email.",
     );
   if (!res.ok)
     throw new ApiError(
@@ -254,9 +253,13 @@ export const api = {
         body: JSON.stringify({
           message: partMessage(message, i, batches.length),
           files: encoded,
-          expected: Object.fromEntries(
-            batch.files.map((f) => [f.path, expected[f.path]]),
-          ),
+          // A translation-only batch checks source files it doesn't write.
+          expected:
+            batches.length === 1
+              ? expected
+              : Object.fromEntries(
+                  batch.files.map((f) => [f.path, expected[f.path]]),
+                ),
           ...(batch.deletes.length ? { delete: batch.deletes } : {}),
         }),
       });

@@ -302,14 +302,19 @@ function wireBroadcast(): void {
   });
 }
 
-// Subject and body for the email send, trimmed. The server substitutes the
-// standard text for each blank field and adds the sign-off and unsubscribe.
+// A blank field sends the standard text. Resolve it before calculating
+// the retry ID so a reload with the prefilled words is the same send.
 function readEmailCopy(): { subject: string; body: string } {
   const subjectEl = document.getElementById("email-subject");
   const bodyEl = document.getElementById("email-body");
   const subject =
-    subjectEl instanceof HTMLInputElement ? subjectEl.value.trim() : "";
-  const body = bodyEl instanceof HTMLTextAreaElement ? bodyEl.value.trim() : "";
+    subjectEl instanceof HTMLInputElement
+      ? subjectEl.value.trim() || subjectEl.defaultValue
+      : "";
+  const body =
+    bodyEl instanceof HTMLTextAreaElement
+      ? bodyEl.value.trim() || bodyEl.defaultValue
+      : "";
   return { subject, body };
 }
 

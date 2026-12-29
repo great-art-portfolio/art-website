@@ -22,3 +22,17 @@ export function isSetting(path: string): path is SettingPath {
 export function settingConflict(path: SettingPath): string {
   return conflicts[path];
 }
+
+/** A dashboard translation can finish after the artist has saved newer
+ * words. Protect the English and translation together. A painting named
+ * announcement keeps its .md suffix because the banner owns that name. */
+export function translationSource(path: string): string | null {
+  const name =
+    /^src\/content\/translations\/([A-Za-z0-9][A-Za-z0-9 _.-]*)\.json$/.exec(
+      path,
+    )?.[1];
+  if (!name) return null;
+  if (name === "announcement") return BANNER_PATH;
+  const file = /^announcement(?:\.md)+$/i.test(name) ? name : name + ".md";
+  return "src/content/paintings/" + file;
+}

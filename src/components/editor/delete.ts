@@ -73,10 +73,8 @@ export function wireDelete(
       timer = null;
     }
     overlay.hidden = true;
-    btn.disabled = true;
     setStatus(`Moving "${title}" to trash…`);
     void doDelete().catch((err: unknown) => {
-      btn.disabled = false;
       if (btn.isConnected) setStatus(errorMessage(err), true);
     });
   });

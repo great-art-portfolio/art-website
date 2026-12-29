@@ -23,6 +23,7 @@ import {
   BANNER_PATH,
   isSetting,
   settingConflict,
+  translationSource,
 } from "../src/lib/studio-settings.ts";
 const PAINTINGS_DIR = "src/content/paintings";
 
@@ -276,6 +277,19 @@ export function createStudioDevApi(root) {
       }
     }
     try {
+      for (const { path } of inputs) {
+        const source = translationSource(path);
+        if (!source || inputs.some((f) => f.path === source)) continue;
+        if (
+          typeof body.expected?.[source] !== "string" ||
+          (await readSetting(source)) !== body.expected[source] ||
+          (await readSetting(path)) !== body.expected[path]
+        )
+          return json(
+            { error: "The words changed. Refresh the collection." },
+            { status: 409 },
+          );
+      }
       const duplicate = await titleConflict(
         changes,
         async () => {

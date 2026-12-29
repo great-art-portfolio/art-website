@@ -149,7 +149,7 @@ test("a rename and a later photo can arrive in the same deployment", async ({
   const { files, commits } = await stubPaintingFiles(page, { [file]: renamed });
   await page.clock.install();
   await page.goto("/admin");
-  const row = page.locator(".row-card", { hasText: "First Melt" });
+  const row = page.locator(".row-card", { hasText: /First Melt|Last Melt/ });
   await expect(row).toContainText("Preparing the page");
   const original = await page.evaluate(() =>
     JSON.parse(
@@ -157,14 +157,13 @@ test("a rename and a later photo can arrive in the same deployment", async ({
     ).find((r: { slug: string }) => r.slug === "first-thaw"),
   );
   // Another tab replaces the photo after this dashboard has read the file.
-  files[file] = renamed.replace(
-    "sold: false",
-    'sold: false\nphotoVersion: "second"',
-  );
+  files[file] = renamed
+    .replace("First Melt", "Last Melt")
+    .replace("sold: false", 'sold: false\nphotoVersion: "second"');
   const next = {
     ...original,
-    slug: "first-melt",
-    title: "First Melt",
+    slug: "last-melt",
+    title: "Last Melt",
     photoVersion: "second",
     image: "/second.jpg",
   };
@@ -185,11 +184,23 @@ test("a rename and a later photo can arrive in the same deployment", async ({
   };
   await poll();
   await expect(row.locator(".row-edit")).toHaveCount(0);
+  // The intermediate rename never deploys, and the first recheck fails.
   deployed = next;
+  const failed = page.waitForResponse(
+    (r) => r.url().includes("/api/commit?") && r.status() === 503,
+  );
+  await page.route(
+    "**/api/commit?*1943x1967.md",
+    (r) => r.fulfill({ status: 503, json: { error: "Unavailable" } }),
+    { times: 1 },
+  );
+  await poll();
+  await failed;
+  await expect(row.locator(".row-edit")).toHaveCount(0);
   await poll();
   await expect(row.locator(".row-edit")).toHaveAttribute(
     "href",
-    "/admin/paintings/first-melt",
+    "/admin/paintings/last-melt",
   );
   await expect(row.locator("img.thumb")).toHaveAttribute("src", "/second.jpg");
   expect(commits()).toHaveLength(0);
@@ -817,6 +828,13 @@ test("language choices stay in sync with the save in progress", async ({
     else saves.push(route);
   });
   await page.goto("/admin/guide");
+  // Registration is blocked in these tests. Network status still works.
+  await expect(page.locator("#cap-net")).toHaveText("online");
+  await expect(page.locator("#cap-sw")).toHaveText("unavailable");
+  await page.context().setOffline(true);
+  await expect(page.locator("#cap-net")).toHaveText("offline");
+  await page.context().setOffline(false);
+  await expect(page.locator("#cap-net")).toHaveText("online");
   const french = page.locator("#lang-choices input[value=fr]");
   const spanish = page.locator("#lang-choices input[value=es]");
   await expect.poll(() => reads.length).toBe(1);
@@ -1265,6 +1283,9 @@ test("email page previews the exact email buyers get", async ({ page }) => {
       }),
     )
     .toBeLessThan(12);
+  // Clearing a standard field then retrying after a reload must keep the
+  // same send ID as the prefilled text.
+  await page.locator("#email-subject").fill("");
   // Typed text shows in the preview and is included in the send.
   await page.locator("#email-body").fill("Fresh off the easel");
   await expect(frame.locator("body")).toContainText("Fresh off the easel");
@@ -1732,6 +1753,10 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   page,
 }) => {
   let repoInstagram = "";
+  let finishLoad = () => {};
+  const loading = new Promise<void>((r) => {
+    finishLoad = r;
+  });
   let finishSave = () => {};
   const waiting = new Promise<void>((resolve) => {
     finishSave = resolve;
@@ -1750,6 +1775,7 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
       req.method() === "GET" &&
       url.searchParams.get("path") === "src/content/instagram.txt"
     ) {
+      await loading;
       return route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -1784,6 +1810,11 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   });
 
   await page.goto("/admin/qr-codes");
+  await expect(page.locator("#plaque-print")).toBeDisabled();
+  await expect(page.locator("#plaque-pdf")).toBeDisabled();
+  finishLoad();
+  await expect(page.locator("#plaque-print")).toBeEnabled();
+  await expect(page.locator("#plaque-pdf")).toBeEnabled();
   await page.locator("#plaque-ig-add").click();
   await page.locator("#plaque-ig-input").fill("@barbarastraka");
   await page.locator("#plaque-ig-save").click();

@@ -321,3 +321,35 @@ describe("POST /api/commit", () => {
     assert.equal(badLen.status, 400);
   });
 });
+
+it("translation catch-up checks both files at one revision and never rebases", async () => {
+  for (const [source, file] of [
+    ["src/content/paintings/night.md", "night.json"],
+    ["src/content/paintings/announcement.md", "announcement.md.json"],
+    ["src/content/announcement.txt", "announcement.json"],
+  ]) {
+    const path = "src/content/translations/" + file;
+    for (const [english, basis, moved, status] of [
+      ["old", null, false, 409],
+      ["current", "old translations", false, 409],
+      ["current", null, true, 409],
+      ["current", null, false, 201],
+    ]) {
+      const calls = stubGitHub({
+        moved,
+        others: { [source.split("/").at(-1)]: "current" },
+      });
+      const res = await post({
+        message: "Translate",
+        files: [{ path, contentBase64: b64("{}") }],
+        expected: { [source]: english, [path]: basis },
+      });
+      assert.equal(res.status, status);
+      assert.deepEqual(
+        calls.refs,
+        english === "current" ? ["base", "base"] : ["base"],
+      );
+      assert.equal(calls.updates, moved || status === 201 ? 1 : 0);
+    }
+  }
+});

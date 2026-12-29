@@ -92,6 +92,7 @@ export function readUpload(saved: unknown): PendingUpload | null {
 export type RoomBackup = TextValues & {
   /** Untouched helper text belongs to the photo it described. */
   suggestedAlt?: true;
+  suggestedPhoto?: string;
   /** What she saw before editing, even if a reload brings a newer build. */
   original?: TextValues;
   /** Fields from a save whose outcome the browser couldn't verify yet. */
@@ -137,6 +138,8 @@ export function readBackup(raw: string | null, now: number): RoomBackup | null {
     }
   }
   if (backup.alt && rec["suggestedAlt"] === true) backup.suggestedAlt = true;
+  if (backup.suggestedAlt && typeof rec["suggestedPhoto"] === "string")
+    backup.suggestedPhoto = rec["suggestedPhoto"];
   if (typeof rec["sold"] === "boolean") backup.sold = rec["sold"];
   if (typeof rec["email"] === "boolean") backup.email = rec["email"];
   return backup;

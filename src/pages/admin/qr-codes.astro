@@ -62,10 +62,10 @@ const codes = await Promise.all(
         introduces your work and opens barbart.ca.
       </p>
       <div class="plaque-actions">
-        <button type="button" id="plaque-print" class="primary">
+        <button type="button" id="plaque-print" class="primary" disabled>
           Print plaque
         </button>
-        <button type="button" id="plaque-pdf">
+        <button type="button" id="plaque-pdf" disabled>
           Download 5&times;7&Prime; PDF
         </button>
         <button
@@ -250,7 +250,12 @@ const codes = await Promise.all(
           <p class="qr-scan">
             Scan with your phone camera to open {igOwner} Instagram.
           </p>
-          <button type="button" id="plaque-ig-print" class="qr-print-one">
+          <button
+            type="button"
+            id="plaque-ig-print"
+            class="qr-print-one"
+            disabled
+          >
             Print Instagram code
           </button>
         </aside>

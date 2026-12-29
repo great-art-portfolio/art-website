@@ -213,13 +213,13 @@ onStudioPage("qr-print", () => {
         instagram = setting;
         previewIg = savedIg;
         applyUi(savedIg, previewIg, false);
-        for (const button of [igAdd, igEdit, igRemove]) {
+        for (const button of [igAdd, igEdit, igRemove, plaqueBtn, pdfBtn]) {
           if (button instanceof HTMLButtonElement) button.disabled = false;
         }
       } catch (err: unknown) {
         if (secPlaque.isConnected)
           setStatus(
-            "Couldn't load Instagram. Reload before editing the handle.",
+            "Couldn't check Instagram. Reload before editing or printing the plaque.",
             true,
           );
         reportError("studio.instagram_load_failed", err);

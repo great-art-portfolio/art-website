@@ -1,5 +1,7 @@
 import { parseAnnouncement } from "../../lib/banner";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
+import { BANNER_PATH } from "../../lib/studio-settings";
+import { reportError } from "../../lib/report";
 import {
   SITE_LANGUAGES,
   translationFor,
@@ -11,7 +13,11 @@ import type { LocalPainting } from "./collection";
 /** Done this session, so a dashboard revisit before the rebuild lands
  * doesn't translate the same words again. */
 const CAUGHT_UP_KEY = "studio-translated-v2";
-type Pending = TranslationFile & { key: string };
+type Pending = TranslationFile & {
+  key: string;
+  source: string;
+  snapshot: string;
+};
 
 /**
  * Translates whatever the build found missing (paintings saved while the
@@ -66,7 +72,7 @@ export async function catchUpTranslations(
     // A few at a time, so leaving the page keeps what's done.
     let batch: Pending[] = [];
     const flush = async (): Promise<void> => {
-      const fresh = await stillCurrent(batch);
+      const fresh = batch;
       batch = [];
       if (fresh.length === 0) return;
       await api.commitFiles(
@@ -74,10 +80,21 @@ export async function catchUpTranslations(
           ? "Translate for the other-language pages"
           : `Translate ${fresh.length} paintings for the other-language pages`,
         fresh.map(({ path, blob }) => ({ path, blob })),
+        [],
+        Object.fromEntries(
+          fresh.flatMap((f) => [
+            [f.path, f.basis],
+            [f.source, f.snapshot],
+          ]),
+        ),
       );
       for (const file of fresh) if (file.complete) remember(file.key);
     };
-    const queue = async (path: string, words: PaintingWords) => {
+    const queue = async (
+      path: string,
+      snapshot: string,
+      words: PaintingWords,
+    ) => {
       const key = [path, sourceHash(words), ...SITE_LANGUAGES].join("|");
       if (done.has(key)) return;
       const file = await translationFor(
@@ -87,12 +104,13 @@ export async function catchUpTranslations(
       ).catch(() => undefined);
       if (file === undefined) return; // Retry on the next dashboard visit.
       if (file === null) remember(key);
-      else batch.push({ ...file, key });
+      else batch.push({ ...file, key, source: path || BANNER_PATH, snapshot });
       if (batch.length >= 3) await flush();
     };
     for (const r of rows) {
-      if (r.trash || !behind.paintings.includes(r.mdPath)) continue;
-      await queue(r.mdPath, {
+      if (r.trash || !r.snapshot || !behind.paintings.includes(r.mdPath))
+        continue;
+      await queue(r.mdPath, r.snapshot, {
         title: r.title,
         description: r.description,
         alt: r.alt,
@@ -103,27 +121,14 @@ export async function catchUpTranslations(
       const raw = await api.getBanner().catch(() => "");
       const title = parseAnnouncement(raw).text;
       if (title)
-        await queue("", { title, description: "", alt: "", medium: "" });
+        await queue("", raw, { title, description: "", alt: "", medium: "" });
     }
     await flush();
   } catch (err: unknown) {
-    console.error("translation catch-up failed", err);
+    // Another save won. The next visit checks its current words.
+    if (!(err instanceof ApiError && err.status === 409))
+      reportError("studio.translation_catchup_failed", err);
   } finally {
     catchingUp = false;
   }
-}
-
-/** Drops translations whose file someone else rewrote while these were
- * being made (her own save, say), so a slow catch-up never undoes it. */
-async function stillCurrent(files: Pending[]): Promise<Pending[]> {
-  const out: Pending[] = [];
-  for (const f of files) {
-    try {
-      const raw = await api.getPaintingFile(f.path);
-      if (raw === f.basis) out.push(f);
-    } catch {
-      // Transient read error: skip overwriting so a later visit can verify.
-    }
-  }
-  return out;
 }

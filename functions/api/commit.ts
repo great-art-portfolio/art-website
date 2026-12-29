@@ -25,6 +25,7 @@ import {
   BANNER_PATH,
   isSetting,
   settingConflict,
+  translationSource,
 } from "../../src/lib/studio-settings";
 import { GALLERY_PATH, isReadableFile } from "../_lib/gallery-paths";
 
@@ -151,8 +152,20 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   const settings = files.map((f) => f.path).filter(isSetting);
   if (deletePaths.some(isSetting))
     return badRequest("Save the setting instead of deleting its file.");
+  const translations = files.flatMap((f) => {
+    if (!("text" in f)) return [];
+    const source = translationSource(f.path);
+    // An editor writing the English in this commit already checks it.
+    return source &&
+      !files.some((other) => "text" in other && other.path === source)
+      ? [{ path: f.path, source }]
+      : [];
+  });
   const guarded =
-    settings.length > 0 || paintings.length > 0 || removals.length > 0;
+    translations.length > 0 ||
+    settings.length > 0 ||
+    paintings.length > 0 ||
+    removals.length > 0;
   const changed = (path = settings[0]) =>
     json(
       {
@@ -169,6 +182,15 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     // revision. A missing expectation (including an old open tab) must fail.
     // null means create only. Never rebase a stale painting over a later sale.
     const parent = guarded ? await headSha(config) : undefined;
+    for (const { path, source } of translations) {
+      if (
+        typeof body.expected[source] !== "string" ||
+        (await readTextFile(config, source, parent)) !==
+          body.expected[source] ||
+        (await readTextFile(config, path, parent)) !== body.expected[path]
+      )
+        return changed();
+    }
     for (const path of settings) {
       const current = await readTextFile(config, path, parent);
       const before = path === BANNER_PATH ? (current ?? "") : current;

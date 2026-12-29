@@ -8,22 +8,12 @@ let netListenersWired = false;
 
 /** Shows which offline features this browser supports and whether it's
  * online. */
-async function refreshCapabilities(): Promise<void> {
-  const sw = "serviceWorker" in navigator ? "on" : "unavailable";
-  let sync = "unavailable";
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    // `sync` isn't in the DOM typings. Probing with `in` avoids a cast and
-    // reports "unavailable" when it's missing.
-    sync = "sync" in reg && reg.sync !== undefined ? "on" : "unavailable";
-  } catch {
-    // No service worker, so offline mode is unavailable.
-  }
+function refreshCapabilities(): void {
   const capSw = maybe("cap-sw");
   const capSync = maybe("cap-sync");
   const capNet = maybe("cap-net");
-  if (capSw !== null) capSw.textContent = sw;
-  if (capSync !== null) capSync.textContent = sync;
+  if (capSw) capSw.textContent = "unavailable";
+  if (capSync) capSync.textContent = "unavailable";
   if (capNet !== null)
     capNet.textContent = navigator.onLine ? "online" : "offline";
   if (!netListenersWired) {
@@ -37,6 +27,14 @@ async function refreshCapabilities(): Promise<void> {
       if (el !== null) el.textContent = "offline";
     });
   }
+  // ready can stay pending forever if registration was blocked. Only
+  // report offline features once this browser actually has a worker.
+  if (!("serviceWorker" in navigator)) return;
+  void navigator.serviceWorker.ready.then((reg) => {
+    if (capSw?.isConnected) capSw.textContent = "on";
+    if (capSync?.isConnected && "sync" in reg && reg.sync !== undefined)
+      capSync.textContent = "on";
+  });
 }
 
 async function refreshFlags(): Promise<void> {
@@ -70,5 +68,5 @@ onStudioPage("admin-token", () => {
     void refreshFlags();
   });
   void refreshFlags();
-  void refreshCapabilities();
+  refreshCapabilities();
 });

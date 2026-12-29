@@ -1322,11 +1322,15 @@ test("delete asks in a modal, never on one tap", async ({ page }) => {
   await expect(modal).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(modal).toBeHidden();
-  // The button enables after 3.5 seconds.
+  // Measure only the countdown. Wall time during a slow click or while
+  // other browsers are running must not advance this test's clock.
+  await page.clock.pauseAt(
+    new Date((await page.evaluate(() => Date.now())) + 60000),
+  );
   await del.click();
-  await page.clock.fastForward(2000);
+  await page.clock.runFor(3499);
   await expect(yes).toBeDisabled();
-  await page.clock.fastForward(1500);
+  await page.clock.runFor(1);
   await expect(yes).toBeEnabled();
   await expect(yes).toHaveText("Move to trash");
 });
@@ -1951,4 +1955,182 @@ test("a save keeps git's newer values for the fields she didn't touch", async ({
   expect(saved).toMatch(/^soldSession: "cs_live_1"$/m);
   expect(saved).toMatch(/\n---\n\nHer newer words\.\n$/);
   await authed.close();
+});
+
+test("reload a failed painting read without losing edits and lock the room while trashing", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  let reads = 0;
+  let writes = 0;
+  let release = () => {};
+  const pending = new Promise<void>((r) => {
+    release = r;
+  });
+  await page.route("**/api/commit*", async (r) => {
+    if (r.request().method() === "GET") {
+      if (++reads === 1)
+        return r.fulfill({ status: 503, json: { error: "Temporary outage" } });
+      return r.fulfill({ json: { content: paintingFiles["1943x1967.md"] } });
+    }
+    writes++;
+    await pending;
+    return r.fulfill({ status: 409, json: { error: "Changed elsewhere" } });
+  });
+  await page.clock.install();
+  await page.goto("/admin/paintings/first-thaw");
+  const save = page.locator("#de-save");
+  const price = page.locator("#de-price");
+  await expect(save).toHaveText("Retry loading");
+  await price.fill("299");
+  await expect(page.locator("#de-visibility")).toBeDisabled();
+  await save.click();
+  await expect(page.locator("#de-del")).toBeEnabled();
+  await expect(price).toHaveValue("299");
+  expect(writes).toBe(0);
+  await page.locator("#de-del").click();
+  await page.clock.fastForward(4000);
+  await page.locator("#de-confirm-yes").click();
+  try {
+    await expect.poll(() => writes).toBe(1);
+    await expect(price).not.toBeEditable();
+    await expect(save).toBeDisabled();
+    await expect(page.locator("#de-visibility")).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(price).toBeEditable();
+  await expect(price).toHaveValue("299");
+  await expect(page.locator("#de-del")).toBeEnabled();
+});
+
+test("a second tab's save leaves the first tab's recovery copy intact", async ({
+  page,
+  context,
+}) => {
+  const room = "/admin/paintings/first-thaw";
+  const path = "src/content/paintings/1943x1967.md";
+  let content = paintingFiles["1943x1967.md"]!;
+  await context.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await context.route("**/api/commit*", (r) => {
+    const req = r.request();
+    if (req.method() === "PUT") return r.fulfill({ json: { files: [] } });
+    if (req.method() === "GET") return r.fulfill({ json: { content } });
+    content = committedText(req.postDataJSON(), path);
+    return r.fulfill({ status: 201, json: { ok: true, commit: "saved" } });
+  });
+  const other = await context.newPage();
+  await page.goto(room);
+  await other.goto(room);
+  await expect(other.locator("#de-del")).toBeEnabled();
+  await page.locator("#de-desc").fill("The river at dawn");
+  await expect
+    .poll(() => page.evaluate(() => JSON.stringify(localStorage)))
+    .toContain("The river at dawn");
+  await other.locator("#de-price").fill("300");
+  await other.locator("#de-save").click();
+  await expect(other).toHaveURL(/\/admin\/?$/);
+  await page.close();
+  const reopened = await context.newPage();
+  reopened.once("dialog", (d) => d.accept());
+  await reopened.goto(room);
+  await expect(reopened.locator("#de-desc")).toHaveValue("The river at dawn");
+  await expect(reopened.locator("#de-price")).toHaveValue("300");
+});
+
+test("suggested alt text follows the saved photo through another tab's replacement", async ({
+  page,
+}) => {
+  let content = paintingFiles["1943x1967.md"]!.replace(/^alt: .*$/m, 'alt: ""');
+  let writes = 0;
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await page.route("**/api/commit*", (r) => {
+    if (r.request().method() === "POST") writes++;
+    return r.fulfill({ json: { content } });
+  });
+  await page.route("**/api/photo*", (r) =>
+    r.fulfill({
+      path: "tests/fixtures/site/content/paintings/2122x2118.jpg",
+      contentType: "image/jpeg",
+    }),
+  );
+  await page.route("**/api/suggest", (r) =>
+    r.fulfill({
+      json:
+        r.request().method() === "GET"
+          ? { enabled: true }
+          : {
+              titles: ["Title"],
+              description: "First version",
+              alt: "Old photo",
+            },
+    }),
+  );
+  await page.goto("/admin/paintings/first-thaw");
+  await page.locator("#de-suggest-go").click();
+  await expect(page.locator("#de-alt")).toHaveValue("Old photo");
+  content = content.replace("sold: false", 'sold: false\nphotoVersion: "new"');
+  await page.locator("#de-price").fill("350");
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-status")).toContainText("photo changed");
+  expect(writes).toBe(0);
+  await page.reload();
+  await expect(page.locator("#de-del")).toBeEnabled();
+  await expect(page.locator("#de-alt")).toHaveValue("");
+  await expect(page.locator("#de-price")).toHaveValue("350");
+});
+
+test("a removed close-up stays removed after two lost upload replies", async ({
+  page,
+}) => {
+  await prepareDraft(page, "Copper River");
+  const path = "src/content/paintings/copper-river.md";
+  let saved = "";
+  let writes = 0;
+  let removed: string[] = [];
+  await page.route("**/api/commit*", (r) => {
+    const req = r.request();
+    if (req.method() === "POST") {
+      writes++;
+      saved = committedText(req.postDataJSON(), path);
+      if (writes < 3) return r.abort();
+      removed = req.postDataJSON().delete;
+      return r.fulfill({ status: 201, json: { ok: true, commit: "saved" } });
+    }
+    if (
+      req.method() !== "GET" ||
+      new URL(req.url()).searchParams.get("path") !== path
+    )
+      return r.fallback();
+    return writes === 1 && offline
+      ? r.fulfill({ status: 503, json: { error: "Offline" } })
+      : r.fulfill({ json: { content: saved } });
+  });
+  let offline = true;
+  const save = page.locator("#de-save-draft");
+  await save.click();
+  await expect(page.locator("#de-status")).toContainText("Offline");
+  offline = false;
+  await page.reload();
+  await page
+    .locator("#de-detail-files")
+    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  page.on("dialog", (d) => d.accept());
+  await save.click();
+  await expect.poll(() => writes).toBe(2);
+  const name = saved.match(/detail-[a-f0-9-]+\.jpg/)?.[0];
+  expect(name).toBeTruthy();
+  await page.locator("#de-detail-list button").click();
+  await expect(page.locator("#de-detail-count")).toHaveText("0 of 9");
+  await save.click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(saved).not.toContain("detailPhotos:");
+  expect(removed).toEqual(["src/content/paintings/" + name]);
 });

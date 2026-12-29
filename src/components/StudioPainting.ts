@@ -11,7 +11,7 @@ import { createPhotos, initSavedAr } from "./editor/photos";
 import { createSuggestions } from "./editor/suggestions";
 import { createPreview } from "./editor/preview";
 import { createForm, type PaintingForm } from "./editor/form";
-import { createSession } from "./editor/session";
+import { createSession, type PaintingSave } from "./editor/session";
 import { loadEditBaseResult, saveEdit } from "./editor/edit";
 import { saveNew } from "./editor/upload";
 import { wireDelete } from "./editor/delete";
@@ -32,7 +32,7 @@ function initStudio(): void {
   const photos = createPhotos(main, suggestions.clearSuggestions);
   const { refreshPreview, initShare } = createPreview(photos.sharePhotoUrl);
   const form = createForm(main, refreshPreview, photos);
-  const { whileBusy, beginSave, details } = createSession(main, form, photos);
+  const { whileBusy, details } = createSession(main, form, photos);
   currentForm = form;
   if (mode === "draft") {
     suggestions.initSuggest(photos);
@@ -76,35 +76,43 @@ function initStudio(): void {
   const slug = main.dataset.slug ?? "";
   const mdPath = main.dataset.mdPath ?? "";
   const draft = (main.dataset.draft ?? "") === "1";
-  // Wire the buttons now while the file loads. If it fails to load outside
-  // dev practice, the buttons are disabled.
+  // A save must never start with a missing baseline. Keep typing available
+  // while the file loads, and let a failed read retry without losing edits.
   const uploadId = main.dataset.uploadId ?? "";
   const detailsBox = main.querySelector("fieldset#de-details");
   if (detailsBox instanceof HTMLFieldSetElement) detailsBox.disabled = true;
-  const basePromise = loadEditBaseResult(mdPath, uploadId);
+  const saveButton = $("de-save");
+  const visibility = $("de-visibility");
   const deleteButton = $("de-del");
+  const saveLabel = saveButton.textContent;
+  saveButton.disabled = visibility.disabled = true;
   deleteButton.disabled = true;
+  let retryLoad = false;
+  let basePromise = loadEditBaseResult(mdPath, uploadId);
   photos.initPhotoFix(async () => {
     const res = await basePromise;
     if (!res.ok) return null;
     const image = res.parsed.image;
     return image === "" ? null : `src/content/paintings/${image}`;
   });
-  void basePromise.then(async (baseRes) => {
+  const loadRoom = async () => {
+    const baseRes = await basePromise;
     if (!main.isConnected) return;
     if (baseRes.ok) {
       initSavedAr(main, baseRes.parsed);
       form.refreshSavedFields(baseRes.parsed);
+      saveButton.disabled = visibility.disabled = false;
       if (!baseRes.parsed.trash && baseRes.parsed.draft === draft) {
         deleteButton.disabled = false;
-        wireDelete("de-del", baseRes.parsed.title, async () => {
-          const save = beginSave();
-          if (await useOverlayMode()) return practiceTrash();
-          await api.moveToTrash(mdPath, baseRes.content);
-          save.finish(
-            `Moved "${baseRes.parsed.title}" to trash — 30 days to change your mind.`,
-          );
-        });
+        wireDelete("de-del", baseRes.parsed.title, () =>
+          whileBusy("de-del", "Moving…", async (save) => {
+            if (await useOverlayMode()) return practiceTrash(save);
+            await api.moveToTrash(mdPath, baseRes.content);
+            save.finish(
+              `Moved "${baseRes.parsed.title}" to trash — 30 days to change your mind.`,
+            );
+          }),
+        );
       }
       void details.refresh(baseRes.parsed.detailPhotos ?? []).then((ready) => {
         if (ready && detailsBox instanceof HTMLFieldSetElement)
@@ -123,8 +131,10 @@ function initStudio(): void {
     if (!main.isConnected) return;
     if (practice) {
       initSavedAr(main, "practice");
-      deleteButton.disabled = false;
-      wireDelete("de-del", main.dataset.title ?? "", practiceTrash);
+      saveButton.disabled = visibility.disabled = deleteButton.disabled = false;
+      wireDelete("de-del", main.dataset.title ?? "", () =>
+        whileBusy("de-del", "Moving…", practiceTrash),
+      );
       suggestions.initSuggest(photos);
       if (detailsBox instanceof HTMLFieldSetElement)
         detailsBox.disabled = false;
@@ -134,29 +144,34 @@ function initStudio(): void {
     if (baseRes.err !== null) {
       reportError("studio.edit_load_failed", baseRes.err);
     }
-    initSavedAr(main, null);
     setStatus(
       baseRes.err !== null
         ? errorMessage(baseRes.err)
         : "Couldn't load this painting's file.",
       true,
     );
-    // `as const` lets maybe() resolve each id to HTMLButtonElement.
-    for (const id of ["de-save", "de-visibility", "de-del"] as const) {
-      const b = maybe(id);
-      if (b !== null) b.disabled = true;
+    retryLoad = true;
+    saveButton.textContent = "Retry loading";
+    saveButton.disabled = false;
+  };
+  void loadRoom();
+  saveButton.addEventListener("click", () => {
+    if (retryLoad) {
+      retryLoad = false;
+      saveButton.disabled = true;
+      saveButton.textContent = saveLabel;
+      setStatus("");
+      basePromise = loadEditBaseResult(mdPath, uploadId);
+      void loadRoom();
+      return;
     }
-  });
-  maybe("de-save")?.addEventListener(
-    "click",
-    () =>
-      void whileBusy("de-save", "Saving…", (save) =>
-        basePromise.then((baseRes) =>
-          saveEdit(save, slug, mdPath, baseRes, draft, "save"),
-        ),
+    void whileBusy("de-save", "Saving…", (save) =>
+      basePromise.then((baseRes) =>
+        saveEdit(save, slug, mdPath, baseRes, draft, "save"),
       ),
-  );
-  maybe("de-visibility")?.addEventListener(
+    );
+  });
+  visibility.addEventListener(
     "click",
     () =>
       void whileBusy(
@@ -168,8 +183,7 @@ function initStudio(): void {
           ),
       ),
   );
-  async function practiceTrash() {
-    const save = beginSave();
+  async function practiceTrash(save: PaintingSave) {
     practiceDelete(slug);
     save.finish(
       "Deleted from this tab's practice list — the real file is untouched.",

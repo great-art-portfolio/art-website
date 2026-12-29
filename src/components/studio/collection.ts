@@ -129,14 +129,15 @@ function rowFor(mdPath: string, content: string | null): LocalPainting[] {
   ];
 }
 
-/** A deployment can skip the version we were waiting for. Check just this
- * file once when a different photo arrives. Never show a stale thumbnail
- * or overwrite a newer refresh, reorder or edit. */
-async function checkDeployedPhoto(
+// A deployment can skip an intermediate rename or replacement. Recheck
+// only the matching file on a new build or following a failed read.
+const retryDeployment = new WeakSet<LocalPainting>();
+async function checkDeployment(
   row: LocalPainting,
   ready: BakedRow,
   active: () => boolean,
 ): Promise<void> {
+  retryDeployment.delete(row);
   const before = row.snapshot;
   try {
     const content = await api.getPaintingFile(row.mdPath);
@@ -151,11 +152,11 @@ async function checkDeployedPhoto(
       fresh.photoVersion === ready.photoVersion &&
       fresh.image
     ) {
-      Object.assign(row, fresh);
+      Object.assign(row, fresh, { building: false });
       renderRows(lastRenderedRows);
     }
   } catch {
-    // The editor remains available and checks the saved photo on entry.
+    if (active() && row.snapshot === before) retryDeployment.add(row);
   }
 }
 
@@ -195,18 +196,32 @@ function waitForPages(
               let changed = false;
               for (const row of rows) {
                 const ready = builtPages.get(row.mdPath);
-                if (!waiting(row) || !ready || !pageReady(row, ready)) continue;
+                if (
+                  !waiting(row) ||
+                  !ready ||
+                  row.uploadId !== ready.uploadId ||
+                  ready.trash
+                )
+                  continue;
+                const prior = previous?.get(row.mdPath);
+                const changedBuild =
+                  !prior ||
+                  prior.slug !== ready.slug ||
+                  prior.uploadId !== ready.uploadId ||
+                  prior.draft !== ready.draft ||
+                  prior.trash !== ready.trash ||
+                  prior.photoVersion !== ready.photoVersion;
+                const samePage = pageReady(row, ready);
+                const samePhoto = ready.photoVersion === row.photoVersion;
+                if (
+                  (!samePage || !samePhoto) &&
+                  (changedBuild || retryDeployment.has(row))
+                )
+                  void checkDeployment(row, ready, active);
+                if (!samePage) continue;
                 // The editor checks the latest photo itself. Its link only
                 // needs a matching file, upload, route and visibility.
-                const samePhoto = ready.photoVersion === row.photoVersion;
                 const image = samePhoto ? ready.image : "";
-                if (
-                  !samePhoto &&
-                  (row.building ||
-                    previous?.get(row.mdPath)?.photoVersion !==
-                      ready.photoVersion)
-                )
-                  void checkDeployedPhoto(row, ready, active);
                 if (row.building || row.image !== image) changed = true;
                 row.building = false;
                 row.image = image;

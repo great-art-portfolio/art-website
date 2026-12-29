@@ -26,6 +26,15 @@ export function editDetails(report: (msg: string) => void) {
     src: img.src,
   }));
   const names = () => photos.map((p) => p.name);
+  // After a reload the earlier upload's photos aren't in the picker.
+  // A correction can land before its reply is lost, so remember which
+  // names this picker owns even after she removes one.
+  const addedHere = new Set<string>();
+  const newName = () => {
+    const name = detailName();
+    addedHere.add(name);
+    return name;
+  };
   let original = names();
   const modified = () => names().join() !== original.join();
   let preparing = false;
@@ -106,7 +115,7 @@ export function editDetails(report: (msg: string) => void) {
           return;
         }
         photos.push({
-          name: detailName(),
+          name: newName(),
           src: previewUrl,
           blob,
         });
@@ -137,7 +146,8 @@ export function editDetails(report: (msg: string) => void) {
     // An interrupted upload may own these files already. A separate
     // painting must be able to remove its copies independently.
     separateUpload() {
-      for (const photo of photos) if (photo.blob) photo.name = detailName();
+      addedHere.clear();
+      for (const photo of photos) if (photo.blob) photo.name = newName();
     },
     get count() {
       return photos.length;
@@ -180,7 +190,9 @@ export function editDetails(report: (msg: string) => void) {
     // After a reload the file inputs are empty. Preserve the photos from
     // the first save and append only genuinely new ones.
     forRetry(saved: string[], sameRoom: boolean) {
-      const kept = sameRoom ? names() : [...new Set([...saved, ...names()])];
+      const kept = sameRoom
+        ? names()
+        : [...saved.filter((name) => !addedHere.has(name)), ...names()];
       if (kept.length > limit)
         throw new Error(
           "Too many extra photos. Check the saved painting first.",

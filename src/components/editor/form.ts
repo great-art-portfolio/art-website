@@ -92,6 +92,13 @@ export function createForm(
   let state: FormState = { kind: "editing" };
   const email = maybe("de-notify-email");
   let restored: { key: string; raw: string } | undefined;
+  let acceptedShared: string | undefined;
+  let savedPhoto: string | undefined;
+  const photoKey = (painting: ParsedPainting) =>
+    JSON.stringify([
+      painting.image,
+      painting.photoVersion || painting.uploadId,
+    ]);
   let dateEdited = false;
 
   function alertChoice(latest?: string): AlertChoice {
@@ -149,6 +156,14 @@ export function createForm(
   /** The fields to save: hers where she changed them, git's latest copy
    * everywhere else. */
   function mergedFields(fresh: ParsedPainting, fields: FieldSet) {
+    if (
+      $("de-alt").dataset.suggested &&
+      !photos.preparedBlob &&
+      savedPhoto !== photoKey(fresh)
+    )
+      throw new Error(
+        "The photo changed. Reopen the painting before using the suggested alt text.",
+      );
     return mergePainting(fresh, {
       ...(edited("de-title") && { title: fields.title }),
       ...(edited("de-price") && { price: fields.price }),
@@ -168,6 +183,21 @@ export function createForm(
    * Restored changes and typing while the file loaded stay hers. */
   function refreshSavedFields(fresh: ParsedPainting): void {
     const backup = restored && readBackup(restored.raw, Date.now());
+    savedPhoto = photoKey(fresh);
+    const alt = $("de-alt");
+    if (
+      backup?.suggestedAlt &&
+      alt.dataset.suggested &&
+      backup.suggestedPhoto !== savedPhoto
+    ) {
+      alt.value = fresh.alt;
+      delete alt.dataset.suggested;
+      delete backup.alt;
+      delete backup.suggestedAlt;
+      delete backup.suggestedPhoto;
+      delete backup.original?.alt;
+      unconfirmed.delete(alt.id);
+    }
     for (const field of backupTextFields) {
       const { id, key } = fieldsByKey[field];
       const input = maybe(id);
@@ -182,7 +212,10 @@ export function createForm(
         matchesSaved(field, pending, raw)
       ) {
         delete backup[field];
-        if (field === "alt") delete backup.suggestedAlt;
+        if (field === "alt") {
+          delete backup.suggestedAlt;
+          delete backup.suggestedPhoto;
+        }
         delete backup.original?.[field];
         unconfirmed.delete(id);
       }
@@ -241,7 +274,7 @@ export function createForm(
           // Storage may be blocked. The in-memory baseline still applies.
         }
       }
-      if (next !== null) restored.raw = next;
+      if (acceptedShared === raw) acceptedShared = next ?? undefined;
     }
     restored = undefined;
     refreshPreview();
@@ -332,6 +365,8 @@ export function createForm(
             // generated text must never be applied to that older image.
             if (!isNew && photos.preparedBlob) continue;
             snap.suggestedAlt = true;
+            if (!isNew && savedPhoto !== undefined)
+              snap.suggestedPhoto = savedPhoto;
           }
           snap[field] = input.value;
           if (!isNew)
@@ -346,10 +381,19 @@ export function createForm(
       // A tab keeps its own draft through a reload, even if another tab
       // saves the same painting. The shared copy is for crash recovery.
       const raw = JSON.stringify(snap);
+      const prior = window.sessionStorage.getItem(key);
       window.sessionStorage.setItem(key, raw);
       backup = { key, raw };
       if (!isNew) restored = backup;
+      // A different tab may have started writing since this room opened.
+      // Keep its crash copy unless she chose to restore that exact version.
+      const shared = window.localStorage.getItem(key);
+      if (shared !== prior && shared !== acceptedShared) {
+        const other = readBackup(shared, Date.now());
+        if (other && Object.keys(other).length > 1) return backup;
+      }
       window.localStorage.setItem(key, raw);
+      acceptedShared = undefined;
     } catch {
       // Storage is full or blocked. Saving still works.
     }
@@ -408,6 +452,8 @@ export function createForm(
       )
     )
       return;
+    if (shared) acceptedShared = raw;
+    savedPhoto = next.suggestedPhoto;
     if (studioMode(main) === "draft") {
       let pendingUpload = next.upload ?? null;
       // Migrate a pending save from a tab open before upload IDs moved

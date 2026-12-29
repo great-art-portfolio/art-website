@@ -53,7 +53,7 @@ export function createSession(
   /** Shows a tap answered at once: the button reads "Saving…" with a slim
    * moving bar and ignores more taps until the work ends. */
   async function whileBusy(
-    id: "de-save" | "de-save-draft" | "de-publish" | "de-visibility",
+    id: "de-save" | "de-save-draft" | "de-publish" | "de-visibility" | "de-del",
     label: string,
     run: (save: PaintingSave) => Promise<void>,
   ): Promise<void> {
@@ -75,13 +75,16 @@ export function createSession(
       "#main :is(input,textarea,button,select):enabled",
     );
     for (const control of controls)
-      if (control !== btn) control.setAttribute("disabled", "");
+      if (control !== btn || id === "de-del")
+        control.setAttribute("disabled", "");
     const idle = btn.textContent ?? "";
     btn.dataset.busy = "";
     btn.setAttribute("aria-busy", "true");
     btn.textContent = label;
     try {
-      if ((await photos.photoSettled()) && btn.isConnected) await run(save);
+      // Trash acts on the saved file, even if a replacement failed to load.
+      if ((id === "de-del" || (await photos.photoSettled())) && btn.isConnected)
+        await run(save);
     } finally {
       // A successful save in a second tab may have cleared this room's
       // backup while we waited for the response.
