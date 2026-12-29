@@ -39,12 +39,15 @@ export function studioRowHtml(r: StudioRowInput): string {
     s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const cents = dollarsToCents(Number(r.price));
   const price = cents === null ? "Price?" : formatPriceCAD(cents);
+  // Practice uploads keep text locally, without a photo, editor or public
+  // page. A painting already in the build still has its usual edit link.
+  const practiceOnly = r.mdPath === "";
   const viewHref =
     r.mdPath && r.draft
       ? `/admin/paintings/${esc(r.slug)}`
       : `/paintings/${esc(r.slug)}`;
   const link = (cls: string, content: string): string =>
-    r.trash || r.building
+    r.trash || r.building || practiceOnly
       ? `<span class="${cls}">${content}</span>`
       : `<a class="${cls}" href="${viewHref}" aria-label="${esc(r.title)}">${content}</a>`;
   const photo =
@@ -64,7 +67,7 @@ export function studioRowHtml(r: StudioRowInput): string {
   // and Delete, which moves to trash for 30 days. Published rows also link
   // to their printable QR card.
   const qr =
-    !r.trash && !r.draft && !r.building
+    !r.trash && !r.draft && !r.building && !practiceOnly
       ? `<a class="row-qr" href="/admin/qr-codes#qr-${esc(r.slug)}">` +
         `<span class="qr-mini" aria-hidden="true"></span>QR code</a>`
       : "";
@@ -72,9 +75,11 @@ export function studioRowHtml(r: StudioRowInput): string {
   const actions = r.trash
     ? `<button type="button" class="row-restore" ${target}>${undoIcon}Restore</button>` +
       `<button type="button" class="row-del" data-purge="1" ${target}>${trashIcon}Delete forever</button>`
-    : (r.building
-        ? '<span class="hint" role="status">Saved. Preparing the page…</span>'
-        : `<a class="row-edit" href="/admin/paintings/${esc(r.slug)}">${pencilIcon}Edit</a>`) +
+    : (practiceOnly
+        ? '<span class="hint">Practice only. There’s no saved photo or page to edit.</span>'
+        : r.building
+          ? '<span class="hint" role="status">Saved. Preparing the page…</span>'
+          : `<a class="row-edit" href="/admin/paintings/${esc(r.slug)}">${pencilIcon}Edit</a>`) +
       qr +
       `<button type="button" class="row-del" ${target}>${trashIcon}Delete</button>`;
   // Scheduled drafts show their publish date.

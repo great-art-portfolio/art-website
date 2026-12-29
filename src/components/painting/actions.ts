@@ -1,20 +1,11 @@
+import { getApiToken } from "../../lib/studio-token";
 import { pageMsg, readPageData, say } from "./data";
 
 /** Shows the studio link when this browser has an admin token. */
 export function initAdmin() {
   const bar = document.getElementById("admin-bar");
   if (bar === null || bar.dataset.wired === "1") return;
-  let token;
-  try {
-    // Same lookup as getApiToken in src/lib/api.ts.
-    token =
-      localStorage.getItem("ADMIN_API_TOKEN") ??
-      sessionStorage.getItem("ADMIN_API_TOKEN") ??
-      "";
-  } catch {
-    return;
-  }
-  if (token === "") return;
+  if (getApiToken() === "") return;
   bar.dataset.wired = "1";
   bar.hidden = false;
 }

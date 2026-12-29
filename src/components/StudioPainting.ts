@@ -4,7 +4,8 @@
 import { api } from "../lib/api";
 import { $, maybe, studioMode } from "../lib/dom";
 import { errorMessage } from "../lib/errors";
-import { practiceDelete } from "../lib/practice";
+import { loadPracticeOverlay, practiceDelete } from "../lib/practice";
+import { isPublishDue, todayKey } from "../lib/painting-edit";
 import { reportError } from "../lib/report";
 import { editorStatus as setStatus, useOverlayMode } from "./studio/common";
 import { createPhotos, initSavedAr } from "./editor/photos";
@@ -29,8 +30,12 @@ function initStudio(): void {
   main.dataset.studioWired = key;
 
   const suggestions = createSuggestions();
-  const photos = createPhotos(main, suggestions.clearSuggestions);
-  const { refreshPreview, initShare } = createPreview(photos.sharePhotoUrl);
+  const { refreshPreview, initShare, clearShareStatus } = createPreview();
+  const photos = createPhotos(
+    main,
+    suggestions.clearSuggestions,
+    clearShareStatus,
+  );
   const form = createForm(main, refreshPreview, photos);
   const { whileBusy, details } = createSession(main, form, photos);
   currentForm = form;
@@ -75,7 +80,7 @@ function initStudio(): void {
   // Edit room.
   const slug = main.dataset.slug ?? "";
   const mdPath = main.dataset.mdPath ?? "";
-  const draft = (main.dataset.draft ?? "") === "1";
+  let draft = main.dataset.draft === "1";
   // A save must never start with a missing baseline. Keep typing available
   // while the file loads, and let a failed read retry without losing edits.
   const uploadId = main.dataset.uploadId ?? "";
@@ -124,21 +129,34 @@ function initStudio(): void {
       if (!photoReady || !main.isConnected) return;
       suggestions.initSuggest(photos);
       // Keep sharing hidden until the caption and photo are both current.
-      if (!baseRes.parsed.draft && !baseRes.parsed.trash) initShare();
+      if (!baseRes.parsed.draft && !baseRes.parsed.trash)
+        initShare(photos.sharePhotoUrl);
       return;
     }
     const practice = await useOverlayMode();
     if (!main.isConnected) return;
     if (practice) {
+      // Match the dashboard's local copy. Refresh saved defaults like a
+      // real file read so typing and restored edits still take precedence.
+      const saved = loadPracticeOverlay().upserts[slug];
+      if (saved?.slug === slug) {
+        draft = saved.draft && !isPublishDue(saved.publishOn, todayKey());
+        form.refreshSavedFields({
+          ...saved,
+          price: String(saved.price),
+          publishOn: draft ? saved.publishOn : "",
+        });
+        visibility.textContent = draft ? "Publish" : "Unpublish";
+      }
       initSavedAr(main, "practice");
       saveButton.disabled = visibility.disabled = deleteButton.disabled = false;
-      wireDelete("de-del", main.dataset.title ?? "", () =>
+      wireDelete("de-del", saved?.title ?? main.dataset.title ?? "", () =>
         whileBusy("de-del", "Moving…", practiceTrash),
       );
       suggestions.initSuggest(photos);
       if (detailsBox instanceof HTMLFieldSetElement)
         detailsBox.disabled = false;
-      initShare();
+      if (!draft) initShare(photos.sharePhotoUrl);
       return;
     }
     if (baseRes.err !== null) {

@@ -11,6 +11,7 @@ const seed = (await getCollection("paintings"))
   .filter((p) => p.data.trash !== true && p.data.draft !== true)
   .map((p) => ({
     slug: slugifyTitle(p.data.title),
+    slugHistory: p.data.slugHistory,
     title: p.data.title,
     sold: p.data.sold,
     draft: p.data.draft === true,
@@ -33,9 +34,10 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
         <strong id="stats-total" data-loading>
           …
         </strong>
-        <span>visits in the past 30 days</span>
+        <span id="stats-period">visits in the past 30 days</span>
       </p>
       <p class="hint" id="stats-trend"></p>
+      <p class="hint" id="stats-note"></p>
       <figure id="stats-chart" hidden>
         <svg
           id="stats-bars"
@@ -46,13 +48,13 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
         ></svg>
         <div class="chart-axis" aria-hidden="true">
           <span id="stats-first-day"></span>
-          <span>Today</span>
+          <span id="stats-last-day"></span>
         </div>
         <figcaption id="stats-chart-label">
           Tap or hover over a day to see its visits.
         </figcaption>
         <table class="visually-hidden" id="stats-table">
-          <caption>Visits per day</caption>
+          <caption>Visits per day (UTC)</caption>
           <thead>
             <tr>
               <th>Day</th>
@@ -64,7 +66,7 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
       </figure>
       <h3>Most viewed paintings</h3>
       <ul id="stats-body"></ul>
-      <div class="breakdowns">
+      <div id="stats-breakdowns" class="breakdowns" hidden>
         <section aria-labelledby="stats-sources-title">
           <h3 id="stats-sources-title">Where visitors come from</h3>
           <p class="hint breakdown-hint">
@@ -82,7 +84,6 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
           <ul class="breakdown" id="stats-devices"></ul>
         </section>
       </div>
-      <p class="hint" id="stats-note"></p>
       <p class="hint">
         From{" "}
         <a
@@ -109,6 +110,7 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
 <style>
   #stats-note:empty,
   #stats-trend:empty,
+  #stats-breakdowns[hidden],
   #stats-chart[hidden] {
     display: none;
   }

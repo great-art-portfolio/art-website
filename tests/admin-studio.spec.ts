@@ -931,6 +931,49 @@ test("the collection works before counts arrive and updates without replacing ph
   await expect(page.locator("#de-title")).toBeVisible();
 });
 
+test("collection counts follow renames and reordering and forget missing totals", async ({
+  page,
+}) => {
+  const files = {
+    "a.md": stubMd("Amber", 'slugHistory: "honey"\norder: 0\n'),
+    "b.md": stubMd("Blue", "order: 1\n"),
+    "c.md": stubMd("Cyan", "order: 2\n"),
+  };
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await stubPaintingFiles(page, files);
+  let views = [
+    { slug: "amber", views: 4 },
+    { slug: "honey", views: 12 },
+    { slug: "blue", views: 1 },
+  ];
+  let release: () => void = () => {};
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/analytics*", async (r) => {
+    await hold;
+    await r.fulfill({ json: { views } });
+  });
+  await page.goto("/admin");
+  const amber = page.locator('.row-card:has-text("Amber")');
+  await expect(amber).toBeVisible();
+  release();
+  await expect(amber).toContainText("16 views");
+  await dragFirstOntoLast(page, "available");
+  await expect(page.locator("#admin-status")).toContainText(
+    "Gallery order saved",
+  );
+  await expect(amber).toContainText("16 views");
+  views = [{ slug: "blue", views: 5 }];
+  await page.locator('.site-nav a.sec[href="/admin/guide"]').click();
+  await expect(page.locator("#sec-info")).toBeVisible();
+  await page.locator('.site-nav a.sec[href="/admin"]').click();
+  await expect(page.locator('.row-card:has-text("Blue")')).toContainText(
+    "5 views",
+  );
+  await expect(amber).not.toContainText("views");
+});
+
 test("metrics rank paintings and show visits by day and source", async ({
   page,
 }) => {
@@ -975,6 +1018,7 @@ test("metrics rank paintings and show visits by day and source", async ({
   );
   await expect(page.locator("#stats-chart")).toBeVisible();
   await expect(page.locator("#stats-bars .hit")).toHaveCount(31);
+  await expect(page.locator("#stats-last-day")).toHaveText("Oct 31 UTC");
   await page.locator("#stats-bars .hit").nth(20).hover();
   await expect(page.locator("#stats-chart-label")).toHaveText(
     "Oct 21: about 50 visits",
@@ -1371,6 +1415,10 @@ test("a practice draft appears on the dashboard until practice changes are clear
   await expect(list.locator('[data-group="drafts"]')).toContainText(
     "Practice Piece",
   );
+  const local = list.locator(".row-card").filter({ hasText: "Practice Piece" });
+  await expect(local).toContainText("Practice only");
+  await expect(local.locator("a")).toHaveCount(0);
+  await expect(local.locator(".row-del")).toBeVisible();
   await page.locator("#practice-reset").click();
   await expect(list).not.toContainText("Practice Piece");
   await expect(list).toContainText("First Thaw");
@@ -1442,32 +1490,34 @@ test("dashboard delete asks first, then removes the row", async ({ page }) => {
   );
 });
 
-test("gallery link leaves admin and lands home", async ({ browser }) => {
-  const authed = await browser.newContext();
-  const page = await authed.newPage();
-  await page.goto("/admin");
-  // Set once with evaluate. addInitScript would re-run after leaving and
-  // restore the token.
-  await page.evaluate(() =>
-    window.localStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  await page.reload();
-  // Full text on desktop, arrow only on phones.
-  await expect(page.locator("#leave-admin")).toContainText("Leave Admin");
-  await page.locator("#leave-admin").click();
-  await expect(page).toHaveURL(/\/$/);
-  const leftover = await page.evaluate(() => {
-    try {
-      return [
-        window.localStorage.getItem("ADMIN_API_TOKEN"),
-        window.sessionStorage.getItem("ADMIN_API_TOKEN"),
-      ];
-    } catch {
-      return ["blocked", "blocked"];
-    }
-  });
-  expect(leftover).toEqual([null, null]);
-  await authed.close();
+test("Leave Admin clears the backup sign-in from every kind of room", async ({
+  page,
+}) => {
+  for (const path of [
+    "/admin",
+    "/admin/metrics",
+    "/admin/paintings/new",
+    "/admin/paintings/first-thaw",
+    "/admin/preview/first-thaw",
+  ]) {
+    await page.goto(path);
+    // Set once. addInitScript would restore the token after leaving.
+    await page.evaluate(() => {
+      localStorage.setItem("ADMIN_API_TOKEN", "test");
+      sessionStorage.setItem("ADMIN_API_TOKEN", "test");
+    });
+    const exit = page.locator("#leave-admin");
+    await expect(exit).toContainText("Leave Admin");
+    await exit.click();
+    await expect(page).toHaveURL("/");
+    expect(
+      await page.evaluate(() => [
+        localStorage.getItem("ADMIN_API_TOKEN"),
+        sessionStorage.getItem("ADMIN_API_TOKEN"),
+      ]),
+      path,
+    ).toEqual([null, null]);
+  }
 });
 
 test("scheduled drafts whose day has come publish themselves", async ({
@@ -2182,33 +2232,61 @@ test("removing the only search match when the email list drops below 12 restores
   );
 });
 
-test("metrics show last visit's numbers at once, then refresh", async ({
-  page,
-}) => {
-  const metrics = (visits: number) => ({
-    days: [{ date: "2026-10-01", visits, views: visits }],
-    visits,
-    views: visits,
-    visitsBefore: 0,
-    paintings: [],
-    sources: [{ name: "Direct", visits }],
-    places: [],
-    devices: [],
+test.describe("metrics on a touch screen", () => {
+  test.use({ hasTouch: true });
+  test("metrics show last visit's numbers at once, then refresh", async ({
+    page,
+  }) => {
+    const metrics = (visits: number) => ({
+      days: [{ date: "2026-10-01", visits, views: visits }],
+      visits,
+      views: visits,
+      visitsBefore: 0,
+      paintings: [],
+      sources: [{ name: "Direct", visits }],
+      places: [],
+      devices: [],
+    });
+    let answer = metrics(120);
+    let release: () => void = () => {};
+    let hold: Promise<void> = Promise.resolve();
+    await page.route("**/api/analytics*", async (route) => {
+      await hold;
+      await route.fulfill({ json: { views: [], metrics: answer } });
+    });
+    await page.goto("/admin/metrics");
+    await expect(page.locator("#stats-total")).toHaveText("120");
+    // Next visit: Cloudflare is slow, so the saved 120 shows meanwhile.
+    answer = metrics(130);
+    hold = new Promise((r) => (release = r));
+    await page.reload();
+    await expect(page.locator("#stats-total")).toHaveText("120");
+    await expect(page.locator("#stats-period")).toContainText("Updating");
+    await page.locator("#stats-bars .hit").first().tap();
+    await expect(page.locator("#stats-chart-label")).toContainText(
+      "120 visits",
+    );
+    release();
+    await expect(page.locator("#stats-total")).toHaveText("130");
+    await expect(page.locator("#stats-chart-label")).toContainText(
+      "130 visits",
+    );
+    await expect(page.locator("#stats-bars .bar.on")).toHaveCount(1);
+    // A failed refresh must clear saved numbers and the loading indicator.
+    for (const status of [401, 200]) {
+      await page.route(
+        "**/api/analytics*",
+        (route) =>
+          route.fulfill({ status, json: { views: [], unconfigured: true } }),
+        { times: 1 },
+      );
+      await page.reload();
+      await expect(page.locator("#stats-total")).toHaveText("—");
+      await expect(page.locator("#stats-note")).toContainText(
+        status === 401 ? "sign-in" : "available",
+      );
+      await expect(page.locator("#stats-chart")).toBeHidden();
+      await expect(page.locator("#stats-sources")).toBeHidden();
+    }
   });
-  let answer = metrics(120);
-  let release: () => void = () => {};
-  let hold: Promise<void> = Promise.resolve();
-  await page.route("**/api/analytics*", async (route) => {
-    await hold;
-    await route.fulfill({ json: { views: [], metrics: answer } });
-  });
-  await page.goto("/admin/metrics");
-  await expect(page.locator("#stats-total")).toHaveText("120");
-  // Next visit: Cloudflare is slow, so the saved 120 shows meanwhile.
-  answer = metrics(130);
-  hold = new Promise((r) => (release = r));
-  await page.reload();
-  await expect(page.locator("#stats-total")).toHaveText("120");
-  release();
-  await expect(page.locator("#stats-total")).toHaveText("130");
 });

@@ -1,6 +1,7 @@
 import { editDetails } from "../DetailPhotos";
 import { type PendingUpload, removeSavedBackup } from "../../lib/autosave";
 import { maybeButton } from "../../lib/dom";
+import { PracticeStorageError } from "../../lib/practice";
 import type { ParsedPainting } from "../../lib/painting-edit";
 import { editorStatus as setStatus } from "../studio/common";
 import type { Photos } from "./photos";
@@ -85,6 +86,9 @@ export function createSession(
       // Trash acts on the saved file, even if a replacement failed to load.
       if ((id === "de-del" || (await photos.photoSettled())) && btn.isConnected)
         await run(save);
+    } catch (err) {
+      if (!(err instanceof PracticeStorageError)) throw err;
+      save.status(err.message, true);
     } finally {
       // A successful save in a second tab may have cleared this room's
       // backup while we waited for the response.

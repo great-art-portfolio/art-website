@@ -16,7 +16,11 @@ import {
   type RoomBackup,
 } from "../../lib/autosave";
 import { $, maybe, studioMode, type ElementMap } from "../../lib/dom";
-import { type FieldSet, mergePainting } from "../../lib/painting-save";
+import {
+  type FieldSet,
+  type MergedFields,
+  mergePainting,
+} from "../../lib/painting-save";
 import type { Photos } from "./photos";
 
 /** Whether she changed a field in this room. The form is filled from the
@@ -181,9 +185,11 @@ export function createForm(
   /** The file may be newer than the deployed editor. Refresh the values and
    * their baselines together so a later save still recognises untouched fields.
    * Restored changes and typing while the file loaded stay hers. */
-  function refreshSavedFields(fresh: ParsedPainting): void {
+  function refreshSavedFields(fresh: ParsedPainting | MergedFields): void {
     const backup = restored && readBackup(restored.raw, Date.now());
-    savedPhoto = photoKey(fresh);
+    savedPhoto = "image" in fresh ? photoKey(fresh) : undefined;
+    const savedEmail =
+      "alertOnPublish" in fresh && parseAlerts(fresh.alertOnPublish).email;
     const alt = $("de-alt");
     if (
       backup?.suggestedAlt &&
@@ -239,7 +245,7 @@ export function createForm(
     // price-only save must then keep any newer choice from another tab.
     for (const [input, saved] of [
       [$("de-sold"), fresh.sold],
-      [email, parseAlerts(fresh.alertOnPublish).email],
+      [email, savedEmail],
     ] as const) {
       if (!input) continue;
       const checked = edited(input.id) ? input.checked : saved;

@@ -440,6 +440,89 @@ test("a delayed Share cannot combine an old photo with newly edited words", asyn
   await expect
     .poll(() => page.evaluate(() => sessionStorage.getItem("shared")))
     .toContain("$275 CAD");
+  await expect(page.locator("#de-share-status")).toHaveText("Shared.");
+  await page.locator("#de-sold").check();
+  await expect(page.locator("#de-share-status")).toBeEmpty();
+});
+
+test("Save photo cancels a delayed download when the painting is replaced", async ({
+  page,
+}) => {
+  await stubPreviewRenderer(page);
+  await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#de-share-photo")).toBeVisible();
+  const downloads: string[] = [];
+  page.on("download", (file) => downloads.push(file.suggestedFilename()));
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/_astro/*", async (route) => {
+    if (route.request().resourceType() === "fetch") await held;
+    return route.continue();
+  });
+  try {
+    await page.locator("#de-share-photo").click();
+    await page
+      .locator("#de-replace-file")
+      .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+    await expect(page.locator("#photo-wrap img").first()).toHaveAttribute(
+      "src",
+      /^blob:/,
+    );
+  } finally {
+    release();
+  }
+  await expect(page.locator("#de-share-status")).toContainText(
+    "tap Save photo again",
+  );
+  expect(downloads).toEqual([]);
+});
+
+test("practice edits survive a second edit and a change of visibility", async ({
+  page,
+}) => {
+  await stubPreviewRenderer(page);
+  const room = "/admin/paintings/first-thaw";
+  await page.goto(room);
+  await expect(page.locator("#de-save")).toBeEnabled();
+  await page.locator("#de-price").fill("381");
+  await page.locator("#de-medium").fill("Oil");
+  await page.locator("#de-w").fill("");
+  await page.locator("#de-visibility").click();
+  await expect(page).toHaveURL("/admin");
+  await page.goto(room);
+  await expect(page.locator("#de-visibility")).toHaveText("Publish");
+  await expect(page.locator("#de-price")).toHaveValue("381");
+  await expect(page.locator("#de-medium")).toHaveValue("Oil");
+  await expect(page.locator("#de-w")).toHaveValue("");
+  await expect(page.locator("#de-share")).toBeHidden();
+  await page.locator("#de-desc").fill("Second edit");
+  await page.locator("#de-save").click();
+  await expect(page).toHaveURL("/admin");
+  const draft = page
+    .locator('[data-group="drafts"] .row-card')
+    .filter({ hasText: "First Thaw" });
+  await expect(draft).toContainText("$381 CAD");
+  await page.goto(room);
+  await expect(page.locator("#de-desc")).toHaveValue("Second edit");
+  await expect(page.locator("#de-price")).toHaveValue("381");
+  // Full local storage must leave her on the editable form.
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "studio-practice-v1")
+        throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await page.locator("#de-price").fill("412");
+  await page.locator("#de-save").press("Enter");
+  await expect(page.locator("#de-status")).toContainText(
+    "couldn’t save your practice changes",
+  );
+  await expect(page.locator("#de-price")).toBeEditable();
+  await expect(page.locator("#de-price")).toHaveValue("412");
 });
 
 test("draft edits update the buyer preview without flashing", async ({
@@ -1572,6 +1655,8 @@ test("sharing keeps her custom caption for copying and offers the photo download
   await expect(page.locator("#de-share-status")).toHaveText("Copied.");
   const pasted = await page.evaluate(() => navigator.clipboard.readText());
   expect(pasted).toBe("My own words");
+  await words.fill("Updated words");
+  await expect(page.locator("#de-share-status")).toBeEmpty();
   const download = page.waitForEvent("download");
   await page.locator("#de-share-photo").click();
   expect((await download).suggestedFilename()).toMatch(/\.jpe?g$/i);

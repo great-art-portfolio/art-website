@@ -1,10 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { onRequestGet } from "../../functions/api/analytics.ts";
 import { buildMetrics, sourceName } from "../../functions/_lib/metrics.ts";
 import {
   bars,
   countryName,
   dayLabel,
+  paintingViewCounts,
   trendSentence,
   visitsLabel,
 } from "../../src/lib/metrics-view.ts";
@@ -68,6 +70,60 @@ describe("buildMetrics", () => {
     ]);
   });
 
+  it("rolls up a rename only when its old address belongs to one painting", () => {
+    const views = paintingViewCounts(
+      [
+        { slug: "rain", slugHistory: "old, rain, shared, snow" },
+        { slug: "snow", slugHistory: "shared" },
+      ],
+      [
+        { slug: "old", views: 50 },
+        { slug: "rain", views: 20 },
+        { slug: "shared", views: 30 },
+        { slug: "snow", views: 4 },
+      ],
+    );
+    assert.deepEqual(
+      [...views],
+      [
+        ["rain", 70],
+        ["snow", 4],
+      ],
+    );
+  });
+
+  it("tells missing analytics apart from a quiet month", async (t) => {
+    const quiet = {
+      days: [],
+      before: [],
+      pages: [],
+      sources: [],
+      places: [],
+      devices: [],
+    };
+    const request = new Request("http://localhost/api/analytics");
+    const env = {
+      CF_ACCOUNT_ID: "local",
+      CF_ANALYTICS_TOKEN: "local",
+      CF_ANALYTICS_SITE: "local",
+    };
+    let accounts = [quiet];
+    t.mock.method(globalThis, "fetch", async () =>
+      Response.json({ data: { viewer: { accounts } } }),
+    );
+    const result = await onRequestGet({ request, env });
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).metrics.visits, 0);
+    for (const input of [
+      [],
+      [{ ...quiet, days: undefined }],
+      [{ ...quiet, days: [{}] }],
+    ]) {
+      accounts = input;
+      assert.equal((await onRequestGet({ request, env })).status, 500);
+    }
+  });
+
   it("names sources plainly and drops the site itself and test copies", () => {
     assert.deepEqual(
       m.sources.map((s) => s.name),
@@ -86,6 +142,7 @@ describe("buildMetrics", () => {
 
 describe("plain words", () => {
   it("knows the usual places people come from", () => {
+    assert.equal(sourceName("mail.google.com", "barbart.ca"), "Email");
     assert.equal(sourceName("m.facebook.com", "barbart.ca"), "Facebook");
     assert.equal(sourceName("www.pinterest.ca", "barbart.ca"), "Pinterest");
     assert.equal(sourceName("someblog.com", "barbart.ca"), "someblog.com");

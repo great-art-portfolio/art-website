@@ -3,27 +3,31 @@
  * where they are, and phone or computer. The studio's own pages and local
  * test copies are filtered out in the query (see METRICS_QUERY). */
 
-export interface MetricsRows {
-  days: Array<{
-    count: number;
-    dimensions: { date: string };
-    sum: { visits: number };
-  }>;
-  before: Array<{ count: number; sum: { visits: number } }>;
-  pages: Array<{ count: number; dimensions: { requestPath: string } }>;
-  sources: Array<{
-    dimensions: { refererHost: string };
-    sum: { visits: number };
-  }>;
-  places: Array<{
-    dimensions: { countryName: string };
-    sum: { visits: number };
-  }>;
-  devices: Array<{
-    dimensions: { deviceType: string };
-    sum: { visits: number };
-  }>;
-}
+import { z } from "zod";
+
+// An absent series is an incomplete read. Only an actual empty array means
+// Cloudflare saw no visits in that category.
+const count = z.number().nonnegative();
+const sum = z.object({ visits: count });
+export const metricsRows = z.object({
+  days: z.array(
+    z.object({ count, dimensions: z.object({ date: z.iso.date() }), sum }),
+  ),
+  before: z.array(z.object({ count, sum })),
+  pages: z.array(
+    z.object({ count, dimensions: z.object({ requestPath: z.string() }) }),
+  ),
+  sources: z.array(
+    z.object({ dimensions: z.object({ refererHost: z.string() }), sum }),
+  ),
+  places: z.array(
+    z.object({ dimensions: z.object({ countryName: z.string() }), sum }),
+  ),
+  devices: z.array(
+    z.object({ dimensions: z.object({ deviceType: z.string() }), sum }),
+  ),
+});
+export type MetricsRows = z.infer<typeof metricsRows>;
 
 export interface Metrics {
   /** One entry per day of the window, oldest first, zeros included. */
@@ -64,6 +68,7 @@ export function sourceName(host: string, ownHost: string): string | null {
   if (h === ownHost || h === "127.0.0.1" || h === "localhost") return null;
   if (h === "") return "Direct";
   const known: Array<[RegExp, string]> = [
+    [/(^|\.)(mail\.google\.com|outlook\.live\.com|mail\.yahoo\.com)$/, "Email"],
     [/(^|\.)google\./, "Google search"],
     [/(^|\.)bing\.com$/, "Bing search"],
     [/(^|\.)duckduckgo\.com$/, "DuckDuckGo search"],
@@ -74,7 +79,6 @@ export function sourceName(host: string, ownHost: string): string | null {
     [/(^|\.)threads\.net$/, "Threads"],
     [/(^|\.)reddit\.com$/, "Reddit"],
     [/(^|\.)linkedin\.com$/, "LinkedIn"],
-    [/(^|\.)(mail\.google\.com|outlook\.live\.com|mail\.yahoo\.com)$/, "Email"],
   ];
   for (const [re, name] of known) if (re.test(h)) return name;
   return h;

@@ -8,7 +8,9 @@ import { z } from "zod";
  */
 const bakedRowSchema = z.object({
   slug: z.string().min(1),
+  slugHistory: z.string().optional(),
   title: z.string().min(1),
+  medium: z.string().default(""),
   price: z.number(),
   sold: z.boolean(),
   alt: z.string(),
@@ -63,6 +65,7 @@ export function parseBakedCollection(text: string): BakedRow[] | null {
  */
 const statsSeedSchema = z.object({
   slug: z.string().min(1),
+  slugHistory: z.string().optional(),
   title: z.string().min(1),
   sold: z.boolean(),
   draft: z.boolean(),

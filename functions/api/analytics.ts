@@ -1,6 +1,6 @@
 import type { AppEnv } from "../_lib/env";
 import { json, requireAdmin, serverError } from "../_lib/http";
-import { buildMetrics, METRICS_QUERY, type MetricsRows } from "../_lib/metrics";
+import { buildMetrics, METRICS_QUERY, metricsRows } from "../_lib/metrics";
 import { logEvent } from "../_lib/log";
 
 /**
@@ -50,7 +50,7 @@ export const onRequestGet: PagesFunction<AppEnv> = async (context) => {
     });
     if (!res.ok) throw new Error(`Cloudflare API ${res.status}`);
     const data = (await res.json()) as {
-      data?: { viewer?: { accounts?: Array<Partial<MetricsRows>> } };
+      data?: { viewer?: { accounts?: unknown[] } };
       errors?: Array<{ message?: string }> | null;
     };
     if (
@@ -59,19 +59,8 @@ export const onRequestGet: PagesFunction<AppEnv> = async (context) => {
       data.errors.length > 0
     )
       throw new Error(`Cloudflare API: ${data.errors[0]?.message ?? "error"}`);
-    const raw = data.data?.viewer?.accounts?.[0] ?? {};
-    const metrics = buildMetrics(
-      {
-        days: raw.days ?? [],
-        before: raw.before ?? [],
-        pages: raw.pages ?? [],
-        sources: raw.sources ?? [],
-        places: raw.places ?? [],
-        devices: raw.devices ?? [],
-      },
-      { from, to },
-      host,
-    );
+    const raw = metricsRows.parse(data.data?.viewer?.accounts?.[0]);
+    const metrics = buildMetrics(raw, { from, to }, host);
     return json({ views: metrics.paintings, metrics });
   } catch (err) {
     await logEvent(context.env, {

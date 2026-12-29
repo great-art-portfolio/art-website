@@ -11,6 +11,7 @@ import {
   countryName,
   dayLabel,
   deviceLabel,
+  paintingViewCounts,
   trendSentence,
   visitsLabel,
 } from "../lib/metrics-view";
@@ -64,11 +65,15 @@ function renderChart(m: SiteMetrics): void {
   const svg = document.getElementById("stats-bars");
   const label = document.getElementById("stats-chart-label");
   const figure = document.getElementById("stats-chart");
-  const first = document.getElementById("stats-first-day");
   const table = document.querySelector("#stats-table tbody");
   if (svg === null || label === null || figure === null) return;
   const geo = bars(m.days.map((d) => d.visits));
   const idle = "Tap or hover over a day to see its visits.";
+  // A fresh response can arrive while she is reading yesterday's bar.
+  // Follow the day itself even if the displayed window moved.
+  const chosen = svg.dataset.day;
+  delete svg.dataset.day;
+  label.textContent = idle;
   const nodes: Element[] = [];
   const base = document.createElementNS(SVG, "line");
   base.setAttribute("class", "base");
@@ -96,10 +101,15 @@ function renderChart(m: SiteMetrics): void {
     hit.setAttribute("height", "80");
     const show = (): void => {
       for (const b of svg.querySelectorAll(".bar.on")) b.classList.remove("on");
+      svg.dataset.day = day.date;
       bar.classList.add("on");
       label.textContent = `${dayLabel(day.date)}: ${visitsLabel(day.visits)}`;
     };
-    hit.addEventListener("pointerenter", show);
+    if (chosen === day.date) show();
+    hit.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "mouse") svg.classList.remove("picking");
+      show();
+    });
     hit.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "mouse") svg.classList.add("picking");
       show();
@@ -107,18 +117,21 @@ function renderChart(m: SiteMetrics): void {
     nodes.push(bar, hit);
   });
   svg.replaceChildren(...nodes);
+  if (!svg.dataset.day) svg.classList.remove("picking");
   // Drawn twice per visit (saved numbers, then fresh), wired once.
   if (svg.dataset.wired !== "1") {
     svg.dataset.wired = "1";
     svg.addEventListener("pointerleave", () => {
       if (svg.classList.contains("picking")) return;
       for (const b of svg.querySelectorAll(".bar.on")) b.classList.remove("on");
+      delete svg.dataset.day;
       label.textContent = idle;
     });
   }
-  label.textContent = idle;
-  if (first !== null && m.days[0] !== undefined)
-    first.textContent = dayLabel(m.days[0].date);
+  const first = m.days[0];
+  const last = m.days.at(-1);
+  $("stats-first-day").textContent = first ? dayLabel(first.date) : "";
+  $("stats-last-day").textContent = last ? `${dayLabel(last.date)} UTC` : "";
   if (table !== null)
     table.replaceChildren(
       ...m.days.map((d) => {
@@ -132,7 +145,7 @@ function renderChart(m: SiteMetrics): void {
         return tr;
       }),
     );
-  figure.hidden = false;
+  figure.hidden = !m.days.length;
 }
 
 /** A short list: name, count, and a thin bar for its share of the top. */
@@ -175,6 +188,7 @@ function renderSite(m: SiteMetrics): void {
   total.removeAttribute("data-loading");
   $("stats-trend").textContent = trendSentence(m.visits, m.visitsBefore);
   renderChart(m);
+  $("stats-breakdowns").hidden = false;
   renderList(
     "stats-sources",
     m.sources.map((s) => ({
@@ -202,10 +216,8 @@ function renderSite(m: SiteMetrics): void {
   );
 }
 
-function render(
-  seed: StatsSeedRow[],
-  counts: Map<string, number>,
-): { rows: number; total: number } {
+function render(seed: StatsSeedRow[], views: SiteMetrics["paintings"]): void {
+  const counts = paintingViewCounts(seed, views);
   const esc = (s: string): string =>
     s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const rows = seed
@@ -234,80 +246,66 @@ function render(
       );
     })
     .join("");
-  const total = rows.reduce((n, r) => n + r.views, 0);
-  return { rows: rows.length, total };
 }
 
-function init(): void {
-  const sec = document.getElementById("sec-views");
+function clearNumbers(seed: StatsSeedRow[]) {
+  const total = $("stats-total");
+  total.textContent = "—";
+  total.removeAttribute("data-loading");
+  $("stats-period").textContent = "visits in the past 30 days";
+  $("stats-trend").textContent = "";
+  $("stats-chart").hidden = true;
+  $("stats-breakdowns").hidden = true;
+  render(seed, []);
+}
+
+async function init(): Promise<void> {
   const seedEl = document.getElementById("stats-seed");
-  if (sec === null || seedEl === null) return;
+  if (!seedEl || seedEl.dataset.wired) return;
+  seedEl.dataset.wired = "1";
+  const note = $("stats-note");
   const seed = parseStatsSeed(seedEl.textContent ?? "");
   if (seed === null) {
-    $("stats-note").textContent =
+    clearNumbers([]);
+    note.textContent =
       "Couldn't read the painting list — reload the page and try again.";
     return;
   }
-  // Render right away: last visit's numbers when this browser has them,
-  // else the bare rows, then the fresh numbers replace them.
   const cached = readCache();
-  render(seed, new Map(cached?.views.map((v) => [v.slug, v.views]) ?? []));
-  if (cached?.metrics) renderSite(cached.metrics);
-  api
-    .paintingViews()
-    .then(({ views, metrics, unconfigured }) => {
-      if (!seedEl.isConnected) return;
-      if (metrics !== null) {
-        renderSite(metrics);
-        writeCache(views, metrics);
-      }
-      // No numbers to show: settle the waiting ellipsis on a plain dash.
-      const totalEl = $("stats-total");
-      if (totalEl.hasAttribute("data-loading")) {
-        totalEl.textContent = "—";
-        totalEl.removeAttribute("data-loading");
-      }
-      if (views.length === 0 && unconfigured) {
-        $("stats-note").textContent = isLocalPreview()
-          ? "Counts appear once buyers visit the live site."
-          : "No views yet — counts appear as buyers visit.";
-        return;
-      }
-      const { total } = render(
-        seed,
-        new Map(views.map((v) => [v.slug, v.views])),
-      );
-      $("stats-note").textContent =
-        total === 0 && (metrics?.visits ?? 0) === 0
-          ? "No visits in the past 30 days — yet."
-          : "";
-    })
-    .catch((err: unknown) => {
-      if (!seedEl.isConnected) return;
-      if (err instanceof ApiError && err.status === 401) {
-        const note = $("stats-note");
-        note.innerHTML =
-          `Your sign-in has run out. ` +
-          `<a href="/admin/metrics">Reload the page</a> to sign in again.`;
-        return;
-      }
-      const totalEl = $("stats-total");
-      if (totalEl.hasAttribute("data-loading")) {
-        totalEl.textContent = "—";
-        totalEl.removeAttribute("data-loading");
-      }
-      if (isLocalPreview()) {
-        $("stats-note").textContent =
-          "Counts appear once buyers visit the live site.";
-        return;
-      }
-      reportError("studio.metrics_failed", err);
-      $("stats-note").textContent =
-        "Couldn't load views right now — reload to try again.";
-    });
+  render(seed, cached?.views ?? []);
+  if (cached?.metrics) {
+    renderSite(cached.metrics);
+    $("stats-period").textContent = "visits last time you checked. Updating…";
+  }
+  try {
+    const { views, metrics, unconfigured } = await api.paintingViews();
+    if (!seedEl.isConnected) return;
+    if (unconfigured || !metrics) {
+      clearNumbers(seed);
+      note.textContent = isLocalPreview()
+        ? "View counts aren’t available in this preview."
+        : "View counts aren’t available right now.";
+      return;
+    }
+    $("stats-period").textContent = "visits in the past 30 days";
+    renderSite(metrics);
+    render(seed, views);
+    writeCache(views, metrics);
+    if (!metrics.visits && !metrics.views && !views.length)
+      note.textContent = "No visits in the past 30 days — yet.";
+  } catch (err) {
+    if (!seedEl.isConnected) return;
+    clearNumbers(seed);
+    if (err instanceof ApiError && err.status === 401) {
+      note.innerHTML =
+        `Your sign-in has run out. ` +
+        `<a href="/admin/metrics">Reload the page</a> to sign in again.`;
+      return;
+    }
+    reportError("studio.metrics_failed", err);
+    note.textContent = "Couldn't load views right now — reload to try again.";
+  }
 }
 
-// ClientRouter swaps pages without re-running this bundle, so init runs on
-// astro:page-load, which fires on the first load and every navigation. The
-// listener persists across swaps, so it needs no guard.
-document.addEventListener("astro:page-load", () => init());
+void init();
+document.addEventListener("astro:page-load", () => void init());

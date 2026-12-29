@@ -36,6 +36,7 @@ const mdFile = (id: string): string => {
 // without the API.
 const localCollection = (await getCollection("paintings")).map((p) => ({
   slug: slugifyTitle(p.data.title),
+  slugHistory: p.data.slugHistory,
   uploadId: p.data.uploadId ?? "",
   photoVersion: p.data.photoVersion ?? "",
   title: p.data.title,

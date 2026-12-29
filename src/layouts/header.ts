@@ -1,3 +1,16 @@
+import { setApiToken } from "../lib/studio-token";
+
+// Every studio page has the same exit, including metrics, previews and
+// painting rooms. Clear the browser's backup sign-in before following it.
+document.addEventListener(
+  "click",
+  (event) => {
+    if (event.target instanceof Element && event.target.closest("#leave-admin"))
+      setApiToken("");
+  },
+  { capture: true },
+);
+
 // Public pages: the header is clear at the top of the page and the
 // translucent bar fills in with the scroll itself over the first
 // 80px (--bar goes 0 to 1), so it moves as fast as the page does.

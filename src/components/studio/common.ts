@@ -1,5 +1,5 @@
-import { api, getApiToken, setApiToken } from "../../lib/api";
-import { $, isLocalPreview, maybe } from "../../lib/dom";
+import { api, getApiToken } from "../../lib/api";
+import { isLocalPreview, maybe } from "../../lib/dom";
 import { reportError } from "../../lib/report";
 
 function createStatus(id: "admin-status" | "de-status") {
@@ -69,11 +69,6 @@ export function onStudioPage(marker: string, init: () => void) {
     const root = document.getElementById(marker);
     if (!root || mounted.has(root)) return;
     mounted.add(root);
-    $("leave-admin").addEventListener("click", () => {
-      setApiToken("");
-      window.location.href = "/";
-    });
-
     init();
   }
   mount();

@@ -3,6 +3,7 @@ import { $, isLocalPreview, maybe } from "../../lib/dom";
 import { drawerOpen, wireDrawer, wireDrawers } from "../../lib/drawer";
 import { errorMessage } from "../../lib/errors";
 import { parseBakedCollection, type BakedRow } from "../../lib/schemas";
+import { paintingViewCounts } from "../../lib/metrics-view";
 import { keyWarning } from "../../lib/key-expiry";
 import { studioRowHtml as rowHtml, viewsLabel } from "../../lib/studio-rows";
 import {
@@ -46,6 +47,7 @@ async function apiReachable(): Promise<boolean> {
 
 export interface LocalPainting {
   slug: string;
+  slugHistory?: string | undefined;
   title: string;
   price: number;
   sold: boolean;
@@ -102,6 +104,7 @@ function rowFor(mdPath: string, content: string | null): LocalPainting[] {
   return [
     {
       slug,
+      slugHistory: p.slugHistory,
       title: p.title,
       price: Number(p.price),
       sold: p.sold,
@@ -123,7 +126,7 @@ function rowFor(mdPath: string, content: string | null): LocalPainting[] {
       mdPath,
       uploadId: p.uploadId,
       photoVersion: p.photoVersion,
-      views: viewsBySlug[slug] ?? 0,
+      views: 0,
       order: p.order,
     },
   ];
@@ -247,6 +250,7 @@ function seedLocalRows(raw: BakedRow[]): LocalPainting[] {
     .filter((r) => r.title !== "")
     .map((r) => ({
       slug: r.slug,
+      slugHistory: r.slugHistory,
       title: r.title,
       price: r.price,
       sold: r.sold,
@@ -260,8 +264,7 @@ function seedLocalRows(raw: BakedRow[]): LocalPainting[] {
       widthIn: dim(r.widthIn),
       heightIn: dim(r.heightIn),
       depthIn: dim(r.depthIn),
-      // The baked list doesn't include medium.
-      medium: "",
+      medium: r.medium,
       mdPath: r.mdPath,
       uploadId: r.uploadId,
       photoVersion: r.photoVersion,
@@ -282,6 +285,7 @@ function mergePractice(
     const prev = at >= 0 ? kept[at] : undefined;
     const row: LocalPainting = {
       ...p,
+      slugHistory: prev?.slugHistory,
       // Practice rows skip trash — Delete drops them from the overlay.
       trash: false,
       trashedAt: "",
@@ -331,7 +335,10 @@ function renderLocalCollection(): boolean {
   if (reset.dataset.wired !== "1") {
     reset.dataset.wired = "1";
     reset.addEventListener("click", () => {
-      clearPracticeOverlay();
+      if (!clearPracticeOverlay()) {
+        setStatus("This browser couldn’t clear your practice changes.", true);
+        return;
+      }
       setStatus("Practice changes cleared — back to the repo list.");
       renderLocalCollection();
     });
@@ -424,6 +431,7 @@ function renderRows(rows: LocalPainting[]): void {
   const list = $("edit-list");
   $("collection-refresh").hidden = true;
   lastRenderedRows = rows;
+  applyViewCounts(list, rows);
   waitForPages(list, rows);
   // These are idempotent, so they also cover the server-rendered first paint.
   wireReorder(list, persistOrder);
@@ -761,35 +769,28 @@ async function refreshCollection(cleanup = true): Promise<void> {
   void catchUpTranslations(live);
 }
 
-/**
- * Views over the past 30 days by slug. Counts arrive on a separate fetch
- * after the rows. This cache feeds re-renders, and refreshRowViews patches
- * the counts in place so photos don't flicker.
- */
-const viewsBySlug: Record<string, number> = {};
-
-/**
- * Fills view counts into the collection rows. If analytics is unconfigured
- * or unreachable, the rows show no counts.
- */
-async function refreshRowViews(): Promise<void> {
-  let views: Array<{ slug: string; views: number }>;
-  try {
-    views = (await api.paintingViews()).views;
-  } catch {
-    return;
-  }
-  for (const v of views) {
-    if (typeof v.slug === "string" && Number.isFinite(v.views)) {
-      viewsBySlug[v.slug] = v.views;
-    }
-  }
-  const list = document.getElementById("edit-list");
-  if (list === null) return;
+// Keep a single response for this visit. Rows and analytics can arrive in
+// either order, and a later re-render must keep the same counts.
+let pageViews: Array<{ slug: string; views: number }> = [];
+function applyViewCounts(list: HTMLElement, rows: LocalPainting[]) {
+  const counts = paintingViewCounts(rows, pageViews);
+  for (const row of rows) row.views = counts.get(row.slug) ?? 0;
+  // Patch the existing markup too. A count change shouldn't reload photos.
   for (const el of list.querySelectorAll<HTMLElement>("[data-views-for]")) {
-    const count = viewsBySlug[el.dataset.viewsFor ?? ""] ?? 0;
+    const count = counts.get(el.dataset.viewsFor ?? "") ?? 0;
     const next = count > 0 ? ` · ${viewsLabel(count)}` : "";
     if (el.textContent !== next) el.textContent = next;
+  }
+}
+
+async function refreshRowViews(list: HTMLElement): Promise<void> {
+  try {
+    const { views } = await api.paintingViews();
+    if (!list.isConnected) return;
+    pageViews = views;
+    applyViewCounts(list, lastRenderedRows);
+  } catch {
+    // Counts are optional. Leave this visit's rows unnumbered.
   }
 }
 
@@ -822,11 +823,12 @@ onStudioPage("edit-list", () => {
   // rows or old practice state onscreen when returning to the dashboard.
   lastRowsKey = null;
   lastRenderedRows = [];
+  pageViews = [];
   builtPages = null;
   localRows = null;
   // Clear any tooltip left from the previous page.
   hideReorderHint();
   seedRowsKey();
   void refreshCollection();
-  void refreshRowViews();
+  void refreshRowViews($("edit-list"));
 });

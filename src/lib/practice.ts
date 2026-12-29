@@ -8,6 +8,8 @@ export type { PracticeOverlay, PracticePainting } from "./schemas";
 
 const KEY = "studio-practice-v1";
 
+export class PracticeStorageError extends Error {}
+
 function empty(): PracticeOverlay {
   return { upserts: {}, deletes: [] };
 }
@@ -26,13 +28,16 @@ function store(overlay: PracticeOverlay): void {
   try {
     window.localStorage.setItem(KEY, JSON.stringify(overlay));
   } catch {
-    // Private mode or full storage. Practice still works on this page.
+    throw new PracticeStorageError(
+      "This browser couldn’t save your practice changes. Check the available storage and try again.",
+    );
   }
 }
 
 export function practiceUpsert(p: PracticePainting): void {
   const overlay = loadPracticeOverlay();
-  overlay.upserts[p.slug] = p;
+  // Reordering sets the position, while editing changes only the fields.
+  overlay.upserts[p.slug] = { ...overlay.upserts[p.slug], ...p };
   overlay.deletes = overlay.deletes.filter((d) => d !== p.slug);
   store(overlay);
 }
@@ -44,11 +49,12 @@ export function practiceDelete(slug: string): void {
   store(overlay);
 }
 
-export function clearPracticeOverlay(): void {
+export function clearPracticeOverlay(): boolean {
   try {
     window.localStorage.removeItem(KEY);
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 

@@ -57,6 +57,7 @@ export function initSavedAr(
 export function createPhotos(
   room: HTMLElement,
   clearSuggestions: (replacing: boolean) => void,
+  clearShareStatus: () => void,
 ) {
   // Photo state: the prepared upload blob, its rotation, and the preview models
   // built from it. The models are rebuilt whenever any of these change.
@@ -103,6 +104,7 @@ export function createPhotos(
   }
 
   function preparePhoto(file?: File): Promise<void> {
+    clearShareStatus();
     clearSuggestions(file !== undefined);
     window.clearTimeout(arBuildTimer);
     refixPending = false;

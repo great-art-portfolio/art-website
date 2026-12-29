@@ -1,3 +1,29 @@
+import { parseSlugHistory } from "./painting-edit";
+
+type PaintingName = { slug: string; slugHistory?: string | undefined };
+
+/** Cloudflare groups counts by URL. Give each current address to its
+ * current painting. Only roll an old address into the total if exactly
+ * one work claims it and no painting uses that address today. */
+export function paintingViewCounts(
+  paintings: readonly PaintingName[],
+  views: readonly { slug: string; views: number }[],
+): Map<string, number> {
+  const current = new Set(paintings.map((p) => p.slug));
+  const aliases = new Map<string, string | null>();
+  for (const p of paintings) {
+    for (const old of parseSlugHistory(p.slugHistory ?? "")) {
+      if (!current.has(old)) aliases.set(old, aliases.has(old) ? null : p.slug);
+    }
+  }
+  const totals = new Map<string, number>();
+  for (const { slug, views: count } of views) {
+    const owner = current.has(slug) ? slug : aliases.get(slug);
+    if (owner) totals.set(owner, (totals.get(owner) ?? 0) + count);
+  }
+  return totals;
+}
+
 /** Plain-words helpers for the studio's Metrics page. */
 
 /** "Up from about 50 the month before." — or "" with nothing to compare. */

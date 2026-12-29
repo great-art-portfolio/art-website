@@ -4,7 +4,7 @@ import { buildShareCaption } from "../../lib/share-caption";
 import { $, maybe } from "../../lib/dom";
 import { readDims } from "./fields";
 
-export function createPreview(sharePhotoUrl: () => string) {
+export function createPreview() {
   function escHtml(s: string): string {
     return s
       .replace(/&/g, "&amp;")
@@ -80,13 +80,17 @@ export function createPreview(sharePhotoUrl: () => string) {
     // Rebuild the price from the field so the caption matches the buyer
     // page even while the preview shows "Price?".
     const cents = dollarsToCents(Number(maybe("de-price")?.value.trim() ?? ""));
-    box.value = buildShareCaption({
+    const caption = buildShareCaption({
       title: maybe("pv-title")?.textContent ?? "",
       sold: maybe("de-sold")?.checked ?? false,
       priceLabel: cents === null ? null : formatPriceCAD(cents),
       meta: maybe("pv-meta")?.textContent ?? "",
       labelPath: document.getElementById("main")?.dataset.labelPath ?? "",
     });
+    if (box.value !== caption) {
+      clearShareStatus();
+      box.value = caption;
+    }
   }
 
   /** Shows share status inline. With toast set, it shows as a top toast like
@@ -118,6 +122,11 @@ export function createPreview(sharePhotoUrl: () => string) {
     }, 4000);
   }
 
+  function clearShareStatus(): void {
+    const el = maybe("de-share-status");
+    if (el?.textContent) sayShare("");
+  }
+
   /** Whether the share sheet accepts image files, probed with an empty file. */
   function canFileShare(): boolean {
     try {
@@ -135,7 +144,7 @@ export function createPreview(sharePhotoUrl: () => string) {
 
   /** Social share helper: a prefilled caption plus the photo. Only published
    * edit rooms have it, since drafts have no live URL yet. */
-  function initShare(): void {
+  function initShare(sharePhotoUrl: () => string): void {
     const section = maybe("de-share");
     const box = maybe("de-share-text");
     const send = maybe("de-share-send");
@@ -153,6 +162,7 @@ export function createPreview(sharePhotoUrl: () => string) {
     const slug = document.getElementById("main")?.dataset.slug ?? "";
     box.addEventListener("input", () => {
       shareDirty = true;
+      clearShareStatus();
     });
     // Without file sharing, hide the button and show the manual steps.
     if (!canFileShare()) {
@@ -163,93 +173,71 @@ export function createPreview(sharePhotoUrl: () => string) {
           "This browser can't share photos directly — save the photo, then post it with the words above.";
       }
     }
-    send.addEventListener("click", () => {
+    const name = `${slug === "" ? "painting" : slug}.jpg`;
+    // Preparing a JPEG can take long enough to replace the photo, edit
+    // the caption or open another painting. Both actions use one snapshot.
+    const exportPhoto = async (action: "Share" | "Save photo") => {
       const url = sharePhotoUrl();
       if (url === "") {
         sayShare("No photo to share yet.");
         return;
       }
-      sayShare("Opening…");
       const title = maybe("pv-title")?.textContent ?? "Painting";
       const text = box.value;
-      window
-        .fetch(url)
-        .then((res) => {
-          if (!res.ok) throw new Error(`photo ${res.status}`);
-          return res.blob();
-        })
-        .then((blob) =>
-          import("../../lib/image").then(({ asJpeg }) => asJpeg(blob)),
-        )
-        .then(async (blob) => {
-          if (!section.isConnected) return;
-          if (
-            sharePhotoUrl() !== url ||
-            box.value !== text ||
-            maybe("pv-title")?.textContent !== title
-          ) {
-            sayShare(
-              "The painting changed. Check the photo and words, then tap Share again.",
-            );
-            return;
-          }
+      const changed = () =>
+        sharePhotoUrl() !== url ||
+        box.value !== text ||
+        maybe("pv-title")?.textContent !== title;
+      sayShare(action === "Share" ? "Opening…" : "Preparing photo…");
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`photo ${res.status}`);
+        const { asJpeg } = await import("../../lib/image");
+        const jpeg = await asJpeg(await res.blob());
+        if (!section.isConnected) return;
+        if (changed()) {
+          sayShare(
+            `The painting changed. Check the photo and words, then tap ${action} again.`,
+          );
+          return;
+        }
+        if (action === "Share") {
           await navigator.share({
-            files: [
-              new File([blob], `${slug === "" ? "painting" : slug}.jpg`, {
-                type: "image/jpeg",
-              }),
-            ],
+            files: [new File([jpeg], name, { type: "image/jpeg" })],
             title,
             text,
           });
-          if (section.isConnected) sayShare("Shared.");
-        })
-        .catch((err: unknown) => {
-          if (!section.isConnected) return;
+          if (section.isConnected && !changed()) sayShare("Shared.");
+          return;
+        }
+        const objectUrl = URL.createObjectURL(jpeg);
+        const a = document.createElement("a");
+        a.href = objectUrl;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+        sayShare("Photo saved — post it with the words above.", true);
+      } catch (err) {
+        if (!section.isConnected || changed()) return;
+        if (action === "Save photo") {
+          sayShare("Couldn't save the photo — try again.");
+        } else if (err instanceof DOMException && err.name === "AbortError") {
           // The share sheet was dismissed.
-          if (err instanceof DOMException && err.name === "AbortError") {
-            sayShare("");
-            return;
-          }
+          sayShare("");
+        } else {
           sayShare("That didn't share — save the photo and post it by hand.");
-        });
-    });
-    save.addEventListener("click", () => {
-      const url = sharePhotoUrl();
-      if (url === "") {
-        sayShare("No photo to share yet.");
-        return;
+        }
       }
-      const name = `${slug === "" ? "painting" : slug}.jpg`;
-      window
-        .fetch(url)
-        .then((res) => {
-          if (!res.ok) throw new Error(`photo ${res.status}`);
-          return res.blob();
-        })
-        .then((blob) =>
-          import("../../lib/image").then(({ asJpeg }) => asJpeg(blob)),
-        )
-        .then((jpeg) => {
-          if (!section.isConnected) return;
-          const objectUrl = URL.createObjectURL(jpeg);
-          const a = document.createElement("a");
-          a.href = objectUrl;
-          a.download = name;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
-          sayShare("Photo saved — post it with the words above.", true);
-        })
-        .catch(() => {
-          if (section.isConnected) {
-            sayShare("Couldn't save the photo — try again.");
-          }
-        });
-    });
+    };
+    send.addEventListener("click", () => void exportPhoto("Share"));
+    save.addEventListener("click", () => void exportPhoto("Save photo"));
     copy.addEventListener("click", () => {
+      const text = box.value;
+      const current = () => section.isConnected && box.value === text;
       const byHand = () => {
+        if (!current()) return;
         box.focus();
         box.select();
         sayShare("Couldn't copy — hold the words to copy them by hand.");
@@ -258,12 +246,12 @@ export function createPreview(sharePhotoUrl: () => string) {
         byHand();
         return;
       }
-      navigator.clipboard
-        .writeText(box.value)
-        .then(() => sayShare("Copied."), byHand);
+      navigator.clipboard.writeText(text).then(() => {
+        if (current()) sayShare("Copied.");
+      }, byHand);
     });
     section.hidden = false;
   }
 
-  return { refreshPreview, initShare };
+  return { refreshPreview, initShare, clearShareStatus };
 }
