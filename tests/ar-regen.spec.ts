@@ -207,6 +207,13 @@ test("clearing a saved size removes the measurements and models without fetching
   const md = mdBody(api.posted(), api.mdPath);
   expect(md).not.toMatch(/^(widthIn|heightIn|depthIn|modelGlb|modelUsdz):/m);
   expect(parsePainting(md)?.image).toBe(firstThaw.photo);
+  // Reopening during the rebuild must not load the previous 12-inch model.
+  await page.goto("/admin/paintings/first-thaw");
+  await expect(page.locator("#de-w")).toHaveValue("");
+  await expect(page.locator("#ar-stage")).toBeHidden();
+  await expect(page.locator("#de-ar-waiting")).toContainText(
+    "Add width and height",
+  );
 });
 
 test("a failed resize hides stale models and a plain save retries with the latest dimensions", async ({
@@ -243,6 +250,10 @@ test("a failed resize hides stale models and a plain save retries with the lates
   await open();
   await expect(page.locator("#de-w")).toHaveValue(size.widthIn);
   await expect(page.locator("#de-d")).toHaveValue(size.depthIn);
+  await expect(page.locator("#ar-stage")).toBeHidden();
+  await expect(page.locator("#de-ar-waiting")).toContainText(
+    "try building it again",
+  );
   await page.locator("#de-save").click();
   await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 30_000 });
   const retried = api.posted();

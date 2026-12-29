@@ -96,7 +96,7 @@ async function recoverUpload(
       );
     case "changed":
       throw new Error(
-        "Your earlier save went through, but the painting has changed since then. Check the collection. Your edits are still here.",
+        "Your earlier save went through, but the painting has changed since then. Open it from the collection to edit it, or choose “Start a separate painting” here.",
       );
     case "different-visibility":
       throw new Error(

@@ -28,6 +28,7 @@ test("new drafts start private and require details and a photo to publish", asyn
   await expect(page.locator("#de-share")).toHaveCount(0);
   await expect(page.locator(".eyebrow")).toContainText("Draft");
   await expect(page.locator("#de-photo-empty")).toBeVisible();
+  await expect(page.locator("#de-separate")).toBeHidden();
   // A capture attribute would prevent choosing an existing photo on phones.
   await expect(page.locator("#de-photo")).not.toHaveAttribute("capture");
   const when = page.locator("#de-publish-on");
@@ -65,7 +66,7 @@ test("autosave drops expired backups and restores only edited fields", async ({
   // so the file wins and the stale backup is discarded.
   const backupKey = await page.evaluate(() => {
     const main = document.getElementById("main");
-    const key = `studio-autosave-v1|edit|${main?.dataset.slug}|${main?.dataset.mdPath}`;
+    const key = `studio-autosave-v2|edit|${main?.dataset.mdPath}|`;
     window.localStorage.setItem(
       key,
       JSON.stringify({
@@ -108,6 +109,58 @@ test("autosave drops expired backups and restores only edited fields", async ({
   await expect(page).toHaveURL(/\/admin\/?$/);
   await page.goto("/admin/paintings/first-thaw");
   await expect(page.locator("#de-desc")).toHaveValue("Snow on water at sunset");
+});
+
+test("unsaved words follow a rename but not a new upload at the old path", async ({
+  page,
+}) => {
+  const file = "src/content/paintings/1943x1967.md";
+  let current = paintingFiles["1943x1967.md"]!;
+  await stubPreviewRenderer(page);
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await page.route("**/api/commit*", (route) =>
+    route.fulfill({ json: { content: current } }),
+  );
+  const room = "/admin/paintings/first-thaw";
+  await page.goto(room);
+  // A backup left by the old title-based editor.
+  await page.evaluate((path) => {
+    sessionStorage.setItem(
+      `studio-autosave-v1|edit|original-title|${path}`,
+      JSON.stringify({ savedAt: Date.now(), desc: "An earlier draft" }),
+    );
+  }, file);
+  await page.reload();
+  await expect(page.locator("#de-desc")).toHaveValue("An earlier draft");
+  await page.locator("#de-desc").fill("A note to keep");
+  // Simulate a new deployment with a changed title and then a reused file.
+  let id = "";
+  await page.route("**/admin/paintings/morning-thaw", async (route) => {
+    const html = await (
+      await route.fetch({ url: new URL(room, page.url()).href })
+    ).text();
+    await route.fulfill({
+      contentType: "text/html",
+      body: html
+        .replaceAll("first-thaw", "morning-thaw")
+        .replaceAll("First Thaw", "Morning Thaw")
+        .replace(/data-upload-id(?:="")?/, `data-upload-id="${id}"`),
+    });
+  });
+  current = current.replace("First Thaw", "Morning Thaw");
+  await page.goto("/admin/paintings/morning-thaw");
+  await expect(page.locator("#de-share")).toBeVisible();
+  await expect(page.locator("#de-desc")).toHaveValue("A note to keep");
+  id = "next-upload";
+  current = current.replace(
+    "draft: false",
+    'draft: false\nuploadId: "next-upload"',
+  );
+  await page.reload();
+  await expect(page.locator("#de-del")).toBeEnabled();
+  await expect(page.locator("#de-desc")).not.toHaveValue("A note to keep");
 });
 
 test("a restored partial price cannot silently replace a later save in another tab", async ({
@@ -727,6 +780,61 @@ test("a lost upload response recovers the original draft without a second commit
   expect(attempts).toBe(1);
 });
 
+test("a changed upload can be left alone while saving a separate painting", async ({
+  page,
+}) => {
+  const writes = await prepareDraft(page, "Copper River");
+  const oldPath = "src/content/paintings/copper-river.md";
+  const newPath = "src/content/paintings/high-water.md";
+  let saved = "";
+  let offline = true;
+  await page.route("**/api/commit*", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST" && !saved) {
+      saved = committedText(req.postDataJSON(), oldPath);
+      return route.abort();
+    }
+    if (
+      req.method() === "GET" &&
+      new URL(req.url()).searchParams.get("path") === oldPath
+    ) {
+      if (offline)
+        return route.fulfill({ status: 503, json: { error: "Offline" } });
+      return route.fulfill({ json: { content: saved } });
+    }
+    return route.fallback();
+  });
+  const save = page.locator("#de-save-draft");
+  const separate = page.locator("#de-separate");
+  await save.click();
+  await expect(page.locator("#de-status")).toContainText("Offline");
+  offline = false;
+  saved = saved.replace("price: 50.00", "price: 250.00");
+  await page.reload();
+  await page.locator("#de-title").fill("High Water");
+  await page
+    .locator("#de-photo")
+    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+  await save.click();
+  await expect(page.locator("#de-status")).toContainText(
+    "painting has changed",
+  );
+  await separate.click(); // Dismissed by default.
+  await expect(separate).toBeVisible();
+  expect(writes).toHaveLength(0);
+  page.once("dialog", (d) => d.accept());
+  await separate.click();
+  await expect(separate).toBeHidden();
+  await save.click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ expected: { [newPath]: null } });
+  expect(committedText(writes[0], newPath)).toContain('title: "High Water"');
+  expect(writes[0]?.files.some((f) => f.path.includes("copper-river"))).toBe(
+    false,
+  );
+});
+
 test("a failed photo correction resends the replacement instead of confirming the first save", async ({
   page,
 }) => {
@@ -856,7 +964,7 @@ test("a corrected retry edits the original publication and keeps its single anno
   expect(writes[2]?.files.some((f) => f.path.endsWith(".jpg"))).toBe(false);
 });
 
-test("a recovered email choice does not undo a later opt-out on a price edit", async ({
+test("recovered fields cannot undo a newer sale, price, cancelled schedule or opt-out", async ({
   page,
 }) => {
   const path = "src/content/paintings/hidden-study.md";
@@ -864,6 +972,8 @@ test("a recovered email choice does not undo a later opt-out on a price edit", a
     "draft: true",
     'draft: true\npublishOn: "2999-04-01"',
   );
+  current = current.replace("sold: false", "sold: true");
+  const original = current;
   let writes = 0;
   await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
@@ -884,20 +994,34 @@ test("a recovered email choice does not undo a later opt-out on a price edit", a
   const email = page.locator("#de-notify-email");
   const save = page.locator("#de-save");
   await expect(page.locator("#de-publish-on")).toHaveValue("2999-04-01");
+  await page.locator("#de-sold").press("Space");
+  await page.locator("#de-price").fill("199.00");
+  await page.locator("#de-publish-on").fill("2999-06-01");
   await email.check();
   await save.click();
   await expect.poll(() => writes).toBe(1);
   await expect(email).toBeEnabled();
   expect(current).toContain('alertOnPublish: "email"');
+  // Leave a real unsaved field alongside the recovered fields.
+  await page.locator("#de-medium").fill("Gouache");
   await page.reload();
   await expect(email).toBeChecked();
   await expect(email).toHaveJSProperty("defaultChecked", true);
-  current = current.replace(/^alertOnPublish:.*\n/m, "");
-  await page.locator("#de-price").fill("250");
+  expect(current).toContain("sold: false");
+  current = original.replace(/^publishOn:.*\n/m, "");
+  await page.reload();
+  await expect(page.locator("#de-del")).toBeEnabled();
+  await expect(page.locator("#de-medium")).toHaveValue("Gouache");
+  await expect(page.locator("#de-price")).toHaveValue("120");
+  await expect(page.locator("#de-sold")).toBeChecked();
+  await expect(page.locator("#de-publish-on")).toHaveValue("");
+  await expect(email).not.toBeChecked();
   await save.click();
   await expect(page).toHaveURL(/\/admin\/?$/);
-  expect(current).toContain("price: 250.00");
-  expect(current).toContain('publishOn: "2999-04-01"');
+  expect(current).toContain("price: 120.00");
+  expect(current).toContain("sold: true");
+  expect(current).toContain('medium: "Gouache"');
+  expect(current).not.toContain("publishOn");
   expect(current).not.toContain("alertOnPublish");
 });
 
@@ -946,6 +1070,7 @@ test("a failed scheduled save restores her unchecked email choice and cannot pub
   await expect(email).toBeChecked();
   await expect(page.locator("#de-publish-on")).toHaveValue("2999-04-01");
   await email.uncheck();
+  await page.locator("#de-sold").press("Space");
   await page.locator("#de-publish-on").fill("2999-05-01");
   await page.locator("#de-save").click();
   await expect(page.locator("#de-status")).toContainText("Simulated outage");
@@ -954,11 +1079,25 @@ test("a failed scheduled save restores her unchecked email choice and cannot pub
   await expect(page.locator("#de-publish-on")).toHaveValue("2999-05-01");
   await expect(email).not.toBeChecked();
   current = scheduled.replace("draft: true", "draft: true\ntrash: true");
-  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#de-visibility").click();
   await expect(page.locator("#de-status")).toContainText("Trash");
   expect(commits).toHaveLength(1);
   current = scheduled;
+  // The file already differs when the room reopens. A retry must ask
+  // before replacing the saved choices, even on an unrelated edit.
+  await page.locator("#de-price").fill("180");
+  let warning = "";
+  page.once("dialog", (dialog) => {
+    warning = dialog.message();
+    return dialog.dismiss();
+  });
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-status")).toContainText("Nothing was saved");
+  expect(warning).toContain("Available in the collection, sold here");
+  expect(warning).toContain("Publish date");
+  expect(warning).toContain("Email my list");
+  expect(commits).toHaveLength(1);
+  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#de-save").click();
   await expect(page).toHaveURL(/\/admin\/?$/);
   expect(commits).toHaveLength(2);
@@ -1412,6 +1551,7 @@ test("sharing keeps her custom caption for copying and offers the photo download
   await expect(words).toHaveValue(/\$125 CAD/);
   await expect(words).toHaveValue(/barbart\.ca\/q\/178ab337a2010fed/);
   await page.locator("#de-sold").check();
+  await expect(page.locator("#photo-wrap .badge.sold")).toBeVisible();
   await expect(words).toHaveValue(/^Sold — “First Thaw”/);
   await expect(words).not.toHaveValue(/CAD/);
   // Changing the title updates the text
@@ -1421,6 +1561,7 @@ test("sharing keeps her custom caption for copying and offers the photo download
   // until the text is edited by hand, after which it stays.
   await words.fill("My own words");
   await page.locator("#de-sold").uncheck();
+  await expect(page.locator("#photo-wrap .badge.sold")).toBeHidden();
   await page.locator("#de-title").fill("Thaw Again");
   await expect(words).toHaveValue("My own words");
   await page.locator("#de-share-copy").click();
@@ -1711,6 +1852,7 @@ test("a save keeps git's newer values for the fields she didn't touch", async ({
   await expect(page.locator("#de-share")).toBeVisible();
   await expect(page.locator("#de-price")).toHaveValue("180");
   await expect(page.locator("#de-sold")).toBeChecked();
+  await expect(page.locator("#photo-wrap .badge.sold")).toBeVisible();
   await expect(page.locator("#de-desc")).toHaveValue("Her newer words.");
   await expect(page.locator("#de-medium")).toHaveValue("Acrylic on canvas");
   await expect(page.locator("#de-share-text")).toHaveValue(

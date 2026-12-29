@@ -11,6 +11,42 @@
 /** Backups older than this don't override the file. */
 export const AUTOSAVE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+/** Titles change. The file and upload ID stay together for the lifetime of
+ * a work, and a later upload can reuse a purged work's filename. */
+export function editBackupKey(path: string, uploadId: string): string {
+  return `studio-autosave-v2|edit|${path}|${uploadId}`;
+}
+
+/** Old editors included the title slug in the key. Migrate the newest
+ * matching copy in each store independently, even after a rename. */
+export function migrateEditBackup(
+  store: Storage,
+  path: string,
+  uploadId: string,
+): void {
+  const key = editBackupKey(path, uploadId);
+  const now = Date.now();
+  let newest = readBackup(store.getItem(key), now)?.savedAt ?? 0;
+  let candidate: string | null = null;
+  const old: { key: string; raw: string }[] = [];
+  for (let i = 0; i < store.length; i++) {
+    const name = store.key(i);
+    if (!name?.startsWith("studio-autosave-v1|edit|")) continue;
+    const [, , , file, id = ""] = name.split("|");
+    if (file !== path || id !== uploadId) continue;
+    const raw = store.getItem(name);
+    if (raw === null) continue;
+    old.push({ key: name, raw });
+    const backup = readBackup(raw, now);
+    if (backup && backup.savedAt > newest) {
+      candidate = raw;
+      newest = backup.savedAt;
+    }
+  }
+  if (candidate !== null) store.setItem(key, candidate);
+  for (const saved of old) removeSavedBackup(store, saved);
+}
+
 // Absent means untouched. An explicitly empty string means she cleared it.
 export const backupTextFields = [
   "title",
@@ -56,6 +92,8 @@ export function readUpload(saved: unknown): PendingUpload | null {
 export type RoomBackup = TextValues & {
   /** What she saw before editing, even if a reload brings a newer build. */
   original?: TextValues;
+  /** Fields from a save whose outcome the browser couldn't verify yet. */
+  unconfirmed?: string[];
   upload?: PendingUpload;
   sold?: boolean;
   email?: boolean;
@@ -78,6 +116,12 @@ export function readBackup(raw: string | null, now: number): RoomBackup | null {
   if (typeof savedAt !== "number" || now - savedAt > AUTOSAVE_MAX_AGE_MS)
     return null;
   const backup: RoomBackup = { savedAt };
+  const unconfirmed = rec["unconfirmed"];
+  if (
+    Array.isArray(unconfirmed) &&
+    unconfirmed.every((key) => typeof key === "string")
+  )
+    backup.unconfirmed = unconfirmed;
   const upload = readUpload(rec["upload"]);
   if (upload) backup.upload = upload;
   const original = rec["original"];

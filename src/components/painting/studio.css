@@ -204,7 +204,10 @@
   font-size: 0.88rem;
   color: var(--muted);
 }
-.studio-toolbar button:not(.btn-primary),
+.studio-toolbar button[hidden] {
+  display: none;
+}
+.studio-toolbar button:not(.btn-primary):not([hidden]),
 .studio-toolbar a.de-preview,
 .share-actions button:not(.btn-primary),
 .de-suggest button,

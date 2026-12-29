@@ -7,6 +7,7 @@ import { loadImageFile, prepareImage } from "../lib/image";
 const limit = MAX_BINARIES - 3;
 type Photo = { name: string; src: string; blob?: Blob };
 const path = (name: string) => "src/content/paintings/" + name;
+const detailName = () => "detail-" + crypto.randomUUID() + ".jpg";
 
 export function editDetails(report: (msg: string) => void) {
   const picker = document.getElementById("de-detail-files");
@@ -105,7 +106,7 @@ export function editDetails(report: (msg: string) => void) {
           return;
         }
         photos.push({
-          name: "detail-" + crypto.randomUUID() + ".jpg",
+          name: detailName(),
           src: previewUrl,
           blob,
         });
@@ -133,6 +134,11 @@ export function editDetails(report: (msg: string) => void) {
   });
   return {
     modified,
+    // An interrupted upload may own these files already. A separate
+    // painting must be able to remove its copies independently.
+    separateUpload() {
+      for (const photo of photos) if (photo.blob) photo.name = detailName();
+    },
     get count() {
       return photos.length;
     },

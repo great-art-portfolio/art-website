@@ -1,5 +1,6 @@
-import { formatPriceCAD } from "../../lib/money";
+import { dollarsToCents, formatPriceCAD } from "../../lib/money";
 import {
+  measurement,
   parseAlerts,
   todayKey,
   type AlertChoice,
@@ -7,6 +8,8 @@ import {
 } from "../../lib/painting-edit";
 import {
   backupTextFields,
+  editBackupKey,
+  migrateEditBackup,
   readBackup,
   readUpload,
   type PendingUpload,
@@ -29,19 +32,12 @@ function edited(id: string): boolean {
   return true;
 }
 
-function autosaveKey(mode: string, slug: string, mdPath: string): string {
-  return `studio-autosave-v1|${mode}|${slug}|${mdPath}`;
-}
-
 function roomKey(main: HTMLElement): string | null {
   const mode = studioMode(main);
   if (mode === null) return null;
-  const key = autosaveKey(
-    mode,
-    main.dataset.slug ?? "",
-    main.dataset.mdPath ?? "",
-  );
-  return main.dataset.uploadId ? `${key}|${main.dataset.uploadId}` : key;
+  if (mode === "draft") return "studio-autosave-v1|draft||";
+  const path = main.dataset.mdPath;
+  return path ? editBackupKey(path, main.dataset.uploadId ?? "") : null;
 }
 
 /** One mapping for backup keys (kept stable across releases), DOM ids,
@@ -61,6 +57,23 @@ const fieldsByKey = {
   { id: keyof ElementMap; key: Exclude<keyof FieldSet, "sold">; label: string }
 >;
 
+/** Compare the values that would reach the file, including a price
+ * entered as "125.00" or a measurement rounded to a tenth of an inch. */
+function matchesSaved(
+  field: keyof typeof fieldsByKey,
+  value: string,
+  saved: string,
+): boolean {
+  if (value.trim() === saved.trim()) return true;
+  if (!value.trim() || !saved.trim()) return false;
+  if (field === "price")
+    return dollarsToCents(Number(value)) === dollarsToCents(Number(saved));
+  return (
+    (field === "w" || field === "h" || field === "d") &&
+    measurement(value) === measurement(saved)
+  );
+}
+
 /** Autosave, recovery and the comparison baseline belong to this form. */
 export function createForm(
   main: HTMLElement,
@@ -78,8 +91,7 @@ export function createForm(
     | { kind: "leaving" };
   let state: FormState = { kind: "editing" };
   const email = maybe("de-notify-email");
-  let restoredEmail:
-    { key: string; raw: string; backup: RoomBackup } | undefined;
+  let restored: { key: string; raw: string } | undefined;
   let dateEdited = false;
 
   function alertChoice(latest?: string): AlertChoice {
@@ -96,6 +108,9 @@ export function createForm(
   // A lost reply leaves the old defaults in the form. Keep a correction
   // back to those defaults in the backup until we know which save landed.
   let submitted = new Set<string>();
+  // The saved painting can change again before even the first recovery
+  // read. Disagreeing fields from that request need an explicit decision.
+  let unconfirmed = new Set<string>();
 
   function captureEdit() {
     const inputs = backupTextFields.flatMap((field) => {
@@ -109,6 +124,7 @@ export function createForm(
     );
     submitted = new Set(inputs.map(({ id }) => id));
     for (const { input } of checks) submitted.add(input.id);
+    unconfirmed = new Set(submitted);
 
     // Only advance the defaults we actually submitted. Untouched fields
     // may have been merged from another tab or a sale.
@@ -117,6 +133,7 @@ export function createForm(
         const current = input.value;
         input.defaultValue = value;
         if (input.value !== current) input.value = current;
+        if (field === "publishOn") dateEdited = current !== value;
         if (originals) delete originals[field];
       }
       for (const { input, checked } of checks) {
@@ -125,6 +142,7 @@ export function createForm(
         input.checked = current;
       }
       submitted.clear();
+      unconfirmed.clear();
     };
   }
 
@@ -149,6 +167,7 @@ export function createForm(
    * their baselines together so a later save still recognises untouched fields.
    * Restored changes and typing while the file loaded stay hers. */
   function refreshSavedFields(fresh: ParsedPainting): void {
+    const backup = restored && readBackup(restored.raw, Date.now());
     for (const field of backupTextFields) {
       const { id, key } = fieldsByKey[field];
       const input = maybe(id);
@@ -156,6 +175,16 @@ export function createForm(
       const raw = fresh[key];
       const value =
         input.type === "number" && raw !== "" ? String(Number(raw)) : raw;
+      const pending = backup?.[field];
+      if (
+        backup &&
+        pending !== undefined &&
+        matchesSaved(field, pending, raw)
+      ) {
+        delete backup[field];
+        delete backup.original?.[field];
+        unconfirmed.delete(id);
+      }
       const changed =
         field === "publishOn"
           ? dateEdited
@@ -163,7 +192,7 @@ export function createForm(
       // After a lost reply the backup can already be saved. Compare later
       // edits to that saved value, even if she returns to the old price.
       // Keep the earlier baseline separately for genuine conflicts.
-      if (changed && input.value !== value) {
+      if (changed && !matchesSaved(field, input.value, value)) {
         (originals ??= {})[field] ??= input.defaultValue;
       } else {
         if (originals) delete originals[field];
@@ -183,21 +212,37 @@ export function createForm(
       input.defaultChecked = saved;
       input.checked = checked;
     }
-    // Don't replay an acknowledged choice on a second reload. Leave any
-    // newer backup (including another tab's) and other unsaved fields alone.
-    if (restoredEmail && restoredEmail.backup.email === email?.defaultChecked) {
-      const { key, raw, backup } = restoredEmail;
-      delete backup.email;
-      for (const store of ["sessionStorage", "localStorage"] as const) {
+    // Retire only fields confirmed by this read. A lost reply followed by
+    // a second reload must not replay an old sale, schedule or price.
+    if (backup && restored) {
+      if (backup.sold === fresh.sold) {
+        delete backup.sold;
+        unconfirmed.delete("de-sold");
+      }
+      if (backup.email === email?.defaultChecked) {
+        delete backup.email;
+        unconfirmed.delete("de-notify-email");
+      }
+      if (unconfirmed.size) backup.unconfirmed = [...unconfirmed];
+      else delete backup.unconfirmed;
+      if (backup.original && !Object.keys(backup.original).length)
+        delete backup.original;
+      const { key, raw } = restored;
+      const next =
+        Object.keys(backup).length === 1 ? null : JSON.stringify(backup);
+      for (const name of ["sessionStorage", "localStorage"] as const) {
         try {
-          if (window[store].getItem(key) === raw)
-            window[store].setItem(key, JSON.stringify(backup));
+          const store = window[name];
+          if (store.getItem(key) !== raw) continue;
+          if (next === null) store.removeItem(key);
+          else store.setItem(key, next);
         } catch {
           // Storage may be blocked. The in-memory baseline still applies.
         }
       }
+      if (next !== null) restored.raw = next;
     }
-    restoredEmail = undefined;
+    restored = undefined;
     refreshPreview();
   }
 
@@ -208,6 +253,22 @@ export function createForm(
     mine: ReturnType<typeof mergedFields>,
   ): boolean {
     const changes: string[] = [];
+    if (unconfirmed.has("de-sold") && mine.sold !== fresh.sold)
+      changes.push(
+        fresh.sold
+          ? "Sold in the collection, available here"
+          : "Available in the collection, sold here",
+      );
+    if (
+      unconfirmed.has("de-notify-email") &&
+      email &&
+      email.checked !== parseAlerts(fresh.alertOnPublish).email
+    )
+      changes.push(
+        email.checked
+          ? "Email my list is off in the collection, on here"
+          : "Email my list is on in the collection, off here",
+      );
     for (const field of backupTextFields) {
       const { id, key, label } = fieldsByKey[field];
       const input = maybe(id);
@@ -216,20 +277,23 @@ export function createForm(
         input.type === "number" && s !== "" ? String(Number(s)) : s.trim();
       const saved = normalize(fresh[key]);
       if (
-        saved === normalize(originals?.[field] ?? input.defaultValue) ||
+        (!unconfirmed.has(id) &&
+          saved === normalize(originals?.[field] ?? input.defaultValue)) ||
         saved === normalize(mine[key])
       )
         continue;
       changes.push(
         field === "price"
           ? `Price (${formatPriceCAD(Math.round(Number(saved) * 100))} saved, ${formatPriceCAD(Math.round(Number(mine.price) * 100))} here)`
-          : label,
+          : field === "publishOn"
+            ? `Publish date (${saved || "none"} saved, ${mine.publishOn || "none"} here)`
+            : label,
       );
     }
     return (
       !changes.length ||
       window.confirm(
-        `These details were also changed elsewhere.\n\n${changes.join("\n")}\n\nReplace them with the values in this tab? Cancel keeps your edits here without saving.`,
+        `These details differ from the saved painting.\n\n${changes.join("\n")}\n\nReplace them with the values in this tab? Cancel keeps your edits here without saving.`,
       )
     );
   }
@@ -251,6 +315,7 @@ export function createForm(
       const snap: RoomBackup = { savedAt: Date.now() };
       const isNew = studioMode(main) === "draft";
       if (isNew && state.kind === "retry") snap.upload = state.upload;
+      if (!isNew && unconfirmed.size) snap.unconfirmed = [...unconfirmed];
       for (const field of backupTextFields) {
         const id = fieldsByKey[field].id;
         const input = maybe(id);
@@ -276,6 +341,7 @@ export function createForm(
       const raw = JSON.stringify(snap);
       window.sessionStorage.setItem(key, raw);
       backup = { key, raw };
+      if (!isNew) restored = backup;
       window.localStorage.setItem(key, raw);
     } catch {
       // Storage is full or blocked. Saving still works.
@@ -293,6 +359,19 @@ export function createForm(
     try {
       key = roomKey(main);
       if (key === null) return;
+      if (studioMode(main) === "edit" && main.dataset.mdPath) {
+        for (const name of ["sessionStorage", "localStorage"] as const) {
+          try {
+            migrateEditBackup(
+              window[name],
+              main.dataset.mdPath,
+              main.dataset.uploadId ?? "",
+            );
+          } catch {
+            // A blocked or full store must not prevent reading the other one.
+          }
+        }
+      }
       raw = sessionStorage.getItem(key);
       if (raw === null) {
         raw = localStorage.getItem(key);
@@ -353,6 +432,10 @@ export function createForm(
           restored: true,
         };
     }
+    if (studioMode(main) === "edit") {
+      restored = { key, raw };
+      unconfirmed = new Set(next.unconfirmed);
+    }
     originals = next.original;
     for (const field of backupTextFields) {
       const value = next[field];
@@ -373,7 +456,6 @@ export function createForm(
     }
     if (email !== null && next.email !== undefined) {
       if (studioMode(main) === "edit") {
-        restoredEmail = { key, raw, backup: next };
         email.defaultChecked = !next.email;
       }
       email.checked = next.email;
@@ -385,12 +467,16 @@ export function createForm(
   const schedule = maybe("de-publish-on");
   if (schedule) schedule.min = todayKey(new Date(Date.now() + 86_400_000));
   restoreAutosave();
-  email?.addEventListener("change", saveBackup);
+  email?.addEventListener("change", () => {
+    unconfirmed.delete(email.id);
+    saveBackup();
+  });
   for (const id of [
     ...backupTextFields.map((field) => fieldsByKey[field].id),
     "de-sold",
   ] as const) {
     maybe(id)?.addEventListener("input", () => {
+      unconfirmed.delete(id);
       if (id === "de-publish-on") dateEdited = true;
       refreshPreview();
       scheduleAutosave();

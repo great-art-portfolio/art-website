@@ -64,6 +64,8 @@ export function createPreview(sharePhotoUrl: () => string) {
       const img = document.querySelector<HTMLImageElement>(sel);
       if (img !== null) img.alt = liveAlt;
     }
+    const sold = document.querySelector<HTMLElement>("#photo-wrap .badge.sold");
+    if (sold) sold.hidden = !$("de-sold").checked;
     refreshShareCaption();
   }
 

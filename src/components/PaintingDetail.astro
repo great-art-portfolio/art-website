@@ -377,7 +377,11 @@ const comparisons = room
                 style={`--ar: ${(data.image.width / data.image.height).toFixed(4)}`}
               />
             )}
-            {data.sold && <span class="badge sold">{s.gallery.sold}</span>}
+            {(data.sold || studio) && (
+              <span class="badge sold" hidden={!data.sold}>
+                {s.gallery.sold}
+              </span>
+            )}
             {room !== null && roomArt !== null && data.image !== undefined && (
               <div class="room-layer" id="room-view" aria-hidden="true">
                 <div class="room-stage" style={at(room.stage)}>
@@ -604,11 +608,16 @@ const comparisons = room
         </dialog>
       )}
       {studio && !data.sold && (
-        <div id="ar-mount">
+        <div
+          id="ar-mount"
+          data-width={data.widthIn}
+          data-height={data.heightIn}
+          data-depth={data.depthIn}
+        >
           <h2>3D Model Preview</h2>
           {glb !== "" ? (
             <>
-              <p class="hint">
+              <p class="hint" id="de-ar-waiting">
                 {measured
                   ? "This preview uses the saved size. Save any changes to update it."
                   : "This is an estimate for you. Buyers will see the wall preview once you save the width and height."}
@@ -897,6 +906,9 @@ const comparisons = room
                 </button>
                 <button type="button" id="de-save-draft" class="btn-primary">
                   Save draft
+                </button>
+                <button type="button" id="de-separate" hidden>
+                  Start a separate painting
                 </button>
               </>
             ) : (

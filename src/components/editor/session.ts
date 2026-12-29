@@ -20,6 +20,26 @@ export function createSession(
   photos: Photos,
 ) {
   const details = editDetails((msg) => setStatus(msg, true));
+  const separate = maybeButton("de-separate");
+  if (separate) {
+    separate.hidden = !form.retry;
+    separate.addEventListener("click", () => {
+      if (!form.retry || separate.disabled) return;
+      if (
+        !window.confirm(
+          "Keep the details and photos here for a separate painting? Your earlier upload may already be in the collection. It will stay untouched.",
+        )
+      )
+        return;
+      details.separateUpload();
+      form.reset();
+      form.saveBackup();
+      separate.hidden = true;
+      setStatus(
+        "Ready for a separate painting. Check the details and photo before saving.",
+      );
+    });
+  }
   let pendingEdit:
     | {
         before: string;
@@ -65,7 +85,10 @@ export function createSession(
     } finally {
       // A successful save in a second tab may have cleared this room's
       // backup while we waited for the response.
-      if (!form.leaving && btn.isConnected) form.saveBackup();
+      if (!form.leaving && btn.isConnected) {
+        form.saveBackup();
+        if (separate) separate.hidden = !form.retry;
+      }
       if (!form.leaving || !btn.isConnected) {
         detailsBox?.removeAttribute("inert");
         for (const control of controls) control.removeAttribute("disabled");
@@ -104,6 +127,8 @@ export function createSession(
           detailPhotos,
           photo: replaced ? photos.photoGen : undefined,
         };
+        // Keep the submitted fields even if the tab closes during the write.
+        backup = form.saveBackup();
       },
       reconcileEdit(content: string, parsed: ParsedPainting) {
         if (pendingEdit?.content === content) {

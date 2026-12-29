@@ -15,6 +15,42 @@ import { reportError } from "../../lib/report";
 import { editorStatus as setStatus } from "../studio/common";
 import { type Dims, readDims } from "./fields";
 import type { PaintingSave } from "./session";
+import { initAr } from "../painting/viewer";
+
+/** The deployed model can predate a resize or a new photo. Compare it
+ * against the file, never against restored or half-typed form fields. */
+export function initSavedAr(
+  main: HTMLElement,
+  saved: ParsedPainting | "practice" | null,
+) {
+  const mount = main.querySelector<HTMLElement>("#ar-mount");
+  const stage = maybe("ar-stage");
+  const hint = maybe("de-ar-waiting");
+  // A replacement chosen during the read owns its own preview.
+  if (!mount || !stage || !hint || hint.hidden) return;
+  if (saved === "practice") return initAr();
+  const matches =
+    saved &&
+    !saved.trash &&
+    !saved.sold &&
+    (saved.photoVersion || saved.uploadId) === main.dataset.photoVersion &&
+    Number(saved.widthIn) === Number(mount.dataset.width) &&
+    Number(saved.heightIn) === Number(mount.dataset.height) &&
+    Number(saved.depthIn) === Number(mount.dataset.depth) &&
+    saved.modelGlb === main.dataset.glb?.split("?")[0] &&
+    saved.modelUsdz === main.dataset.usdz?.split("?")[0];
+  if (matches) return initAr();
+  stage.hidden = true;
+  hint.textContent = !saved
+    ? "Reopen the painting to check its wall preview."
+    : saved.sold || saved.trash
+      ? "The wall preview is hidden for this painting."
+      : !saved.widthIn || !saved.heightIn
+        ? "Add width and height and save to build a wall preview."
+        : saved.modelGlb
+          ? "The preview is updating. Reopen the painting in a few minutes."
+          : "The wall preview is hidden. Save changes to try building it again.";
+}
 
 /** One instance per mounted room. A detached room cannot supply the next
  * painting's image, suggestion or model, even when its export resolves late. */

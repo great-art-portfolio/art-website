@@ -9,7 +9,8 @@ import { initLightbox } from "./lightbox";
 
 function initDetail() {
   initRoom();
-  initAr();
+  // Edit rooms check the latest saved size and photo before loading a model.
+  if (document.getElementById("main")?.dataset.mode !== "edit") initAr();
   initAdmin();
   initPageShare();
   initBuy();

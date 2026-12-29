@@ -7,7 +7,7 @@ import { errorMessage } from "../lib/errors";
 import { practiceDelete } from "../lib/practice";
 import { reportError } from "../lib/report";
 import { editorStatus as setStatus, useOverlayMode } from "./studio/common";
-import { createPhotos } from "./editor/photos";
+import { createPhotos, initSavedAr } from "./editor/photos";
 import { createSuggestions } from "./editor/suggestions";
 import { createPreview } from "./editor/preview";
 import { createForm, type PaintingForm } from "./editor/form";
@@ -93,6 +93,7 @@ function initStudio(): void {
   void basePromise.then(async (baseRes) => {
     if (!main.isConnected) return;
     if (baseRes.ok) {
+      initSavedAr(main, baseRes.parsed);
       form.refreshSavedFields(baseRes.parsed);
       if (!baseRes.parsed.trash && baseRes.parsed.draft === draft) {
         deleteButton.disabled = false;
@@ -121,6 +122,7 @@ function initStudio(): void {
     const practice = await useOverlayMode();
     if (!main.isConnected) return;
     if (practice) {
+      initSavedAr(main, "practice");
       deleteButton.disabled = false;
       wireDelete("de-del", main.dataset.title ?? "", practiceTrash);
       suggestions.initSuggest(photos);
@@ -132,6 +134,7 @@ function initStudio(): void {
     if (baseRes.err !== null) {
       reportError("studio.edit_load_failed", baseRes.err);
     }
+    initSavedAr(main, null);
     setStatus(
       baseRes.err !== null
         ? errorMessage(baseRes.err)

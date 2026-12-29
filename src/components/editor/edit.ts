@@ -153,7 +153,10 @@ export async function saveEdit(
     const choice = save.form.alertChoice(base.parsed.alertOnPublish);
     const merged = save.form.mergedFields(base.parsed, fields);
     if (action === "save" && draft && !validSchedule(merged.publishOn)) return;
-    if (!save.form.confirmOverwrites(base.parsed, merged)) return;
+    if (!save.form.confirmOverwrites(base.parsed, merged)) {
+      save.status("Nothing was saved this time. Your edits are still here.");
+      return;
+    }
     if (action === "change-visibility") {
       const change = visibilityChange(base.parsed, choice.email, todayKey());
       if (
