@@ -239,6 +239,37 @@ describe("public/sw.js", () => {
     );
   });
 
+  it("delivers in writing order and holds back a correction through a temporary refusal", async () => {
+    const sent = [];
+    const { listeners, outboxRows } = loadSw({
+      outboxRows: ["later", "earlier"].map((body, i) => ({
+        body,
+        id: i,
+        thread: "first-thaw",
+        path: "/api/inquiries",
+        ts: Date.now() - i * 1000,
+      })),
+      fetchImpl: async (_, { body }) => {
+        sent.push(body);
+        return sent.length === 1
+          ? new Response(null, { status: 429 })
+          : Response.json({ ok: true }, { status: 201 });
+      },
+    });
+    for (let i = 0; i < 2; i++) {
+      let done;
+      listeners.get("sync")({
+        tag: "gallery-outbox",
+        waitUntil(p) {
+          done = p;
+        },
+      });
+      await done;
+    }
+    assert.deepEqual(sent, ["earlier", "earlier", "later"]);
+    assert.equal(outboxRows.length, 0);
+  });
+
   it("keeps uncertain deliveries, removes confirmed notes and strips rejected ones", async () => {
     const replies = new Map([
       [408, new Response(null, { status: 408 })],

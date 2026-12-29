@@ -8,10 +8,43 @@ armOutboxFlush((retry) => {
   return takeTurnstileToken("#outbox-turnstile", undefined, retry);
 });
 
-// Service worker: caches the gallery shell and artwork, and queues
-// posts made offline.
+// On a first visit the worker missed the navigation and the downloads
+// that preceded installation. Reuse the browser's own copies of just the
+// page and the built files it actually loaded, including its selected photos.
+function keepFirstVisit() {
+  const url = new URL(location.href);
+  if (
+    url.searchParams.has("token") ||
+    !/^\/(?:[a-z]{2}\/?)?(?:paintings\/[a-z0-9-]+|privacy|credits)?$/.test(
+      url.pathname,
+    )
+  )
+    return;
+  const urls = new Set<string>();
+  if (url.pathname !== "/") urls.add(url.pathname);
+  for (const entry of performance.getEntriesByType("resource")) {
+    const file = new URL(entry.name);
+    if (
+      file.origin === location.origin &&
+      file.pathname.startsWith("/_astro/") &&
+      !file.search
+    )
+      urls.add(file.href);
+  }
+  for (const file of urls) {
+    void fetch(file, { cache: "force-cache" }).catch(() => {
+      // The connection may already be gone. A later visit can cache it.
+    });
+  }
+}
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
+    navigator.serviceWorker.addEventListener(
+      "controllerchange",
+      keepFirstVisit,
+      { once: true },
+    );
     navigator.serviceWorker.register("/sw.js").catch(() => {
       // Offline mode is unavailable. The site still works online.
     });

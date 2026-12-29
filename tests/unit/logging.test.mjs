@@ -4,6 +4,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { logEvent, logRow } from "../../functions/_lib/log.ts";
 import { onRequestPost as postInquiry } from "../../functions/api/inquiries.ts";
+import { paintingLabelPath } from "../../src/lib/painting-label.ts";
 import { onRequestPost as postLog } from "../../functions/api/log.ts";
 import { onRequest as middleware } from "../../functions/api/_middleware.ts";
 import { buildQuery, sinceModifier } from "../../scripts/logs.mjs";
@@ -192,7 +193,7 @@ describe("inquiries are kept even when the email fails", () => {
   });
 });
 
-it("keeps a simultaneous retry pending until delivery and preserves the backup on migration", async (t) => {
+function inquiryHarness(t) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   const schema = readFileSync("migrations/0009_gallery.sql", "utf8");
@@ -217,12 +218,12 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
       };
     },
   };
-  let works = catalog;
+  let payload = { paintings: catalog };
   const request = (message, extra = {}) =>
     postInquiry({
       env: {
         DB,
-        ASSETS: { fetch: async () => Response.json({ paintings: works }) },
+        ASSETS: { fetch: async () => Response.json(payload) },
         ARTIST_INBOX: "delivered@resend.dev",
         RESEND_API_KEY: "local-test",
       },
@@ -242,6 +243,61 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
     globalThis.fetch = original;
   });
   console.error = () => {};
+  return {
+    sql,
+    schema,
+    request,
+    setCatalog: (value) => {
+      payload = value;
+    },
+  };
+}
+
+it("preserves both retry IDs after a listing is removed and keeps an invalid catalog retryable", async (t) => {
+  const { sql, request, setCatalog } = inquiryHarness(t);
+  let calls = 0;
+  globalThis.fetch = async () =>
+    ++calls === 1
+      ? new Response("Unavailable", { status: 503 })
+      : Response.json({ id: "local" });
+  const file = catalog[0].file;
+  const labelPath = await paintingLabelPath(file);
+  const saved = {
+    paintingFile: file,
+    labelPath,
+    submissionId: crypto.randomUUID(),
+  };
+  const manual = { ...saved, submissionId: crypto.randomUUID() };
+  const note = "Is pickup available?";
+  setCatalog({ paintings: [{ ...catalog[0], labelPath, uploaded: false }] });
+  assert.equal((await request(note, saved)).status, 500);
+  assert.equal((await request(note, manual)).status, 201);
+  sql.exec("DELETE FROM inquiries");
+  assert.equal((await (await request(note, saved)).json()).repeat, true);
+  setCatalog({ paintings: [] });
+  for (const id of [saved, manual]) {
+    const res = await request(note, id);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).repeat, true);
+  }
+  assert.equal((await request("A different request", saved)).status, 400);
+  assert.equal(
+    (await request(note, { ...saved, labelPath: "/q/1111111111111111" }))
+      .status,
+    400,
+  );
+  for (const invalid of [
+    {},
+    { paintings: [{ ...catalog[0], priceCents: null }] },
+  ]) {
+    setCatalog(invalid);
+    assert.equal((await request("Keep me queued", saved)).status, 500);
+  }
+  assert.equal(calls, 2);
+});
+
+it("keeps a simultaneous retry pending until delivery and preserves the backup on migration", async (t) => {
+  const { sql, schema, request, setCatalog } = inquiryHarness(t);
   const started = Promise.withResolvers();
   const provider = Promise.withResolvers();
   let attempts = 0;
@@ -288,15 +344,17 @@ it("keeps a simultaneous retry pending until delivery and preserves the backup o
   // The old address goes to a different work between submission and retry.
   const firstFile = catalog[0].file;
   const otherFile = "src/content/paintings/new.md";
-  works = [
-    {
-      ...catalog[0],
-      slug: "renamed",
-      title: "Renamed",
-      reusedSlugs: ["night-reeds"],
-    },
-    { ...catalog[0], file: otherFile },
-  ];
+  setCatalog({
+    paintings: [
+      {
+        ...catalog[0],
+        slug: "renamed",
+        title: "Renamed",
+        reusedSlugs: ["night-reeds"],
+      },
+      { ...catalog[0], file: otherFile },
+    ],
+  });
   const replay = await request(note, { paintingFile: firstFile });
   assert.equal((await replay.json()).repeat, true);
   assert.equal(attempts, 2);

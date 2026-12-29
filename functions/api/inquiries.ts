@@ -1,15 +1,21 @@
 import { MESSAGE_LIMIT, messageLength } from "../../src/lib/inquiry";
+import { paintingLabelPath } from "../../src/lib/painting-label";
 import { isLocale } from "../../src/i18n/locales";
 import type { AppEnv } from "../_lib/env";
+import { PAINTING_FILE } from "../_lib/gallery-paths";
 import { badRequest, json, serverError, spamCheckFailed } from "../_lib/http";
 import { logEvent } from "../_lib/log";
 import { sendInquiryNotifications } from "../_lib/notify";
 import { turnstileOk } from "../_lib/turnstile";
-import { parseCatalog, type CatalogItem } from "../_lib/validation";
+import {
+  LABEL_PATH,
+  parseCompleteCatalog,
+  type CatalogItem,
+} from "../_lib/validation";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type Attempt = { id: number; at: string; receipt: string | null };
+type Attempt = { id: number; at: string; receipts: string[] };
 
 // The random submission ID alone mustn't confirm delivery of a different
 // work, buyer or message. Never keep their details in the receipt table.
@@ -21,6 +27,14 @@ async function receiptFor(match: (string | null)[]): Promise<string> {
 
 const DELIVERED = `SELECT 1 FROM inquiry_receipts WHERE fingerprint = ?
   AND at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')`;
+
+async function saveReceipt(env: AppEnv, fingerprint: string) {
+  await env.DB?.prepare(
+    "INSERT OR IGNORE INTO inquiry_receipts (fingerprint) VALUES (?)",
+  )
+    .bind(fingerprint)
+    .run();
+}
 
 // A retry may arrive long after the ordinary double-submit window. Match
 // its queue id only within the same buyer, work and message. Older clients
@@ -65,10 +79,10 @@ async function recordInquiry(
          status = 'received', error = '', at = excluded.at,
          slug = excluded.slug, painting_title = excluded.painting_title,
          buyer_name = excluded.buyer_name, locale = excluded.locale,
-         submission_id = COALESCE(excluded.submission_id, inquiries.submission_id)
+         submission_id = COALESCE(inquiries.submission_id, excluded.submission_id)
        WHERE status = 'failed' OR
          (status = 'received' AND at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute'))
-       RETURNING id, at`,
+       RETURNING id, at, submission_id`,
     )
       .bind(
         row.slug,
@@ -82,17 +96,36 @@ async function recordInquiry(
         ...match,
         receipt,
       )
-      .first<{ id: number; at: string }>();
-    if (attempt != null) return { ...attempt, receipt };
+      .first<{ id: number; at: string; submission_id: string | null }>();
+    if (attempt != null) {
+      // A manual retry on another page can have a new ID while the first
+      // attempt still lives in the browser queue. Acknowledge both on success.
+      const receipts = receipt ? [receipt] : [];
+      if (attempt.submission_id && attempt.submission_id !== row.submissionId) {
+        receipts.push(
+          await receiptFor([
+            row.workKey,
+            row.buyerEmail,
+            row.message,
+            attempt.submission_id,
+          ]),
+        );
+      }
+      return { id: attempt.id, at: attempt.at, receipts };
+    }
     // Only a recorded delivery lets the outbox discard its copy.
     duplicate = true;
     const sent = await env.DB.prepare(
-      `SELECT 1 FROM inquiries WHERE ${MATCH_INQUIRY} AND status = 'sent'
-       UNION ALL ${DELIVERED} LIMIT 1`,
+      `SELECT submission_id FROM inquiries WHERE ${MATCH_INQUIRY} AND status = 'sent'
+       UNION ALL SELECT ? WHERE EXISTS (${DELIVERED}) LIMIT 1`,
     )
-      .bind(...match, receipt)
-      .first();
-    return sent == null ? "pending" : "repeat";
+      .bind(...match, row.submissionId, receipt)
+      .first<{ submission_id: string | null }>();
+    if (sent == null) return "pending";
+    // Only a new ID needs a receipt. Replays do not extend retention.
+    if (receipt && sent.submission_id !== row.submissionId)
+      await saveReceipt(env, receipt);
+    return "repeat";
   } catch (err) {
     await logEvent(env, {
       event: duplicate
@@ -123,13 +156,8 @@ async function markInquiry(
     )
       .bind(status, error.slice(0, 500), attempt.id, attempt.at, status)
       .run();
-    if (status === "sent" && attempt.receipt) {
-      await env.DB.prepare(
-        "INSERT OR IGNORE INTO inquiry_receipts (fingerprint) VALUES (?)",
-      )
-        .bind(attempt.receipt)
-        .run();
-    }
+    if (status === "sent")
+      for (const receipt of attempt.receipts) await saveReceipt(env, receipt);
   } catch (err) {
     await logEvent(env, {
       event: "inquiry.status_failed",
@@ -215,7 +243,52 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     body["topic"] === "privacy"
       ? null
       : await inquiryPainting(context.env, context.request, body);
-  if (painting instanceof Response) return painting;
+  const submissionId =
+    typeof body["submissionId"] === "string" &&
+    /^[a-f0-9-]{36}$/i.test(body["submissionId"])
+      ? body["submissionId"]
+      : null;
+  if (painting instanceof Response) {
+    // A successful send can outlive the listing. A receipt may confirm the
+    // exact old note but must never authorize sending to a retired listing.
+    const file = body["paintingFile"];
+    const label = body["labelPath"];
+    if (
+      painting.status === 400 &&
+      submissionId &&
+      typeof file === "string" &&
+      PAINTING_FILE.test(file) &&
+      (label === undefined ||
+        (typeof label === "string" && LABEL_PATH.test(label))) &&
+      context.env.DB
+    ) {
+      const workKey =
+        typeof label === "string" && label !== (await paintingLabelPath(file))
+          ? label
+          : file;
+      const receipt = await receiptFor([
+        workKey,
+        buyerEmail,
+        message,
+        submissionId,
+      ]);
+      try {
+        const delivered = await context.env.DB.prepare(DELIVERED)
+          .bind(receipt)
+          .first();
+        if (delivered) return json({ ok: true, repeat: true }, { status: 201 });
+      } catch (err) {
+        await logEvent(context.env, {
+          event: "inquiry.delivery_check_failed",
+          message: "Couldn't verify a retired painting's delivery",
+          err,
+          request: context.request,
+        });
+        return serverError("Couldn't check delivery just now.");
+      }
+    }
+    return painting;
+  }
   // A slash keeps privacy retries distinct from a painting named Privacy.
   const slug = painting?.slug ?? "/privacy";
   const note = {
@@ -228,11 +301,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     ...note,
     slug,
     workKey: painting?.workKey ?? "/privacy",
-    submissionId:
-      typeof body["submissionId"] === "string" &&
-      /^[a-f0-9-]{36}$/i.test(body["submissionId"])
-        ? body["submissionId"]
-        : null,
+    submissionId,
     paintingTitle: painting?.title ?? "Privacy",
   });
   if (recorded === "repeat")
@@ -304,7 +373,7 @@ async function inquiryPainting(
     const res = await env.ASSETS.fetch(
       new Request(new URL("/catalog.json", request.url)),
     );
-    if (res.ok) catalog = parseCatalog(await res.json());
+    if (res.ok) catalog = parseCompleteCatalog(await res.json());
   } catch {
     catalog = null;
   }

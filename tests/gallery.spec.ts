@@ -494,6 +494,37 @@ test("guide drawer fades open and shut, every time", async ({ page }) => {
   );
 });
 
+test("a first visit by QR keeps the localized painting and its photo available offline", async ({
+  page,
+  context,
+}) => {
+  const label = "/fr/q/178ab337a2010fed";
+  const path = "/fr/paintings/first-thaw";
+  await page.goto(label);
+  await expect(page).toHaveURL(path);
+  const picture = page.locator("#photo-wrap img").first();
+  await expect
+    .poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  const src = await picture.evaluate((img: HTMLImageElement) => img.currentSrc);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async ([path, src]) =>
+          !!(await caches.match(path)) && !!(await caches.match(src)),
+        [path, src] as const,
+      ),
+    )
+    .toBe(true);
+  await context.setOffline(true);
+  await page.goto(label, { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveURL(path);
+  await expect(page.locator("h1")).toHaveText("Premier dégel");
+  await expect
+    .poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+});
+
 test("offline gallery keeps the last price seen online and never caches admin", async ({
   page,
   context,
@@ -798,6 +829,62 @@ test("losing signal before opening Interested still saves and retries the note",
   expect(notes).toHaveLength(2);
   expect(notes[1]).toMatchObject({ message: revised });
   await page.close();
+});
+
+test("a manual retry and a correction use the original queue in writing order", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    const ids = [
+      "ffffffff-ffff-4fff-bfff-ffffffffffff",
+      "00000000-0000-4000-8000-000000000000",
+    ];
+    const posted: string[] = [];
+    let accepting = false;
+    await page.route("**/api/inquiries", (route) => {
+      const { submissionId, message } = route.request().postDataJSON();
+      posted.push(message + " " + submissionId);
+      return route.fulfill({
+        status: accepting ? 201 : 503,
+        json: { ok: accepting },
+      });
+    });
+    await page.goto("/paintings/first-thaw");
+    await page.locator("#inquiry-reveal").click();
+    const form = page.locator("#inquiry-form");
+    await form.locator("[name=name]").fill("Market Buyer");
+    await form.locator("[name=email]").fill("buyer@local.test");
+    // Make key order the opposite of send order.
+    await page.evaluate(
+      (ids) =>
+        Object.defineProperty(crypto, "randomUUID", {
+          value: () => ids.shift(),
+        }),
+      ids,
+    );
+    const submit = form.locator("button[type=submit]");
+    await form.locator("textarea").fill("Pickup");
+    await submit.click();
+    await expect(page.locator("#inquiry-status")).toContainText(
+      "Saved on this device",
+    );
+    await submit.click();
+    await expect.poll(() => posted.length).toBe(2);
+    await form.locator("textarea").fill("Ship instead");
+    await submit.click();
+    await expect.poll(() => posted.length).toBe(3);
+    const original = "Pickup " + ids[0];
+    expect(posted).toEqual([original, original, original]);
+    accepting = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(page.locator("#inquiry-status")).toContainText(
+      "sent to the artist",
+    );
+    expect(posted.slice(3)).toEqual([original, "Ship instead " + ids[1]]);
+  } finally {
+    await page.close();
+  }
 });
 
 test("an offline inquiry survives an expired spam check and leaves the outbox on delivery", async ({

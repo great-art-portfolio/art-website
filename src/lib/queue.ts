@@ -14,6 +14,8 @@ const SYNC_TAG = "gallery-outbox";
 interface QueuedPost {
   id: string;
   path: string;
+  /** Keep follow-up notes about a work behind its pending delivery. */
+  thread?: string;
   body: string;
   ts: number;
   /** The worker can finish with no open tab. A failure notice has no buyer data. */
@@ -31,11 +33,17 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-async function enqueue(path: string, body: string, id: string): Promise<void> {
+async function enqueue(
+  path: string,
+  body: string,
+  id: string,
+  thread: string,
+): Promise<void> {
   const db = await openDb();
   const post: QueuedPost = {
     id,
     path,
+    thread,
     body,
     ts: Date.now(),
   };
@@ -248,7 +256,10 @@ export async function flushOutbox(
         await drop(post, false, post.notice ? post.notice === "expired" : true);
       else active.push(post);
     }
-    for (const post of active) {
+    // IndexedDB returns random UUID order. Match the worker's replay order.
+    const waiting = new Set<string>();
+    for (const post of active.sort((a, b) => a.ts - b.ts)) {
+      if (post.thread && waiting.has(post.thread)) continue;
       try {
         const body =
           freshToken !== undefined && post.path === "/api/inquiries"
@@ -265,6 +276,7 @@ export async function flushOutbox(
           // If the site key or widget could not load, there may never be
           // a late token callback to wake us. Retry with a fresh check.
           if (post.path === "/api/inquiries") retryPending();
+          if (post.thread) waiting.add(post.thread);
           continue;
         }
         if (rejected(res.status)) {
@@ -273,6 +285,7 @@ export async function flushOutbox(
           continue;
         }
         if (!(await delivered(post.path, res))) {
+          if (post.thread) waiting.add(post.thread);
           retryPending(res.ok ? undefined : res);
           continue;
         }
@@ -297,35 +310,39 @@ export async function flushOutbox(
 export async function queuePost(
   path: string,
   payload: unknown,
-  id = crypto.randomUUID(),
+  id: string,
+  thread: string,
+  followUp: boolean,
 ): Promise<"sent" | "queued" | "check" | "rejected" | "failed"> {
   const body = JSON.stringify(payload);
   let dropped = false;
-  try {
-    const res = await fetch(path, {
-      signal: AbortSignal.timeout(30000),
-      method: "POST",
-      redirect: "error",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
-    if (await delivered(path, res)) return "sent";
-    if (res.ok) dropped = true;
-    else retryPending(res);
-    // The spam check wasn't finished. Not queued: the visitor is here and
-    // can finish it.
-    if (res.status === SPAM_CHECK) return "check";
-    // Other 4xx means the server rejected it, such as bad input or a sold
-    // painting, so don't queue it.
-    if (rejected(res.status)) return "rejected";
-  } catch {
-    dropped = true;
+  if (!followUp) {
+    try {
+      const res = await fetch(path, {
+        signal: AbortSignal.timeout(30000),
+        method: "POST",
+        redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      if (await delivered(path, res)) return "sent";
+      if (res.ok) dropped = true;
+      else retryPending(res);
+      // The spam check wasn't finished. Not queued: the visitor is here and
+      // can finish it.
+      if (res.status === SPAM_CHECK) return "check";
+      // Other 4xx means the server rejected it, such as bad input or a sold
+      // painting, so don't queue it.
+      if (rejected(res.status)) return "rejected";
+    } catch {
+      dropped = true;
+    }
   }
   // The server failed or the network did: keep it to retry, if the browser
   // lets us. Private mode and blocked storage don't, and then the buyer
   // must hear it didn't go, not "saved".
   try {
-    await enqueue(path, body, id);
+    await enqueue(path, body, id, thread);
     if (dropped && path === "/api/inquiries") {
       connectionRetries = 0;
       retryPending();
@@ -334,6 +351,11 @@ export async function queuePost(
   } catch {
     return "failed";
   }
+}
+
+/** Retry an unchanged note without allocating another ID or another copy. */
+export function retryOutbox() {
+  if (navigator.onLine) flushOnPublicPage?.();
 }
 
 /** The original form went away during an Astro navigation. Use the same

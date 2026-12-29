@@ -3,7 +3,7 @@ import { messageLength } from "../../lib/inquiry";
 
 // Keep the outbox and the small widget loader available even if the
 // connection disappears before the buyer opens the form.
-import { queuePost, showInquiryResult } from "../../lib/queue";
+import { queuePost, retryOutbox, showInquiryResult } from "../../lib/queue";
 import {
   ensureTurnstile,
   takeTurnstileToken,
@@ -150,6 +150,11 @@ export function initInquiry() {
       if (!form.reportValidity()) return;
       const data = new FormData(form);
       if ((data.get("website") ?? "") !== "") return; // honeypot
+      const followUp = !!status.dataset.queued;
+      if (followUp && !status.dataset.edited) {
+        retryOutbox();
+        return;
+      }
       const attempt: Attempt = { id: crypto.randomUUID(), data };
       attempts.set(key, attempt);
       follow(attempt);
@@ -167,7 +172,8 @@ export function initInquiry() {
             priceCents,
           };
       const locale = document.getElementById("main")?.dataset.locale ?? "en";
-      void inquiryToken()
+      // Send a correction through the same queue as the pending original.
+      void (followUp ? Promise.resolve("") : inquiryToken())
         .then((turnstileToken) =>
           queuePost(
             "/api/inquiries",
@@ -183,6 +189,8 @@ export function initInquiry() {
               locale,
             },
             attempt.id,
+            key,
+            followUp,
           ),
         )
         .catch((err) => {
@@ -197,6 +205,7 @@ export function initInquiry() {
           if (![...attempts.values()].some((item) => !item.result))
             window.removeEventListener("beforeunload", warnOnExit);
           if (!attempt.show?.(result)) showInquiryResult(attempt.id, result);
+          if (followUp && result === "queued") retryOutbox();
           delete attempt.show;
         });
     });

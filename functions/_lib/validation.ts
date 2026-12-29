@@ -64,6 +64,7 @@ const catalogItemSchema = z.object({
   title: z.string(),
   priceCents: z.number().int().positive(),
   sold: z.boolean(),
+  print: z.boolean().optional(),
   file: z.string(),
   labelPath: z.string().optional(),
   uploaded: z.boolean().optional(),
@@ -78,6 +79,15 @@ const catalogItemSchema = z.object({
 });
 
 export type CatalogItem = z.infer<typeof catalogItemSchema>;
+
+// A missing painting is a permanent rejection for a saved inquiry. Only
+// draw that conclusion from a complete catalog, including a real empty one.
+const completeCatalog = z.object({ paintings: z.array(catalogItemSchema) });
+
+export function parseCompleteCatalog(raw: unknown): CatalogItem[] | null {
+  const result = completeCatalog.safeParse(raw);
+  return result.success ? result.data.paintings : null;
+}
 
 export function parseCatalog(raw: unknown): CatalogItem[] {
   const list = z.object({ paintings: z.array(z.unknown()) }).safeParse(raw);

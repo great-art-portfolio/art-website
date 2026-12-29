@@ -1,7 +1,7 @@
 /* Gallery service worker: offline shell, cached artwork, and outbox replay.
  * Bump the cache version whenever behavior changes.
  */
-const VERSION = "gallery-v10";
+const VERSION = "gallery-v11";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const CODE_CACHE = `${VERSION}-code`;
@@ -13,6 +13,24 @@ const PAGE_LIMIT = 40;
 // Stylesheets, scripts and fonts: few, and an offline page needs them, so
 // they never compete with artwork for room.
 const CODE_FILE = /\.(css|js|mjs|woff2?)$/;
+const publicPage = (path) =>
+  /^\/(?:[a-z]{2}\/?)?$/.test(path) ||
+  /^\/(?:[a-z]{2}\/)?(?:paintings\/[a-z0-9-]+|privacy|credits)$/.test(path);
+
+// The first QR scan can predate worker installation. Look up the printed
+// label on a saved painting only when offline. Never pin an old redirect
+// to a title that might later belong to a different painting.
+async function offlineLabel(cache, path) {
+  const label = /^(\/[a-z]{2})?(\/q\/[a-f0-9]{16})$/.exec(path);
+  if (!label) return;
+  const prefix = (label[1] ?? "") + "/paintings/";
+  for (const key of (await cache.keys()).reverse()) {
+    if (!new URL(key.url).pathname.startsWith(prefix)) continue;
+    const page = await cache.match(key);
+    if (page && (await page.text()).includes(`data-label-path="${label[2]}"`))
+      return Response.redirect(key.url, 302);
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -94,9 +112,7 @@ self.addEventListener("fetch", (event) => {
 
   // Astro also fetches gallery and painting pages during in-site navigation.
   // Keep one copy per public page, including visits through tagged links.
-  const artPage =
-    /^\/(?:[a-z]{2}\/?)?$/.test(url.pathname) ||
-    /^\/(?:[a-z]{2}\/)?paintings\/[a-z0-9-]+$/.test(url.pathname);
+  const artPage = publicPage(url.pathname);
   if (request.mode === "navigate" || (artPage && request.destination === "")) {
     // Refresh the pinned homepage in place. A second copy in PAGE_CACHE
     // could be shadowed by the install copy or evicted after 40 visits.
@@ -125,8 +141,12 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(async () => {
-          const page = await (await caches.open(name)).match(key);
-          return page ?? caches.match("/offline");
+          const cache = await caches.open(name);
+          return (
+            (await cache.match(key)) ??
+            (await offlineLabel(cache, url.pathname)) ??
+            caches.match("/offline")
+          );
         }),
     );
   }
@@ -160,8 +180,10 @@ async function replayOutbox() {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    for (const post of posts) {
+    const waiting = new Set();
+    for (const post of posts.sort((a, b) => a.ts - b.ts)) {
       if (post.notice) continue;
+      if (post.thread && waiting.has(post.thread)) continue;
       let sent = false;
       const stale =
         typeof post?.ts === "number" &&
@@ -180,21 +202,18 @@ async function replayOutbox() {
           });
           // Match delivered() in src/lib/queue.ts. Only the API's receipt
           // lets us remove a saved inquiry, including a duplicate delivery.
-          if (res.ok && post.path === "/api/inquiries") {
-            if (res.status !== 201) continue;
-            const receipt = await res.json().catch(() => null);
-            if (receipt?.ok !== true) continue;
-          }
           sent = res.ok;
-          // Like the page outbox, keep temporary refusals for another try.
-          if ([408, 425, 429].includes(res.status)) continue;
-          if (res.status === 403) {
-            // Failed spam check: the saved token expired. Keep the note; the
-            // next painting page visit resends it with a fresh token.
+          if (sent && post.path === "/api/inquiries") {
+            const receipt =
+              res.status === 201 && (await res.json().catch(() => null));
+            sent = receipt?.ok === true;
+          }
+          // An expired token, a temporary refusal or an uncertain receipt
+          // also holds back follow-ups about this painting.
+          if (!sent && (res.ok || [403, 408, 425, 429].includes(res.status))) {
+            if (post.thread) waiting.add(post.thread);
             continue;
-          } else if (!res.ok && res.status >= 400 && res.status < 500) {
-            // Rejected by the server. Drop it so it isn't retried.
-          } else if (!res.ok) {
+          } else if (!sent && !(res.status >= 400 && res.status < 500)) {
             break;
           }
         } catch {
