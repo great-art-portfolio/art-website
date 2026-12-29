@@ -43,5 +43,13 @@ test("painting links answer directly, with no slash redirect", async ({
     expect(new URL(res.headers()["location"] ?? "", res.url()).pathname).toBe(
       prefix + "/paintings/first-thaw",
     );
+    // Printed cards outlive some paintings. Retired labels mustn't
+    // reveal a title or send visitors to a different painting.
+    const retired = await request.get(prefix + "/q/0000000000000000", {
+      maxRedirects: 0,
+    });
+    expect(retired.status()).toBe(302);
+    const target = new URL(retired.headers()["location"] ?? "", retired.url());
+    expect(target.pathname + target.hash).toBe((prefix || "/") + "#collection");
   }
 });

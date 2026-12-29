@@ -6,6 +6,7 @@ import {
   type ParsedInstagram,
 } from "../../lib/instagram";
 import { renderPlaquePdf } from "../../lib/plaque-pdf";
+import { retryUrl } from "../../lib/photo-source";
 import { reportError } from "../../lib/report";
 import { INSTAGRAM_PATH } from "../../lib/studio-settings";
 import { openSetting, type OpenSetting } from "../StudioSettings";
@@ -63,13 +64,41 @@ function wirePreview(baked: Profile) {
   let timer = 0;
   let preparingPdf = false;
 
-  print.addEventListener("click", () => printWith([main, "printing-plaque"]));
+  // A printed sign can't be repaired after the show. Keep the Instagram
+  // card and painting codes independent of the plaque's image download.
+  const section = $("sec-plaque");
+  const hint = $("plaque-code-error");
+  const qrImg = section.querySelector<HTMLImageElement>(".plaque-qr img");
+  if (!qrImg) throw new Error("Missing plaque image");
+  let invalid = false;
+  const syncPrint = () => {
+    const failed = qrImg.complete && !qrImg.naturalWidth;
+    section.toggleAttribute(
+      "data-ready",
+      qrImg.complete && !failed && !invalid,
+    );
+    qrImg.hidden = failed;
+    hint.hidden = !failed;
+    print.textContent = failed ? "Retry plaque code" : "Print plaque";
+    print.disabled = !qrImg.complete || (invalid && !failed);
+    pdf.disabled = print.disabled || failed || preparingPdf;
+  };
+  qrImg.addEventListener("load", syncPrint);
+  qrImg.addEventListener("error", syncPrint);
+  print.addEventListener("click", () => {
+    if (!qrImg.naturalWidth) {
+      print.disabled = true;
+      print.textContent = "Loading plaque code…";
+      qrImg.src = retryUrl(qrImg.src);
+      return;
+    }
+    printWith([main, "printing-plaque"]);
+  });
   printCard.addEventListener("click", () => printWith([main, "printing-ig"]));
   pdf.addEventListener("click", async () => {
     const svgEl = main.querySelector(".plaque-sig svg");
-    const qrImg = main.querySelector(".plaque-qr img");
-    if (!(svgEl instanceof SVGElement) || !(qrImg instanceof HTMLImageElement))
-      return;
+    if (!(svgEl instanceof SVGElement)) return;
+    const handle = preview?.handle ?? "";
     const label = pdf.textContent;
     pdf.disabled = preparingPdf = true;
     pdf.textContent = "Preparing PDF…";
@@ -77,9 +106,13 @@ function wirePreview(baked: Profile) {
       const bytes = await renderPlaquePdf({
         svgEl,
         qrImg,
-        instagram: preview?.handle ?? "",
+        instagram: handle,
       });
       if (!pdf.isConnected) return;
+      if (invalid || handle !== (preview?.handle ?? "")) {
+        setStatus("The Instagram name changed. Download the plaque again.");
+        return;
+      }
       const url = URL.createObjectURL(
         new Blob([bytes], { type: "application/pdf" }),
       );
@@ -97,7 +130,7 @@ function wirePreview(baked: Profile) {
       reportError("studio.plaque_pdf_failed", err);
     } finally {
       preparingPdf = false;
-      pdf.disabled = print.disabled;
+      syncPrint();
       pdf.textContent = label;
     }
   });
@@ -132,9 +165,8 @@ function wirePreview(baked: Profile) {
     line.classList.toggle("plaque-ig--long", (next?.handle.length ?? 0) > 22);
     link.href = next?.url ?? "https://www.instagram.com/";
     link.textContent = next?.handle ?? "";
-    const invalid = typing && next === null;
-    print.disabled = invalid;
-    pdf.disabled = invalid || preparingPdf;
+    invalid = typing && next === null;
+    syncPrint();
     window.clearTimeout(timer);
     const ready = next !== null && next.url === rendered;
     showCard(ready);
@@ -276,6 +308,7 @@ function wireProfile(setting: OpenSetting, baked: Profile) {
 
 async function loadPlaque() {
   const section = $("sec-plaque");
+  const print = $("plaque-print");
   for (const button of section.querySelectorAll("button"))
     button.disabled = true;
   try {
@@ -283,11 +316,22 @@ async function loadPlaque() {
     if (section.isConnected)
       wireProfile(setting, readInstagram(section.dataset.instagram ?? ""));
   } catch (err) {
-    if (section.isConnected)
-      setStatus(
-        "Couldn't check Instagram. Reload before editing or printing the plaque.",
-        true,
-      );
+    if (!section.isConnected) return;
+    print.textContent = "Retry loading plaque";
+    print.disabled = false;
+    print.addEventListener(
+      "click",
+      () => {
+        setStatus("");
+        print.textContent = "Loading plaque…";
+        void loadPlaque();
+      },
+      { once: true },
+    );
+    setStatus(
+      "Couldn’t check Instagram. Retry loading the plaque before printing.",
+      true,
+    );
     reportError("studio.instagram_load_failed", err);
   }
 }

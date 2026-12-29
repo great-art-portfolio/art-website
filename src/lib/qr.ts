@@ -53,7 +53,6 @@ interface BrushStroke {
   horizontal: boolean;
   pigment: number;
   warmGlint: boolean;
-  finder: boolean;
 }
 
 function makePrng(seedStr: string): () => number {
@@ -76,10 +75,6 @@ function f(n: number): string {
   return Object.is(r, -0) ? "0" : String(r);
 }
 
-function inFinderBox(x: number, y: number, n: number): boolean {
-  return (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
-}
-
 /** Organic flat-brush stroke outline: slightly wavy sides, gentle brush swell,
  * and subtle bristle serration on the trailing end, bounded to preserve white
  * quiet gaps between non-adjacent modules. */
@@ -92,14 +87,14 @@ function brushOutline(
   const y0 = s.gy + margin;
   const w = s.gw;
   const h = s.gh;
-  const e = s.finder ? 0.02 : 0.032;
+  const e = 0.032;
   const j1 = (rng() - 0.5) * 0.065;
   const j2 = (rng() - 0.5) * 0.065;
   const t1 = (rng() - 0.5) * 0.04;
   const t2 = (rng() - 0.5) * 0.04;
-  const tipA = s.finder ? 0.02 : 0.015 + rng() * 0.03;
-  const tipB = s.finder ? -0.01 : -(0.015 + rng() * 0.035);
-  const tipC = s.finder ? 0.015 : 0.01 + rng() * 0.03;
+  const tipA = 0.015 + rng() * 0.03;
+  const tipB = -(0.015 + rng() * 0.035);
+  const tipC = 0.01 + rng() * 0.03;
 
   if (s.horizontal) {
     const lx = x0 - e * 0.55;
@@ -141,53 +136,6 @@ function brushShadow(s: BrushStroke, margin: number): string {
   return `M${f(x)} ${f(y)}h${s.gw}v${s.gh}h-${s.gw}z`;
 }
 
-function collectFinderStrokes(
-  ox: number,
-  oy: number,
-  strokes: BrushStroke[],
-): void {
-  const base: Omit<BrushStroke, "gx" | "gy" | "gw" | "gh" | "horizontal"> = {
-    pigment: 0,
-    warmGlint: false,
-    finder: true,
-  };
-  strokes.push({ ...base, gx: ox, gy: oy, gw: 7, gh: 1, horizontal: true });
-  strokes.push({
-    ...base,
-    gx: ox,
-    gy: oy + 6,
-    gw: 7,
-    gh: 1,
-    horizontal: true,
-  });
-  strokes.push({
-    ...base,
-    gx: ox,
-    gy: oy + 1,
-    gw: 1,
-    gh: 5,
-    horizontal: false,
-  });
-  strokes.push({
-    ...base,
-    gx: ox + 6,
-    gy: oy + 1,
-    gw: 1,
-    gh: 5,
-    horizontal: false,
-  });
-  for (let row = 0; row < 3; row++) {
-    strokes.push({
-      ...base,
-      gx: ox + 2,
-      gy: oy + 2 + row,
-      gw: 3,
-      gh: 1,
-      horizontal: true,
-    });
-  }
-}
-
 /** Procedural heavy-body acrylic QR code SVG on warm linen canvas using
  * Barbara's dark studio palette. Preserves module centers and white gaps for
  * scanning while keeping zero DOM `id` attributes so multiple cards never clash. */
@@ -201,13 +149,18 @@ export function paintedQrSvg(url: string, margin = 4): string {
 
   const visited = Array.from({ length: n }, () => new Uint8Array(n));
   const strokes: BrushStroke[] = [];
+  let finders = "";
 
   for (const [ox, oy] of [
     [0, 0],
     [n - 7, 0],
     [0, n - 7],
   ] as const) {
-    collectFinderStrokes(ox, oy, strokes);
+    // Keep these three registration squares continuous. In an enlarged
+    // print, seams between brush strokes can look like gaps to a scanner.
+    const x = ox + margin;
+    const y = oy + margin;
+    finders += `M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5zM${x + 2} ${y + 2}h3v3h-3z`;
     for (let dy = 0; dy < 7; dy++) {
       const row = visited[oy + dy];
       if (row === undefined) continue;
@@ -235,7 +188,6 @@ export function paintedQrSvg(url: string, margin = 4): string {
       while (
         hMax < 6 &&
         x + hMax < n &&
-        !inFinderBox(x + hMax, y, n) &&
         visited[y]?.[x + hMax] === 0 &&
         code.isDark(y, x + hMax)
       ) {
@@ -246,7 +198,6 @@ export function paintedQrSvg(url: string, margin = 4): string {
       while (
         vMax < 6 &&
         y + vMax < n &&
-        !inFinderBox(x, y + vMax, n) &&
         visited[y + vMax]?.[x] === 0 &&
         code.isDark(y + vMax, x)
       ) {
@@ -284,7 +235,6 @@ export function paintedQrSvg(url: string, margin = 4): string {
         horizontal,
         pigment,
         warmGlint: pigment === 3 || (pigment === 0 && rng() < 0.14),
-        finder: false,
       });
     }
   }
@@ -296,7 +246,7 @@ export function paintedQrSvg(url: string, margin = 4): string {
   }
 
   let shadowD = "";
-  const bodies = ["", "", "", ""];
+  const bodies = [finders, "", "", ""];
   let hiCoolD = "";
   let hiMidD = "";
   let hiWarmD = "";
@@ -323,11 +273,11 @@ export function paintedQrSvg(url: string, margin = 4): string {
       const ridge = `M${f(rx0)} ${f(ryTop)}Q${f((rx0 + rx1) * 0.5)} ${f(ryTop + (rng() - 0.5) * 0.05)} ${f(rx1)} ${f(ryTop)}`;
       if (s.warmGlint) hiWarmD += ridge;
       else hiCoolD += ridge;
-      if (len >= 2 || s.finder) {
+      if (len >= 2) {
         hiMidD += `M${f(rx0 + 0.08)} ${f(ryMid)}L${f(rx1 - 0.06)} ${f(ryMid + (rng() - 0.5) * 0.04)}`;
       }
       creaseD += `M${f(rx0 + 0.04)} ${f(ryBot)}L${f(x0 + s.gw - 0.12)} ${f(ryBot)}`;
-      if (!s.finder && len >= 3 && rng() < 0.65) {
+      if (len >= 3 && rng() < 0.65) {
         const tx1 = x0 + s.gw + 0.03;
         const tx0 = tx1 - (0.2 + rng() * 0.12);
         dryTailD += `M${f(tx0)} ${f(y0 + 0.26)}H${f(tx1)}M${f(tx0 + 0.04)} ${f(y0 + 0.74)}H${f(tx1 - 0.01)}`;
@@ -341,11 +291,11 @@ export function paintedQrSvg(url: string, margin = 4): string {
       const ridge = `M${f(rxLeft)} ${f(ry0)}Q${f(rxLeft + (rng() - 0.5) * 0.05)} ${f((ry0 + ry1) * 0.5)} ${f(rxLeft)} ${f(ry1)}`;
       if (s.warmGlint) hiWarmD += ridge;
       else hiCoolD += ridge;
-      if (len >= 2 || s.finder) {
+      if (len >= 2) {
         hiMidD += `M${f(rxMid)} ${f(ry0 + 0.08)}L${f(rxMid + (rng() - 0.5) * 0.04)} ${f(ry1 - 0.06)}`;
       }
       creaseD += `M${f(rxRight)} ${f(ry0 + 0.04)}L${f(rxRight)} ${f(y0 + s.gh - 0.12)}`;
-      if (!s.finder && len >= 3 && rng() < 0.65) {
+      if (len >= 3 && rng() < 0.65) {
         const ty1 = y0 + s.gh + 0.03;
         const ty0 = ty1 - (0.2 + rng() * 0.12);
         dryTailD += `M${f(x0 + 0.26)} ${f(ty0)}V${f(ty1)}M${f(x0 + 0.74)} ${f(ty0 + 0.04)}V${f(ty1 - 0.01)}`;

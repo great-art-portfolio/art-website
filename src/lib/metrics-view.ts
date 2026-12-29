@@ -1,4 +1,4 @@
-import { parseSlugHistory } from "./painting-edit";
+import { paintingAddresses } from "./painting-edit";
 
 type PaintingName = { slug: string; slugHistory?: string | undefined };
 
@@ -9,16 +9,14 @@ export function paintingViewCounts(
   paintings: readonly PaintingName[],
   views: readonly { slug: string; views: number }[],
 ): Map<string, number> {
-  const current = new Set(paintings.map((p) => p.slug));
-  const aliases = new Map<string, string | null>();
-  for (const p of paintings) {
-    for (const old of parseSlugHistory(p.slugHistory ?? "")) {
-      if (!current.has(old)) aliases.set(old, aliases.has(old) ? null : p.slug);
-    }
+  const owners = new Map<string, string>();
+  for (const { slug, aliases } of paintingAddresses(paintings)) {
+    owners.set(slug, slug);
+    for (const old of aliases) owners.set(old, slug);
   }
   const totals = new Map<string, number>();
   for (const { slug, views: count } of views) {
-    const owner = current.has(slug) ? slug : aliases.get(slug);
+    const owner = owners.get(slug);
     if (owner) totals.set(owner, (totals.get(owner) ?? 0) + count);
   }
   return totals;

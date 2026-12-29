@@ -61,19 +61,29 @@ export default defineConfig({
           const { paintings, languages } = JSON.parse(
             readFileSync(new URL("catalog.json", dir), "utf8"),
           );
+          const current = new Set(paintings.map((p) => p.slug));
           const labels = new Map();
-          for (const { labelPath, slug } of paintings) {
-            if (labels.has(labelPath))
-              throw new Error(`Duplicate printed label: ${labelPath}`);
-            labels.set(labelPath, `${labelPath} /paintings/${slug} 302`);
-            for (const code of languages) {
-              const path = `/${code}${labelPath}`;
-              labels.set(path, `${path} /${code}/paintings/${slug} 302`);
+          for (const prefix of ["", ...languages.map((code) => "/" + code)]) {
+            const gallery = (prefix || "/") + "#collection 302";
+            for (const { labelPath, slug, reusedSlugs } of paintings) {
+              const path = prefix + labelPath;
+              if (labels.has(path))
+                throw new Error(`Duplicate printed label: ${path}`);
+              labels.set(path, `${path} ${prefix}/paintings/${slug} 302`);
+              // When two paintings once shared this title and neither
+              // uses it today, a bookmark can't identify the right one.
+              for (const old of reusedSlugs) {
+                if (!current.has(old))
+                  fallback.add(`${prefix}/paintings/${old} ${gallery}`);
+              }
             }
+            // Exact matches come first. Keep retired cards useful without
+            // publishing the names or codes of private paintings.
+            fallback.add(`${prefix}/q/:label ${gallery}`);
           }
           writeFileSync(
             file,
-            rules + "\n" + [...fallback, ...labels.values()].join("\n") + "\n",
+            rules + "\n" + [...labels.values(), ...fallback].join("\n") + "\n",
           );
         },
       },

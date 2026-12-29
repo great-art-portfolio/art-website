@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { resolveDims, stemOf } from "../../src/lib/ar.ts";
 import {
   appendSlugHistory,
+  paintingAddresses,
   buildMarkdown,
   formatSlugHistory,
   isPublishDue,
@@ -330,6 +331,14 @@ describe("rename history", () => {
     assert.equal(parseSlugHistory(many).length, 10);
     assert.equal(appendSlugHistory("b, c", "a"), "a, b, c");
     assert.equal(appendSlugHistory("a, b", "b"), "b, a");
+    const links = paintingAddresses([
+      { slug: "rain", slugHistory: "spring, river, rain, snow" },
+      { slug: "snow", slugHistory: "river" },
+    ]);
+    assert.deepEqual(links[0].aliases, ["spring"]);
+    assert.deepEqual(links[0].reusedSlugs, ["river", "snow"]);
+    assert.deepEqual(links[1].aliases, []);
+    assert.deepEqual(links[1].reusedSlugs, ["river"]);
   });
 
   it("round-trips through patch and parse", () => {

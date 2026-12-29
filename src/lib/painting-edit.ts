@@ -302,6 +302,31 @@ export function parseSlugHistory(raw: string): string[] {
   return out;
 }
 
+/** Current titles own their URLs. A former title belongs to a painting only
+ * when no other work has used it. Keep the ambiguous names for matching
+ * old inquiries, never to choose a painting by collection order. */
+export function paintingAddresses<
+  T extends { slug: string; slugHistory?: string | undefined },
+>(paintings: readonly T[]) {
+  const claimed = new Set(paintings.map((p) => p.slug));
+  const reused = new Set<string>();
+  const rows = paintings.map((p) => {
+    const history = parseSlugHistory(p.slugHistory ?? "").filter(
+      (name) => name !== p.slug,
+    );
+    for (const old of history) {
+      if (claimed.has(old)) reused.add(old);
+      claimed.add(old);
+    }
+    return { p, history };
+  });
+  return rows.map(({ p, history }) => ({
+    ...p,
+    aliases: history.filter((name) => !reused.has(name)),
+    reusedSlugs: history.filter((name) => reused.has(name)),
+  }));
+}
+
 export function formatSlugHistory(slugs: string[]): string {
   return parseSlugHistory(slugs.join(", ")).join(", ");
 }

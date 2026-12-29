@@ -24,7 +24,9 @@ it("keeps printed links and favourites with their upload when a filename is reus
 
 async function scanRasterSvg(svg, px, bg = "#ffffff") {
   const pad = 20;
-  const { data, info } = await sharp(Buffer.from(svg))
+  const { data, info } = await sharp(Buffer.from(svg), {
+    density: Math.max(72, Math.round((px * 72) / 240)),
+  })
     .resize(px, px, { kernel: sharp.kernel.lanczos3 })
     .extend({ top: pad, bottom: pad, left: pad, right: pad, background: bg })
     .ensureAlpha()
@@ -77,6 +79,11 @@ for (const [style, render] of [
         await scanRasterSvg(svg, 240),
         expected ?? url,
         `print: ${url}`,
+      );
+      assert.equal(
+        await scanRasterSvg(svg, 600),
+        expected ?? url,
+        `enlarged: ${url}`,
       );
       assert.equal(
         await scanRasterSvg(svg, 112, "#171512"),
