@@ -368,7 +368,8 @@ export function createForm(
         snap.upload = state.upload;
         if (
           media &&
-          (pendingMedia?.submittedPhoto || state.photo === photos.photoGen)
+          (pendingMedia?.submittedPhoto ||
+            state.photo === photos.backupGeneration)
         )
           snap.submittedPhoto = true;
         if (
@@ -631,7 +632,7 @@ export function createForm(
   void prunePhotos().catch(() => {
     // Private browsing may block storage. Warn only when she picks a photo.
   });
-  photos.onChange(() => void backupPhotos());
+  photos.onChange(backupPhotos);
   details.onChange(backupPhotos);
 
   refreshPreview();

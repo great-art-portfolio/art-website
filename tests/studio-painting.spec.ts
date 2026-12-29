@@ -1746,6 +1746,16 @@ test("edit room replace swaps the framed photo", async ({ page }) => {
     "Choose a photo again before saving",
   );
   await expect(page).toHaveURL(/paintings\/first-thaw$/);
+  // Backing up another change after the failed pick must retain the
+  // readable replacement, never the corrupt file or the original build.
+  await page
+    .locator("#de-detail-files")
+    .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  await page.reload();
+  await expect(frame).toHaveAttribute("src", /^blob:/);
+  await expect(frame).toHaveAttribute("width", "2122");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
 });
 
 test("preview shows the buyer page with the inquiry switched off", async ({

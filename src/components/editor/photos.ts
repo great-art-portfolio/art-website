@@ -19,7 +19,10 @@ export function createPhotos(
   clearShareStatus: () => void,
 ) {
   const wall = createWallPreview();
-  let changed: (() => void) | undefined;
+  let changed: (() => Promise<void>) | undefined;
+  // Only a decoded original can replace the backup, even when a
+  // close-up changes while the next file is still being read.
+  let recoverable: { image: MainPhoto; gen: number } | undefined;
   let source: Blob | null = null;
   let loadedImage: HTMLImageElement | null = null;
   let preparedBlob: Blob | null = null;
@@ -66,7 +69,7 @@ export function createPhotos(
     }
     // Neither the helper nor a failed replacement should use the last JPEG.
     preparedBlob = null;
-    if (!recovered) changed?.();
+    if (recovered) recoverable = { image: recovered, gen };
     const done = renderPhoto(gen).then(
       () => {
         if (gen === photoGen) photo = { kind: "ready" };
@@ -86,11 +89,18 @@ export function createPhotos(
     const img = loadedImage ?? (source && (await loadImageFile(source)));
     if (gen !== photoGen || img === null) return;
     loadedImage = img;
+    // Keep her crop and tone even if the page closes during export.
+    let backup: Promise<void> | undefined;
+    if (source && gen !== recoverable?.gen) {
+      recoverable = { image: { source, rotation, fix }, gen };
+      backup = changed?.();
+    }
     const { widthIn, heightIn } = readDims();
     const prepared = await prepareImage(img, rotation, fix, {
       widthIn,
       heightIn,
     });
+    await backup;
     if (gen !== photoGen) {
       URL.revokeObjectURL(prepared.previewUrl);
       return;
@@ -313,11 +323,14 @@ export function createPhotos(
     { once: true },
   );
   return {
-    onChange(callback: () => void) {
+    onChange(callback: () => Promise<void>) {
       changed = callback;
     },
     snapshot(): MainPhoto | null {
-      return source && photoGen > 0 ? { source, rotation, fix } : null;
+      return recoverable?.image ?? null;
+    },
+    get backupGeneration() {
+      return recoverable?.gen;
     },
     restore(saved: MainPhoto) {
       if (

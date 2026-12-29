@@ -65,7 +65,6 @@ export function createSession(
       setStatus("Wait for the extra photos to finish, then try again.", true);
       return;
     }
-    const save = beginSave();
     // Don't accept edits that the in-flight commit cannot include. Leave
     // the busy button focusable and restore only previously enabled fields.
     // The close-ups may finish loading and render new controls during
@@ -85,10 +84,10 @@ export function createSession(
     try {
       // Trash acts on the saved file, even if a replacement failed to load.
       if ((id === "de-del" || (await photos.photoSettled())) && btn.isConnected)
-        await run(save);
+        await run(beginSave());
     } catch (err) {
       if (!(err instanceof PracticeStorageError)) throw err;
-      save.status(err.message, true);
+      if (main.isConnected) setStatus(err.message, true);
     } finally {
       // A successful save in a second tab may have cleared this room's
       // backup while we waited for the response.
