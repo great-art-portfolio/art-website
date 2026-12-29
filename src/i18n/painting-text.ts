@@ -100,7 +100,10 @@ export function missingLocales(
 /** "src/content/paintings/IMG_5667.md" → its translation file. */
 export function translationPath(mdPath: string): string {
   const stem = (mdPath.split("/").pop() ?? "").replace(/\.md$/i, "");
-  return `src/content/translations/${stem}.json`;
+  // The banner owns announcement.json. Keep the .md suffix for that
+  // painting (and any legacy filenames that would collide with it).
+  const name = /^announcement(?:\.md)*$/i.test(stem) ? `${stem}.md` : stem;
+  return `src/content/translations/${name}.json`;
 }
 
 /** The banner's translations live in one file too, with `title` holding

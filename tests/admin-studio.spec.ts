@@ -26,6 +26,7 @@ async function stubPaintingFiles(
   page: Page,
   initial: Record<string, string> = paintingFiles,
 ): Promise<{
+  files: Record<string, string>;
   commits: () => Array<{ message: string; blobs: string[] }>;
   destroys: () => Array<{ message: string; paths: string[] }>;
 }> {
@@ -81,7 +82,7 @@ async function stubPaintingFiles(
   await page.route("**/api/analytics*", async (route) =>
     route.fulfill({ json: { views: [], unconfigured: false } }),
   );
-  return { commits: () => commits, destroys: () => destroys };
+  return { files, commits: () => commits, destroys: () => destroys };
 }
 
 /** Minimal stub frontmatter. `extra` appends lines such as trash flags. */
@@ -258,6 +259,31 @@ test("a rejected reorder rolls back before the next move", async ({ page }) => {
   expect(commits()[0]?.blobs).toHaveLength(2);
 });
 
+test("a stale drag reloads the other tab's order without writing duplicate positions", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const titles = ["Apple", "Birch", "Cedar", "Dawn"];
+  const ordered = (names: string[]) =>
+    Object.fromEntries(
+      names.map((name, i) => [name + ".md", stubMd(name, `order: ${i}\n`)]),
+    );
+  const { files, commits } = await stubPaintingFiles(page, ordered(titles));
+  await page.goto("/admin");
+  const cards = page.locator('[data-group="available"] .row-card');
+  await expect(cards.locator(".row-title")).toHaveText(titles);
+  const newer = ["Dawn", "Apple", "Birch", "Cedar"];
+  Object.assign(files, ordered(newer));
+  await cards.nth(2).dragTo(cards.nth(1), { targetPosition: { x: 4, y: 4 } });
+  await expect(page.locator("#admin-status")).toContainText(
+    "Check the updated order",
+  );
+  await expect(cards.locator(".row-title")).toHaveText(newer);
+  expect(commits()).toHaveLength(0);
+});
+
 test("failed and partial translations retry the missing languages next visit", async ({
   page,
 }) => {
@@ -350,6 +376,30 @@ async function confirmDeletion(page: Page) {
   await expect(yes).toBeEnabled();
   await yes.click();
 }
+
+test("an open trash confirmation cannot remove a newly published draft", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const { files, commits } = await stubPaintingFiles(page, {
+    "study.md": stubMd("Study", "draft: true\n"),
+  });
+  await page.clock.install();
+  await page.goto("/admin");
+  await page.locator('.row-del[data-slug="study"]').click();
+  await expect(page.locator("#row-confirm-body")).toContainText("Study");
+  files["study.md"] = stubMd("Winter");
+  await confirmDeletion(page);
+  await expect(page.locator("#admin-status")).toContainText(
+    "Nothing was moved to trash",
+  );
+  await expect(page.locator('[data-group="available"] .row-title')).toHaveText(
+    "Winter",
+  );
+  expect(commits()).toHaveLength(0);
+});
 
 test("delete moves to trash, restore brings it back, purge destroys", async ({
   browser,

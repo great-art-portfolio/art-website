@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { onRequestGet, onRequestPost } from "../../functions/api/notify.ts";
+import { onRequestGet as paintingImage } from "../../functions/api/painting-image.ts";
 
 /** The studio's email to her list: the standard publish alert, or the
  * Email page's own subject and body. */
@@ -72,6 +73,7 @@ describe("POST /api/notify with a mailing list", () => {
   const release = { email: true, announcementId: "release" };
   const entry = {
     slug: "prairie-moon",
+    labelPath: "/q/1234567890abcdef",
     title: "Prairie Moon",
     priceCents: 14000,
     sold: false,
@@ -147,6 +149,7 @@ describe("POST /api/notify with a mailing list", () => {
     for (const e of [
       mailEnv([]),
       mailEnv([{ ...entry, announcementId: "older" }]),
+      mailEnv([{ ...entry, labelPath: undefined }]),
       mailEnv([entry], 404),
       mailEnv([{ ...entry, priceCents: 20000 }]),
     ]) {
@@ -219,9 +222,38 @@ describe("POST /api/notify with a mailing list", () => {
     assert.equal(sent.length, 1);
     assert.equal("scheduled_at" in sent[0], false);
     assert.equal(sent[0].subject, "New painting: Prairie Moon");
-    assert.match(sent[0].html, /api\/painting-image\?slug=prairie-moon/);
     assert.match(sent[0].html, /\$140 CAD/);
-    assert.match(sent[0].text, /barbart\.ca\/paintings\/prairie-moon/);
+    assert.match(sent[0].text, /barbart\.ca\/q\/1234567890abcdef/);
+    assert.ok(
+      sent[0].html.includes('href="https://barbart.ca/q/1234567890abcdef"'),
+    );
+    const image = sent[0].html.match(/<img src="([^"]+)"/)[1];
+    const renamed = { ...entry, slug: "night-sky", reusedSlugs: [entry.slug] };
+    const replacement = {
+      ...entry,
+      labelPath: "/q/abcdef1234567890",
+      image: "/other.jpg",
+    };
+    const photo = (url, paintings) =>
+      paintingImage({
+        request: new Request(url),
+        env: {
+          ASSETS: {
+            fetch: async (req) =>
+              req.url.endsWith("/catalog.json")
+                ? Response.json({ paintings })
+                : new Response(new URL(req.url).pathname),
+          },
+        },
+      });
+    assert.equal(
+      await (await photo(image, [replacement, renamed])).text(),
+      entry.image,
+    );
+    assert.equal((await photo(image, [replacement])).status, 404);
+    const legacy = "https://barbart.ca/api/painting-image?slug=prairie-moon";
+    assert.equal((await photo(legacy, [replacement, renamed])).status, 404);
+    assert.equal(await (await photo(legacy, [entry])).text(), entry.image);
   });
 
   it("releases a painting claim only after a definite failure and delivers once on retry", async () => {

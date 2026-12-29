@@ -1,4 +1,5 @@
 import type { PracticePainting } from "../../lib/practice";
+import { dollarsToCents } from "../../lib/money";
 import {
   isPublishDue,
   measurement,
@@ -39,13 +40,9 @@ export function validSchedule(date: string): boolean {
 
 export function readFields(): FieldSet | null {
   const title = $("de-title").value.trim();
-  const price = Number($("de-price").value);
-  // At least a cent: the price is saved to two decimals, and $0.00 fails
-  // the content schema and the build.
-  if (
-    title === "" ||
-    !(Number.isFinite(price) && Math.round(price * 100) >= 1)
-  ) {
+  // Commit the same whole cents the artist saw in the preview.
+  const cents = dollarsToCents(Number($("de-price").value));
+  if (title === "" || cents === null) {
     setStatus("Title and a valid price are required.", true);
     return null;
   }
@@ -64,7 +61,7 @@ export function readFields(): FieldSet | null {
   }
   return {
     title,
-    price,
+    price: cents / 100,
     alt: $("de-alt").value.trim(),
     description: $("de-desc").value.trim(),
     medium: $("de-medium").value.trim(),

@@ -417,6 +417,7 @@ export function segmentBroadcastEmail(
 /** One painting, as the new-painting email shows it. */
 export interface PaintingAlert {
   slug: string;
+  labelPath: string;
   title: string;
   priceCents: number;
   sold: boolean;
@@ -467,8 +468,8 @@ export function paintingAlertEmail(
   site: string,
   p: PaintingAlert,
 ): BroadcastMail {
-  const page = `${site}/paintings/${p.slug}`;
-  const image = `${site}/api/painting-image?slug=${encodeURIComponent(p.slug)}`;
+  const page = site + p.labelPath;
+  const image = `${site}/api/painting-image?label=${encodeURIComponent(p.labelPath)}`;
   const facts = [
     p.sold ? "Sold" : formatPriceCAD(p.priceCents),
     p.medium,

@@ -53,7 +53,8 @@ export interface LocalPainting {
   /** trashedAt is "YYYY-MM-DD", or "" when never trashed. */
   trash: boolean;
   trashedAt: string;
-  trashSnapshot?: string;
+  /** Saved Markdown at the time the row was displayed. */
+  snapshot?: string;
   building?: boolean;
   image: string;
   alt: string;
@@ -447,19 +448,36 @@ async function persistOrder(
       );
       return;
     }
+    // Every slot matters, including ones the drag didn't touch. Another
+    // tab may have moved one of those paintings into a slot we're taking.
+    // Check the displayed order before merging any unrelated edits.
+    const changed =
+      "The gallery changed in another tab. Check the updated order and try again.";
+    const checked = await Promise.all(
+      slugs.map(async (slug, i) => {
+        const row = bySlug.get(slug);
+        if (!row?.mdPath) throw new Error(changed);
+        const content = await api.getPaintingFile(row.mdPath);
+        if (content === null) throw new Error(changed);
+        const latest = requireSamePainting(
+          parsePainting(content),
+          row.uploadId,
+        );
+        if (
+          latest.order !== row.order ||
+          latest.title !== row.title ||
+          latest.sold !== row.sold ||
+          latest.trash ||
+          latest.draft
+        )
+          throw new Error(changed);
+        return { row, content, i };
+      }),
+    );
     const files: Array<{ path: string; blob: string }> = [];
     const expected: Record<string, string> = {};
-    for (const [i, slug] of slugs.entries()) {
-      const row = bySlug.get(slug);
-      if (row === undefined || row.order === i) continue;
-      if (row.mdPath === "") {
-        throw new Error("Couldn't find this painting's file.");
-      }
-      const content = await api.getPaintingFile(row.mdPath);
-      if (content === null) {
-        throw new Error(`Couldn't load "${row.title}".`);
-      }
-      requireSamePainting(parsePainting(content), row.uploadId);
+    for (const { row, content, i } of checked) {
+      if (row.order === i) continue;
       expected[row.mdPath] = content;
       files.push({ path: row.mdPath, blob: setOrder(content, i) });
     }
@@ -471,9 +489,10 @@ async function persistOrder(
     if (!list?.isConnected) return;
     // Update rows locally. Re-reading from the API can briefly return the
     // old order.
-    for (const [i, slug] of slugs.entries()) {
-      const row = bySlug.get(slug);
-      if (row !== undefined) row.order = i;
+    for (const { row, i } of checked) {
+      if (row.order === i) continue;
+      row.order = i;
+      if (row.snapshot) row.snapshot = setOrder(row.snapshot, i);
     }
     renderRows(lastRenderedRows);
     setStatus(`${kind} order saved — live in a few minutes.`);
@@ -599,7 +618,7 @@ async function refreshCollection(cleanup = true): Promise<void> {
       publishOn: p.publishOn,
       trash: p.trash,
       trashedAt: p.trashedAt,
-      ...(p.trash ? { trashSnapshot: content } : {}),
+      snapshot: content,
       image:
         builtPages.get(mdPath)?.uploadId === p.uploadId
           ? (builtPages.get(mdPath)?.image ?? "")
@@ -719,6 +738,7 @@ onStudioPage("edit-list", () => {
   // Clear stale module caches so ClientRouter swaps never leave pre-edit SSR
   // rows or old practice state onscreen when returning to the dashboard.
   lastRowsKey = null;
+  lastRenderedRows = [];
   builtPages = null;
   localRows = null;
   // Clear any tooltip left from the previous page.

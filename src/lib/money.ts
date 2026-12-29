@@ -1,7 +1,15 @@
-/** Prices are integer cents in the API and storage. */
+// Decimal rounding handles half cents such as 1.005 before conversion
+// to integer cents. Binary multiplication alone can round them down.
+const decimalPrice = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 export function dollarsToCents(dollars: number): number | null {
   if (!Number.isFinite(dollars) || dollars <= 0) return null;
-  return Math.round(dollars * 100);
+  const cents = Number(decimalPrice.format(dollars).replace(".", ""));
+  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 }
 
 /** "$140 CAD": the painting page and share text, where the currency

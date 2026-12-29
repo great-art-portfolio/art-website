@@ -591,6 +591,8 @@ test("publishing saves detail photos and translations and queues a single announ
     });
   });
   const commits = await prepareDraft(page, "Channel Check");
+  await page.locator("#de-price").fill("125.005");
+  await expect(page.locator("#pv-price")).toHaveText("$125.01 CAD");
   const photo = (name: string) => ({
     name,
     mimeType: "image/jpeg",
@@ -633,6 +635,7 @@ test("publishing saves detail photos and translations and queues a single announ
       /^src\/content\/paintings\/detail-[a-f0-9-]+\.jpg$/,
     );
   const md = committedText(commit, "src/content/paintings/channel-check.md");
+  expect(md).toContain("price: 125.01");
   expect(postedNotify).toBeNull();
   expect(md).toMatch(/^announcementId: "[a-f0-9-]+"$/m);
   // Estimated dimensions from the preview must never become real measurements.
@@ -851,6 +854,51 @@ test("a corrected retry edits the original publication and keeps its single anno
   expect(saved.match(/^announcementId: .+$/gm)).toEqual([announcement]);
   expect(saved.match(/^detailPhotos: .+$/gm)).toEqual([detail]);
   expect(writes[2]?.files.some((f) => f.path.endsWith(".jpg"))).toBe(false);
+});
+
+test("a recovered email choice does not undo a later opt-out on a price edit", async ({
+  page,
+}) => {
+  const path = "src/content/paintings/hidden-study.md";
+  let current = paintingFiles["hidden-study.md"]!.replace(
+    "draft: true",
+    'draft: true\npublishOn: "2999-04-01"',
+  );
+  let writes = 0;
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await page.route("**/api/translate", (r) =>
+    r.fulfill({ json: { langs: {} } }),
+  );
+  await page.route("**/api/commit*", (r) => {
+    const req = r.request();
+    if (req.method() === "GET")
+      return r.fulfill({ json: { content: current } });
+    if (req.method() === "PUT") return r.fulfill({ json: { files: [] } });
+    current = committedText(req.postDataJSON(), path);
+    if (++writes === 1) return r.abort();
+    return r.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+  });
+  await page.goto("/admin/paintings/hidden-study");
+  const email = page.locator("#de-notify-email");
+  const save = page.locator("#de-save");
+  await expect(page.locator("#de-publish-on")).toHaveValue("2999-04-01");
+  await email.check();
+  await save.click();
+  await expect.poll(() => writes).toBe(1);
+  await expect(email).toBeEnabled();
+  expect(current).toContain('alertOnPublish: "email"');
+  await page.reload();
+  await expect(email).toBeChecked();
+  await expect(email).toHaveJSProperty("defaultChecked", true);
+  current = current.replace(/^alertOnPublish:.*\n/m, "");
+  await page.locator("#de-price").fill("250");
+  await save.click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(current).toContain("price: 250.00");
+  expect(current).toContain('publishOn: "2999-04-01"');
+  expect(current).not.toContain("alertOnPublish");
 });
 
 test("a failed scheduled save restores her unchecked email choice and cannot publish from Trash", async ({

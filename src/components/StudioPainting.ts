@@ -2,7 +2,6 @@
  * editor matches the buyer page. Saving commits the .md, photo, and AR
  * models. Local dev without a token uses the practice overlay. */
 import { api } from "../lib/api";
-import { setTrash, todayKey } from "../lib/painting-edit";
 import { $, maybe, studioMode } from "../lib/dom";
 import { errorMessage } from "../lib/errors";
 import { practiceDelete } from "../lib/practice";
@@ -83,6 +82,8 @@ function initStudio(): void {
   const detailsBox = main.querySelector("fieldset#de-details");
   if (detailsBox instanceof HTMLFieldSetElement) detailsBox.disabled = true;
   const basePromise = loadEditBaseResult(mdPath, uploadId);
+  const deleteButton = $("de-del");
+  deleteButton.disabled = true;
   photos.initPhotoFix(async () => {
     const res = await basePromise;
     if (!res.ok) return null;
@@ -93,6 +94,17 @@ function initStudio(): void {
     if (!main.isConnected) return;
     if (baseRes.ok) {
       form.refreshSavedFields(baseRes.parsed);
+      if (!baseRes.parsed.trash && baseRes.parsed.draft === draft) {
+        deleteButton.disabled = false;
+        wireDelete("de-del", baseRes.parsed.title, async () => {
+          const save = beginSave();
+          if (await useOverlayMode()) return practiceTrash();
+          await api.moveToTrash(mdPath, baseRes.content);
+          save.finish(
+            `Moved "${baseRes.parsed.title}" to trash — 30 days to change your mind.`,
+          );
+        });
+      }
       void details.refresh(baseRes.parsed.detailPhotos ?? []).then((ready) => {
         if (ready && detailsBox instanceof HTMLFieldSetElement)
           detailsBox.disabled = false;
@@ -109,6 +121,8 @@ function initStudio(): void {
     const practice = await useOverlayMode();
     if (!main.isConnected) return;
     if (practice) {
+      deleteButton.disabled = false;
+      wireDelete("de-del", main.dataset.title ?? "", practiceTrash);
       suggestions.initSuggest(photos);
       if (detailsBox instanceof HTMLFieldSetElement)
         detailsBox.disabled = false;
@@ -151,36 +165,13 @@ function initStudio(): void {
           ),
       ),
   );
-  wireDelete(
-    "de-del",
-    () => $("de-title").value.trim(),
-    async () => {
-      const save = beginSave();
-      if (await useOverlayMode()) {
-        practiceDelete(slug);
-        save.finish(
-          "Deleted from this tab's practice list — the real file is untouched.",
-        );
-        return;
-      }
-      // The latest copy, so trash (and a later restore) keeps every save.
-      const baseRes = await loadEditBaseResult(mdPath, uploadId);
-      if (!baseRes.ok) {
-        if (baseRes.err !== null) throw baseRes.err;
-        throw new Error("Couldn't load this painting's file.");
-      }
-      const { parsed } = baseRes;
-      await api.commitFiles(
-        `Move to trash: ${parsed.title}`,
-        [{ path: mdPath, blob: setTrash(baseRes.content, true, todayKey()) }],
-        [],
-        { [mdPath]: baseRes.content },
-      );
-      save.finish(
-        `Moved "${parsed.title}" to trash — 30 days to change your mind.`,
-      );
-    },
-  );
+  async function practiceTrash() {
+    const save = beginSave();
+    practiceDelete(slug);
+    save.finish(
+      "Deleted from this tab's practice list — the real file is untouched.",
+    );
+  }
 }
 
 // Flush typing before a swap replaces the form or the phone suspends us.

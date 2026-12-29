@@ -13,7 +13,7 @@ import {
   type BroadcastResult,
   type PaintingAlert,
 } from "../_lib/notify";
-import { parseCatalog } from "../_lib/validation";
+import { LABEL_PATH, parseCatalog } from "../_lib/validation";
 import { parsePainting } from "../../src/lib/painting-edit";
 import { slugifyTitle } from "../../src/lib/site";
 
@@ -57,7 +57,12 @@ async function paintingFor(
   const entry = parseCatalog(await res.json()).find(
     (p) => p.announcementId === id,
   );
-  if (!entry || !entry.image || !PAINTING_FILE.test(entry.file))
+  if (
+    !entry?.labelPath ||
+    !LABEL_PATH.test(entry.labelPath) ||
+    !entry.image ||
+    !PAINTING_FILE.test(entry.file)
+  )
     return waiting();
   const page = await env.ASSETS.fetch(
     new Request(origin + "/paintings/" + entry.slug),
@@ -85,6 +90,7 @@ async function paintingFor(
   };
   return {
     slug: entry.slug,
+    labelPath: entry.labelPath,
     title: parsed.title,
     priceCents: Math.round((num(parsed.price) ?? 0) * 100),
     sold: parsed.sold,

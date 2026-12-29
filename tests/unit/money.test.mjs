@@ -10,6 +10,9 @@ describe("dollarsToCents", () => {
   it("converts dollars to integer cents", () => {
     assert.equal(dollarsToCents(140), 14000);
     assert.equal(dollarsToCents(19.99), 1999);
+    assert.equal(dollarsToCents(125.005), 12501);
+    assert.equal(dollarsToCents(1.005), 101);
+    assert.equal(dollarsToCents(0.004), null);
   });
 
   it("rejects zero, negative, and non-finite prices", () => {

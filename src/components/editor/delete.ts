@@ -6,7 +6,7 @@ import { editorStatus as setStatus } from "../studio/common";
  * disabled for 3.5 seconds so the warning gets read. */
 export function wireDelete(
   btnId: string,
-  getTitle: () => string,
+  title: string,
   doDelete: () => Promise<void>,
 ): void {
   // The id is a parameter, not a literal, so narrow by element type.
@@ -29,7 +29,7 @@ export function wireDelete(
   const open = () => {
     if (body !== null) {
       body.textContent =
-        `This removes "${getTitle()}" from the site. ` +
+        `This removes "${title}" from the site. ` +
         `Anything in trash restores in one tap, for 30 days.`;
     }
     overlay.hidden = false;
@@ -74,7 +74,7 @@ export function wireDelete(
     }
     overlay.hidden = true;
     btn.disabled = true;
-    setStatus(`Moving "${getTitle()}" to trash…`);
+    setStatus(`Moving "${title}" to trash…`);
     void doDelete().catch((err: unknown) => {
       btn.disabled = false;
       if (btn.isConnected) setStatus(errorMessage(err), true);

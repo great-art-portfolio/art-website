@@ -77,14 +77,15 @@ export function createForm(
       }
     | { kind: "leaving" };
   let state: FormState = { kind: "editing" };
-  /** The "On publish, also email my list" box. */
-  let emailEdited = false;
+  const email = maybe("de-notify-email");
+  let restoredEmail:
+    { key: string; raw: string; backup: RoomBackup } | undefined;
   let dateEdited = false;
 
-  function alertChoice(latest = ""): AlertChoice {
-    return emailEdited
-      ? { email: maybe("de-notify-email")?.checked ?? false }
-      : parseAlerts(latest);
+  function alertChoice(latest?: string): AlertChoice {
+    if (latest !== undefined && (!email || !edited("de-notify-email")))
+      return parseAlerts(latest);
+    return { email: email?.checked ?? false };
   }
 
   /** Autosaves form input so it survives a refresh or crash. Photos aren't
@@ -103,10 +104,11 @@ export function createForm(
       if (!input || !edited(id)) return [];
       return [{ field, id, input, value: input.value }];
     });
-    const sold = $("de-sold");
-    const sentSold = edited("de-sold") ? sold.checked : undefined;
+    const checks = [$("de-sold"), email].flatMap((input) =>
+      input && edited(input.id) ? [{ input, checked: input.checked }] : [],
+    );
     submitted = new Set(inputs.map(({ id }) => id));
-    if (sentSold !== undefined) submitted.add("de-sold");
+    for (const { input } of checks) submitted.add(input.id);
 
     // Only advance the defaults we actually submitted. Untouched fields
     // may have been merged from another tab or a sale.
@@ -117,10 +119,10 @@ export function createForm(
         if (input.value !== current) input.value = current;
         if (originals) delete originals[field];
       }
-      if (sentSold !== undefined) {
-        const current = sold.checked;
-        sold.defaultChecked = sentSold;
-        sold.checked = current;
+      for (const { input, checked } of checks) {
+        const current = input.checked;
+        input.defaultChecked = checked;
+        input.checked = current;
       }
       submitted.clear();
     };
@@ -170,13 +172,32 @@ export function createForm(
       }
       if (input.defaultValue !== value) input.defaultValue = value;
     }
-    const sold = $("de-sold");
-    const checked = edited("de-sold") ? sold.checked : fresh.sold;
-    sold.defaultChecked = fresh.sold;
-    sold.checked = checked;
-    const email = maybe("de-notify-email");
-    if (email && !emailEdited)
-      email.checked = parseAlerts(fresh.alertOnPublish).email;
+    // A restored choice that already landed is no longer an edit. A
+    // price-only save must then keep any newer choice from another tab.
+    for (const [input, saved] of [
+      [$("de-sold"), fresh.sold],
+      [email, parseAlerts(fresh.alertOnPublish).email],
+    ] as const) {
+      if (!input) continue;
+      const checked = edited(input.id) ? input.checked : saved;
+      input.defaultChecked = saved;
+      input.checked = checked;
+    }
+    // Don't replay an acknowledged choice on a second reload. Leave any
+    // newer backup (including another tab's) and other unsaved fields alone.
+    if (restoredEmail && restoredEmail.backup.email === email?.defaultChecked) {
+      const { key, raw, backup } = restoredEmail;
+      delete backup.email;
+      for (const store of ["sessionStorage", "localStorage"] as const) {
+        try {
+          if (window[store].getItem(key) === raw)
+            window[store].setItem(key, JSON.stringify(backup));
+        } catch {
+          // Storage may be blocked. The in-memory baseline still applies.
+        }
+      }
+    }
+    restoredEmail = undefined;
     refreshPreview();
   }
 
@@ -248,7 +269,8 @@ export function createForm(
       }
       if (edited("de-sold") || submitted.has("de-sold"))
         snap.sold = $("de-sold").checked;
-      if (emailEdited) snap.email = alertChoice().email;
+      if (email && (edited(email.id) || submitted.has(email.id)))
+        snap.email = email.checked;
       // A tab keeps its own draft through a reload, even if another tab
       // saves the same painting. The shared copy is for crash recovery.
       const raw = JSON.stringify(snap);
@@ -349,10 +371,12 @@ export function createForm(
       sold.defaultChecked = !next.sold;
       sold.checked = next.sold;
     }
-    const email = maybe("de-notify-email");
     if (email !== null && next.email !== undefined) {
+      if (studioMode(main) === "edit") {
+        restoredEmail = { key, raw, backup: next };
+        email.defaultChecked = !next.email;
+      }
       email.checked = next.email;
-      emailEdited = true;
     }
     refreshPreview();
   }
@@ -361,10 +385,7 @@ export function createForm(
   const schedule = maybe("de-publish-on");
   if (schedule) schedule.min = todayKey(new Date(Date.now() + 86_400_000));
   restoreAutosave();
-  maybe("de-notify-email")?.addEventListener("change", () => {
-    emailEdited = true;
-    saveBackup();
-  });
+  email?.addEventListener("change", saveBackup);
   for (const id of [
     ...backupTextFields.map((field) => fieldsByKey[field].id),
     "de-sold",

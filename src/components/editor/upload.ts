@@ -202,13 +202,7 @@ export async function saveNew(
   if (!save.active) return;
   if (practiceMode) {
     const slug = slugifyTitle(fields.title);
-    practiceUpsert(
-      practicePainting(
-        slug,
-        { ...fields, price: Math.round(fields.price * 100) / 100 },
-        draft,
-      ),
-    );
+    practiceUpsert(practicePainting(slug, fields, draft));
     save.finish(
       draft
         ? `Draft "${fields.title}" kept in this tab's practice list — publish it on the live site.`

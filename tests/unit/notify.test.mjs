@@ -50,6 +50,7 @@ it("limits custom broadcast copy and fills in only the missing field", () => {
 describe("paintingAlertEmail", () => {
   const painting = {
     slug: "prairie-moon",
+    labelPath: "/q/1234567890abcdef",
     title: "Prairie <Moon>",
     priceCents: 14000,
     sold: false,
@@ -68,13 +69,11 @@ describe("paintingAlertEmail", () => {
     );
     assert.equal(subject, "New painting: Prairie <Moon>");
     assert.ok(text.includes("$140 CAD · Acrylic on canvas · 24 × 36 in"));
-    assert.ok(
-      text.includes("See it: https://barbart.ca/paintings/prairie-moon"),
-    );
+    assert.ok(text.includes("See it: https://barbart.ca/q/1234567890abcdef"));
     assert.ok(text.includes("{{{RESEND_UNSUBSCRIBE_URL}}}"));
     assert.ok(
       html.includes(
-        'src="https://barbart.ca/api/painting-image?slug=prairie-moon"',
+        'src="https://barbart.ca/api/painting-image?label=%2Fq%2F1234567890abcdef"',
       ),
     );
     assert.ok(html.includes("Prairie &lt;Moon&gt;"));

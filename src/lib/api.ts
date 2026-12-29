@@ -19,7 +19,7 @@ import {
 } from "./schemas";
 import { commitBatches, MAX_FILES } from "./commit-batches";
 import type { SiteMetrics } from "./schemas";
-import { parsePainting } from "./painting-edit";
+import { parsePainting, setTrash, todayKey } from "./painting-edit";
 import { slugifyTitle } from "./site";
 import type { OtherLocale } from "../i18n/locales";
 import {
@@ -261,6 +261,30 @@ export const api = {
         }),
       });
     }
+  },
+  /** The confirmation belongs to the saved version she saw. A new read
+   * may detect a change, but cannot authorize trashing the newer version. */
+  async moveToTrash(
+    mdPath: string,
+    snapshot: string | undefined,
+  ): Promise<void> {
+    const painting = snapshot ? parsePainting(snapshot) : null;
+    if (
+      !mdPath ||
+      !snapshot ||
+      !painting ||
+      painting.trash ||
+      (await api.getPaintingFile(mdPath)) !== snapshot
+    )
+      throw new Error(
+        "This painting changed. Nothing was moved to trash. Reopen it from the collection to check the latest version.",
+      );
+    await api.commitFiles(
+      `Move to trash: ${painting.title}`,
+      [{ path: mdPath, blob: setTrash(snapshot, true, todayKey()) }],
+      [],
+      { [mdPath]: snapshot },
+    );
   },
   /** Keep each painting and all its assets in one conditional commit.
    * Limit the number of GitHub reads per request as well as the file count. */

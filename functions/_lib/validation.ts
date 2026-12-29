@@ -54,6 +54,9 @@ export function parseCommitBody(raw: unknown): CommitBody | null {
   };
 }
 
+/** Permanent addresses shared by printed labels and painting emails. */
+export const LABEL_PATH = /^\/q\/[a-f0-9]{16}$/;
+
 /** /catalog.json, built from the paintings collection. Malformed rows are
  * dropped, so a bad entry can't be bought. */
 const catalogItemSchema = z.object({

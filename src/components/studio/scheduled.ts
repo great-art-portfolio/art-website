@@ -70,7 +70,8 @@ export async function publishDueRows(
         : `Published ${flipped.size} scheduled paintings — live in a few minutes.${sent}`,
     );
   }
-  return rows.map((r) =>
-    flipped.has(r.mdPath) ? { ...r, draft: false, publishOn: "" } : r,
-  );
+  return rows.map((r) => {
+    const snapshot = flipped.get(r.mdPath);
+    return snapshot ? { ...r, snapshot, draft: false, publishOn: "" } : r;
+  });
 }

@@ -9,7 +9,6 @@ import {
   eligibleTrash,
   paintingFilePaths,
   setTrash,
-  todayKey,
 } from "../../lib/painting-edit";
 import { setStatus, useOverlayMode } from "./common";
 import type { LocalPainting } from "./collection";
@@ -23,16 +22,16 @@ export async function purgeRows(
   const automatic = mode === "automatic";
   const targets = [];
   for (const row of rows) {
-    const { mdPath, trashSnapshot } = row;
-    if (!mdPath || !trashSnapshot) continue;
+    const { mdPath, snapshot } = row;
+    if (!mdPath || !snapshot) continue;
     const current = await api.getPaintingFile(mdPath);
-    const painting = eligibleTrash(current, trashSnapshot, automatic);
+    const painting = eligibleTrash(current, snapshot, automatic);
     if (painting === null) continue;
     const paths = paintingFilePaths(mdPath, painting);
     const translation = translationPath(mdPath);
     if ((await api.getPaintingFile(translation)) !== null)
       paths.push(translation);
-    targets.push({ mdPath, content: trashSnapshot, paths });
+    targets.push({ mdPath, content: snapshot, paths });
   }
   if (targets.length === 0) return 0;
   const message =
@@ -60,7 +59,7 @@ export function wireRowDelete(
     slug: string,
     title: string,
     mdPath: string,
-    uploadId: string,
+    snapshot: string | undefined,
   ): Promise<void> {
     if (await useOverlayMode()) {
       practiceDelete(slug);
@@ -68,22 +67,15 @@ export function wireRowDelete(
       setStatus(`Deleted "${title}" from this tab's practice list.`);
       return;
     }
-    if (mdPath === "") throw new Error("Couldn't find this painting's file.");
     setStatus(`Moving "${title}" to trash…`);
-    const content = await api.getPaintingFile(mdPath);
-    if (content === null)
-      throw new Error("Couldn't load this painting's file.");
-    const parsed = requireSamePainting(parsePainting(content), uploadId);
-    await api.commitFiles(
-      `Move to trash: ${parsed.title}`,
-      [{ path: mdPath, blob: setTrash(content, true, todayKey()) }],
-      [],
-      { [mdPath]: content },
-    );
+    try {
+      await api.moveToTrash(mdPath, snapshot);
+    } catch (err) {
+      await refreshCollection(false);
+      throw err;
+    }
     await refreshCollection();
-    setStatus(
-      `Moved "${parsed.title}" to trash — 30 days to change your mind.`,
-    );
+    setStatus(`Moved "${title}" to trash — 30 days to change your mind.`);
   }
 
   /** Restores a painting from trash. It's reversible, so there's no modal. */
@@ -185,6 +177,7 @@ export function wireRowDelete(
   let pending: {
     mode: "trash" | "purge" | "empty";
     targets?: LocalPainting[];
+    snapshot?: string | undefined;
     slug: string;
     title: string;
     md: string;
@@ -247,12 +240,19 @@ export function wireRowDelete(
   };
   const openTrash = (btn: HTMLButtonElement) => {
     const row = rowOf(btn);
+    const snapshot = currentRows().find(
+      (r) =>
+        !r.trash &&
+        r.mdPath === row.md &&
+        r.title === row.title &&
+        r.uploadId === btn.dataset.uploadId,
+    )?.snapshot;
     arm(
       "Move to trash?",
       `This removes "${row.title}" from the site. Anything in trash ` +
         `restores in one tap, for 30 days.`,
       "Move to trash",
-      { ...row, mode: "trash", busy: "Moving…" },
+      { ...row, snapshot, mode: "trash", busy: "Moving…" },
     );
   };
   const openPurge = (btn: HTMLButtonElement) => {
@@ -338,14 +338,15 @@ export function wireRowDelete(
       window.clearInterval(timer);
       timer = null;
     }
-    const { mode, slug, title, md, btn, busy, idle, targets } = pending;
+    const { mode, slug, title, md, btn, busy, idle, targets, snapshot } =
+      pending;
     pending = null;
     overlay.hidden = true;
     btn.disabled = true;
     btn.textContent = busy;
     const done =
       mode === "trash"
-        ? trashRow(slug, title, md, btn.dataset.uploadId ?? "")
+        ? trashRow(slug, title, md, snapshot)
         : confirmPurge(targets ?? [], mode);
     void done.catch((err: unknown) => {
       btn.disabled = false;

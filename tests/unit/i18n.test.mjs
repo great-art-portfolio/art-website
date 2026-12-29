@@ -2,6 +2,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { cleanLocales, LOCALES, localePath } from "../../src/i18n/locales.ts";
 import {
+  BANNER_TRANSLATIONS,
   formatTranslationFile,
   missingLocales,
   parseTranslationFile,
@@ -256,6 +257,12 @@ describe("metrics across languages", () => {
 describe("studio file rules", () => {
   it("lets the studio read and write translations and the language list", () => {
     const path = translationPath("src/content/paintings/img_5667.md");
+    const announcement = translationPath(
+      "src/content/paintings/announcement.md",
+    );
+    assert.notEqual(announcement, BANNER_TRANSLATIONS);
+    assert.notEqual(announcement, translationPath("announcement.md.md"));
+    assert.ok(GALLERY_PATH.test(announcement) && isReadableFile(announcement));
     assert.equal(path, "src/content/translations/img_5667.json");
     assert.ok(isReadableFile(path));
     assert.ok(isReadableFile("src/content/languages.json"));
