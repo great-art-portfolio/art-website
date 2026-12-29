@@ -42,17 +42,14 @@ export function loadScript(src: string, module: boolean): Promise<void> {
   return p;
 }
 
-/** On Android Chrome 159 the renderer can crash on leaving immersive AR
- * (observed on the S24). Keep Scene Viewer, but avoid WebXR both here
- * and in model-viewer on that release. Firefox has a camera preview too. */
-function skipWebXR(userAgent: string): boolean {
-  return (
-    /android/i.test(userAgent) && /(?:Chrome\/159\.|Firefox\/)/i.test(userAgent)
-  );
+/** Try Google's viewer first. On Android Chrome, probe immersive AR at
+ * runtime. Firefox has the independent camera and photo controls. */
+function tryWebXR(userAgent: string): boolean {
+  return /android/i.test(userAgent) && !/firefox/i.test(userAgent);
 }
 
 export function arModes(userAgent: string): string {
-  return /android/i.test(userAgent) && !skipWebXR(userAgent)
+  return tryWebXR(userAgent)
     ? "scene-viewer webxr quick-look"
     : "scene-viewer quick-look";
 }
@@ -123,14 +120,14 @@ export function wireWallAr(
 
   let ours = false;
   let fellBack = false;
-  const api = skipWebXR(navigator.userAgent) ? undefined : window.WallAr;
+  const useWebXR = tryWebXR(navigator.userAgent);
+  const api = useWebXR ? window.WallAr : undefined;
   const offerCamera = () => {
     button.hidden = true;
     const mount = viewer.closest("#ar-mount");
     if (mount instanceof HTMLElement) mount.dataset.wall = "camera";
   };
-  if (android && (googleOut() || /firefox/i.test(navigator.userAgent)) && !api)
-    offerCamera();
+  if (android && !api && (googleOut() || !useWebXR)) offerCamera();
   if (android && api !== undefined) {
     void api.supported().then((ok) => {
       ours = ok;

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 /**
  * Android tries Scene Viewer first, with WebXR if the Google app closes.
- * Firefox and affected Chrome builds have a separate local wall preview.
+ * Firefox and phones without immersive AR have a local wall preview.
  */
 
 test.use({
@@ -130,14 +130,13 @@ test.describe("Android Chrome 159", () => {
       "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
   });
 
-  test("a bounced viewer uses the camera and closing it releases every track", async ({
+  test("without WebXR the camera preview releases every track on close", async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "xr", { value: undefined });
+    });
     await page.goto("/paintings/night-reeds#ar-mount");
-    await expect(page.locator("#ar-stage model-viewer")).toHaveAttribute(
-      "ar-modes",
-      "scene-viewer quick-look",
-    );
     // Simulate the hand-off and immediate return without launching an app.
     const native = page.locator("#ar-stage button.ar-button");
     await expect(native).toBeVisible({ timeout: 20_000 });
@@ -185,23 +184,38 @@ test.describe("Android Chrome 159", () => {
       .toBe("ended");
     await expect(video).toHaveJSProperty("srcObject", null);
   });
-});
 
-test("after Google's viewer bounced, later pages label the button for ours", async ({
-  page,
-}) => {
-  // An AR-capable phone, earlier in a visit where Google's viewer bounced.
-  await page.addInitScript(() => {
-    sessionStorage.setItem("wallAr.googleOut", "1");
-    Object.defineProperty(navigator, "xr", {
-      value: { isSessionSupported: () => Promise.resolve(true) },
-      configurable: true,
+  test("after Google returns early, a supported phone can still launch WebXR", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem("wallAr.googleOut", "1");
+      Object.defineProperty(navigator, "xr", {
+        value: {
+          isSessionSupported: () => Promise.resolve(true),
+          requestSession: (mode: string) => {
+            document.body.dataset.requested = mode;
+            return Promise.reject(
+              new DOMException("Denied", "NotAllowedError"),
+            );
+          },
+        },
+      });
     });
+    await page.goto("/paintings/night-reeds#ar-mount");
+    const fallback = page.locator("#ar-stage button.ar-button");
+    await expect(fallback).toHaveText("Try again with fallback", {
+      timeout: 20_000,
+    });
+    await expect(page.locator("#ar-stage model-viewer")).toHaveAttribute(
+      "ar-modes",
+      "scene-viewer webxr quick-look",
+    );
+    await fallback.click();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-requested",
+      "immersive-ar",
+    );
+    await expect(page.locator("#wall-open")).toBeVisible();
   });
-  await page.goto("/paintings/night-reeds");
-  await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-  await expect(page.locator("#ar-stage button.ar-button")).toHaveText(
-    "Try again with fallback",
-    { timeout: 20000 },
-  );
 });
