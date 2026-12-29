@@ -124,6 +124,26 @@ onStudioPage("f-announce", () => {
       });
     }
   };
+  // Returning to a tab on a new Calgary day changes the status and any
+  // preset that starts today. Never reload the note over unsaved edits.
+  let day = todayKey();
+  let statusText = scheduleHint;
+  function refreshDay() {
+    if (save.disabled || day === todayKey()) return;
+    day = todayKey();
+    if (!first.value && duration.value && last.validity.valid) applyDuration();
+    meta.textContent = statusText();
+  }
+  window.addEventListener("focus", refreshDay);
+  document.addEventListener("visibilitychange", refreshDay);
+  document.addEventListener(
+    "astro:before-swap",
+    () => {
+      window.removeEventListener("focus", refreshDay);
+      document.removeEventListener("visibilitychange", refreshDay);
+    },
+    { once: true },
+  );
   // An existing note always keeps its exact dates, even after a text edit.
   function displayBanner(banner: Banner, preview = false) {
     field.value = banner.text;
@@ -133,15 +153,19 @@ onStudioPage("f-announce", () => {
     applyDuration();
     syncBannerPreview();
     setBannerRemovable(!!banner.text);
-    meta.textContent =
+    statusText = () =>
       (preview ? "Preview kept in this browser. " : "") + bannerStatus(banner);
+    meta.textContent = statusText();
     fadeIn(meta);
   }
+  function scheduleHint(): string {
+    return first.value && first.value > todayKey()
+      ? "Saving replaces the current note. The new one will appear on the first day you chose."
+      : "";
+  }
   function editSchedule() {
-    meta.textContent =
-      first.value && first.value > todayKey()
-        ? "Saving replaces the current note. The new one will appear on the first day you chose."
-        : "";
+    statusText = scheduleHint;
+    meta.textContent = statusText();
   }
   field.addEventListener("input", syncBannerPreview);
   first.addEventListener("input", () => {

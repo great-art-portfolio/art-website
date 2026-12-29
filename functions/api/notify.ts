@@ -1,7 +1,13 @@
 import type { AppEnv } from "../_lib/env";
 import { PAINTING_FILE } from "../_lib/gallery-paths";
 import { gitConfig, readTextFile } from "../_lib/github";
-import { json, requireAdmin, sameSecret, serverError } from "../_lib/http";
+import {
+  isLocalRequest,
+  json,
+  requireAdmin,
+  sameSecret,
+  serverError,
+} from "../_lib/http";
 import { logEvent } from "../_lib/log";
 import {
   cleanBroadcastBody,
@@ -139,6 +145,13 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
       { status: 403 },
     );
   if (emailOpt === false) return json({ emailed: false, emailTotal: 0 });
+  // Local list counts can come from mock contacts. The provider's
+  // broadcast endpoint always targets the real segment, even in dev.
+  if (isLocalRequest(context.request))
+    return json(
+      { error: "This is a local preview. No email was sent." },
+      { status: 501 },
+    );
   if (
     emailOpt !== true &&
     (!emailCopy ||

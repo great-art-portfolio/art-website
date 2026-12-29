@@ -2141,6 +2141,9 @@ test("the email list shows everyone and adds or removes in plain words", async (
   await expect(rows).toHaveCount(1);
   expect(posts[1]).toEqual({ action: "remove", email: "ada@resend.dev" });
   await expect.poll(() => delayed.length).toBe(1);
+  await expect(page.locator("#list-summary")).toHaveText(
+    "0 people get your emails, and 1 unsubscribed.",
+  );
   const older = [...people];
   page.once("dialog", (d) => void d.accept());
   await rows.first().getByRole("button", { name: "Remove" }).click();
@@ -2202,34 +2205,61 @@ test("a big email list pages 10 at a time and searches everyone", async ({
   await expect(who).toHaveCSS("filter", /blur\(/);
 });
 
-test("removing the only search match when the email list drops below 12 restores the remaining rows", async ({
+test("a pending removal survives search changes and Send checks the smaller list", async ({
   page,
 }) => {
   const contacts = Array.from({ length: 12 }, (_, i) => ({
-    email: `item${i}@resend.dev`,
+    email: `item${i}@local.test`,
     unsubscribed: false,
     createdAt: "2026-01-01",
   }));
+  const removals: Route[] = [];
+  const counts: Route[] = [];
   await page.route("**/api/collectors*", (route) => {
     if (route.request().method() === "POST") {
-      contacts.pop();
-      return route.fulfill({ json: { ok: true } });
+      removals.push(route);
+      return;
+    }
+    if (!route.request().url().includes("?list=1")) {
+      counts.push(route);
+      return;
     }
     return route.fulfill({ json: { total: contacts.length, contacts } });
   });
   await page.goto("/admin/email");
   const search = page.locator("#list-search");
+  const send = page.locator("#email-send");
+  const remove = page.locator("#list-people .list-remove");
   await search.fill("item11@");
   page.once("dialog", (d) => void d.accept());
-  await page.locator("#list-people .list-remove").click();
+  await remove.click();
+  await expect.poll(() => removals.length).toBe(1);
+  await search.fill("");
+  await search.fill("item11@");
+  await expect(remove).toBeDisabled();
+  await expect(send).toBeDisabled();
+  contacts.pop();
+  await removals[0]?.fulfill({ json: { ok: true } });
+  // Removing the only match takes the list under the search threshold.
   await expect(page.locator("#list-summary")).toContainText("11 people");
   await expect(search).toBeHidden();
   await expect(search).toHaveValue("");
   await expect(page.locator("#list-people li")).toHaveCount(10);
   await expect(page.locator("#list-range")).toHaveText("1–10 of 11");
   await expect(page.locator("#list-status")).toHaveText(
-    "Removed item11@resend.dev.",
+    "Removed item11@local.test.",
   );
+  await send.click();
+  await expect.poll(() => counts.length).toBe(1);
+  await expect(remove.first()).toBeDisabled();
+  const question = page.waitForEvent("dialog");
+  await counts[0]?.fulfill({ json: { total: contacts.length } });
+  const dialog = await question;
+  await dialog.dismiss();
+  expect(dialog.message()).toBe(
+    "This will email 11 subscribers. Are you sure?",
+  );
+  await expect(remove.first()).toBeEnabled();
 });
 
 test.describe("metrics on a touch screen", () => {

@@ -44,6 +44,7 @@ test("studio banner form offers lifetimes and saves with an expiry", async ({
     await route.fulfill({ json: flags });
   });
 
+  await page.clock.setFixedTime(new Date("2027-02-01T05:59:59Z"));
   await page.goto("/admin/banner");
   await expect(page.locator("#f-announce")).toBeVisible();
   await expect(page.locator("#announce-meta")).toContainText("No banner", {
@@ -62,6 +63,14 @@ test("studio banner form offers lifetimes and saves with an expiry", async ({
   await expect(preview).toBeVisible();
   await expect(preview).toHaveText("Lilac Festival this Sunday!");
   await page.locator("#f-duration").selectOption("3");
+  // Returning the next morning should show the day that will be committed.
+  const last = page.locator("#f-end");
+  await expect(last).toHaveValue("2027-02-02");
+  await page.clock.setFixedTime(new Date("2027-02-01T06:00:00Z"));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(last).toHaveValue("2027-02-03");
   await page.locator("#announce-save").click();
   await expect(page.locator("#admin-status")).toContainText("Banner updated");
 
@@ -71,7 +80,12 @@ test("studio banner form offers lifetimes and saves with an expiry", async ({
     sent()?.files[0]?.contentBase64 ?? "",
     "base64",
   ).toString("utf8");
-  expect(body).toBe(`expires: ${studioDate(2)}\nLilac Festival this Sunday!`);
+  expect(body).toBe("expires: 2027-02-03\nLilac Festival this Sunday!");
+  // Once saved, that exact date stays put as the status moves on.
+  await page.clock.setFixedTime(new Date("2027-02-04T06:00:00Z"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(last).toHaveValue("2027-02-03");
+  await expect(page.locator("#announce-meta")).toContainText("Ended");
 });
 
 test("empty update is refused, Remove clears the file", async ({ page }) => {
@@ -123,6 +137,12 @@ test("empty update is refused, Remove clears the file", async ({ page }) => {
 test("dev without a backend keeps a banner preview for this browser", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const note =
+    "I’ll be at the Calgary Farmers’ Market this Saturday and Sunday from 10 am to 4 pm. " +
+    "You can find me in the big tent near the food court, next to the entrance. " +
+    "Come say hello and see my latest paintings from the Bow River valley. " +
+    "I’ll have a few smaller pieces with me too!";
   await page.route("**/api/commit*", async (route) => {
     if (route.request().method() === "POST") {
       await route.fulfill({
@@ -141,19 +161,20 @@ test("dev without a backend keeps a banner preview for this browser", async ({
   await expect(page.locator("#announce-meta")).toContainText("No banner", {
     timeout: 15_000,
   });
-  await page.locator("#f-announce").fill("Preview market Saturday!");
+  await page.locator("#f-announce").fill(note);
   await page.locator("#announce-save").click();
   // With no backend the text is stored in this browser, and the homepage
   // shows it above the collection like the real banner.
   await expect(page.locator("#admin-status")).toContainText("preview kept");
   await page.goto("/");
-  await expect(page.locator(".announce")).toHaveText(
-    "Preview market Saturday!",
-  );
+  await expect(page.locator(".announce")).toHaveText(note);
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  // Even a full-length note must leave the painting's caption and heart clear.
   const bannerBox = await page.locator(".announce").boundingBox();
-  const collectionBox = await page.locator("#collection").boundingBox();
-  expect(bannerBox !== null && collectionBox !== null).toBe(true);
-  expect(bannerBox?.y ?? 0).toBeLessThan(collectionBox?.y ?? 0);
+  const caption = await page.locator(".feature .caption").boundingBox();
+  if (!bannerBox || !caption) throw new Error("Missing note or caption");
+  expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(caption.y);
+  await page.locator(".feature .heart").click({ trial: true });
 });
 
 test("editing the wording preserves both dates and a preset counts from the chosen first day", async ({

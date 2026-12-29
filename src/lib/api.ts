@@ -323,16 +323,20 @@ export const api = {
     }
   },
   /** Title, description, and alt text ideas from a small photo. */
-  async suggest(input: {
-    image: string;
-    title: string;
-    medium: string;
-    widthIn: number | null;
-    heightIn: number | null;
-    notes: string;
-  }): Promise<{ titles: string[]; description: string; alt: string }> {
+  async suggest(
+    input: {
+      image: string;
+      title: string;
+      medium: string;
+      widthIn: number | null;
+      heightIn: number | null;
+      notes: string;
+    },
+    signal: AbortSignal,
+  ): Promise<{ titles: string[]; description: string; alt: string }> {
     return await request("/api/suggest", suggestionSchema, {
       method: "POST",
+      signal,
       headers: { "Content-Type": "application/json", ...adminHeaders() },
       body: JSON.stringify(input),
     });

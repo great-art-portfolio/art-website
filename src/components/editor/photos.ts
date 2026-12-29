@@ -12,7 +12,7 @@ import {
 import { $, maybe } from "../../lib/dom";
 import { errorMessage } from "../../lib/errors";
 import { reportError } from "../../lib/report";
-import { editorStatus as setStatus } from "../studio/common";
+import { editorStatus as setStatus, useOverlayMode } from "../studio/common";
 import { type Dims, readDims } from "./fields";
 import type { PaintingSave } from "./session";
 import { initAr } from "../painting/viewer";
@@ -248,20 +248,20 @@ export function createPhotos(
     }
   }
 
-  /** The photo Crop & adjust works on: the one she just chose, else (in
-   * the edit room) the saved photo from the repo, else the one on screen. */
+  /** Crop a chosen photo or the saved original. Only local practice can
+   * use the smaller web copy, which may also predate the latest save. */
   async function photoToFix(
     imagePath: string | null,
   ): Promise<HTMLImageElement | null> {
     if (loadedImage !== null) return loadedImage;
-    let blob: Blob | null = null;
+    let blob: Blob | null;
     if (imagePath !== null) {
-      // The full-size photo or nothing: cropping the smaller web copy shown
-      // on screen would replace her original with it on save.
       blob = await api.getPhoto(imagePath);
-      if (blob === null) return null;
-    }
-    if (blob === null) {
+    } else {
+      if (!(await useOverlayMode()))
+        throw new Error(
+          "Retry loading this painting before cropping the saved photo.",
+        );
       const img = document.querySelector<HTMLImageElement>("#photo-wrap img");
       const src =
         img === null ? "" : img.currentSrc !== "" ? img.currentSrc : img.src;
@@ -291,8 +291,12 @@ export function createPhotos(
           }
           const chosen = await openPhotoFix(img, rotation, fix);
           if (chosen === null || gen !== uploadGen) return;
+          // Remember "Whole photo" so the next adjustment doesn't guess
+          // edges again. An unchanged photo needs no lossy re-export.
+          const unchanged = isNoop(fix) && isNoop(chosen);
+          fix = chosen;
+          if (unchanged) return;
           loadedImage = img;
-          fix = isNoop(chosen) ? null : chosen;
           await preparePhoto();
         } catch (err) {
           if (btn.isConnected) setStatus(errorMessage(err), true);
@@ -556,7 +560,7 @@ export function createPhotos(
     refreshSavedPhoto,
     modelBlobs,
     resize(id: "de-w" | "de-h" | "de-d") {
-      scheduleArBuild(fix !== null && id !== "de-d");
+      scheduleArBuild(!isNoop(fix) && id !== "de-d");
     },
     get preparedBlob() {
       return preparedBlob;

@@ -76,6 +76,12 @@ describe("findCorners", () => {
       assert.equal(findCorners(photo(120, 100, quad)), null, `${w} × ${h}`);
     }
   });
+
+  it("rejects a patch whose top corners coincide and collapse the crop", () => {
+    const peak = { x: 110, y: 25 };
+    const mountain = [peak, peak, { x: 200, y: 205 }, { x: 20, y: 205 }];
+    assert.equal(findCorners(photo(220, 250, mountain)), null);
+  });
 });
 
 describe("warp", () => {

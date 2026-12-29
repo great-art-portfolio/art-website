@@ -17,16 +17,20 @@ export function createSuggestions() {
   }
 
   /** The photo the helper looks at: a new upload, else the saved one. */
-  async function suggestPhoto(src: string): Promise<Blob | null> {
-    if (src === "") return null;
-    const res = await fetch(src);
+  async function suggestPhoto(
+    src: string,
+    signal: AbortSignal,
+  ): Promise<Blob | null> {
+    const res = await fetch(src, { signal });
     return res.ok ? await res.blob() : null;
   }
 
   // An idea belongs to one photo. Keep words she typed or edited herself.
+  let pending: AbortController | undefined;
   const alt = $("de-alt");
   alt.addEventListener("input", () => delete alt.dataset.suggested);
   function clearSuggestions(replacing: boolean): void {
+    pending?.abort();
     const out = maybe("de-suggest-out");
     if (out) out.hidden = true;
     const status = maybe("de-suggest-status");
@@ -62,14 +66,16 @@ export function createSuggestions() {
           gen === photos.uploadGen &&
           box.isConnected &&
           !document.querySelector(".studio-toolbar [data-busy]");
-        const photo =
-          photos.preparedBlob ??
-          (await suggestPhoto(photos.sharePhotoUrl()).catch(() => null));
         if (!current() || go.disabled) return;
-        if (photo === null) {
+        const src = photos.sharePhotoUrl();
+        if (!photos.preparedBlob && src === "") {
           say("Add a photo first — the helper works from the picture.");
           return;
         }
+        // A saved photo can take time to download. Lock before fetching it
+        // so a second tap cannot start another request for the same photo.
+        pending = new AbortController();
+        const { signal } = pending;
         go.disabled = true;
         go.dataset.busy = "";
         go.setAttribute("aria-busy", "true");
@@ -77,19 +83,30 @@ export function createSuggestions() {
         go.textContent = "Looking at the painting…";
         say("This takes about 15 seconds.");
         try {
+          const photo =
+            photos.preparedBlob ??
+            (await suggestPhoto(src, signal).catch(() => null));
+          if (!current()) return;
+          if (photo === null) {
+            say("The helper couldn’t load the photo. Try again in a minute.");
+            return;
+          }
           const image = await smallJpegDataUrl(photo);
           // Resizing can outlast the room or a photo replacement. Check
           // before reading any fields from the current document or sending.
           if (!current()) return;
           const { widthIn, heightIn } = readDims();
-          const ideas = await api.suggest({
-            image,
-            title: $("de-title").value.trim(),
-            medium: $("de-medium").value.trim(),
-            widthIn,
-            heightIn,
-            notes: $("de-suggest-notes").value.trim(),
-          });
+          const ideas = await api.suggest(
+            {
+              image,
+              title: $("de-title").value.trim(),
+              medium: $("de-medium").value.trim(),
+              widthIn,
+              heightIn,
+              notes: $("de-suggest-notes").value.trim(),
+            },
+            signal,
+          );
           if (!current()) return;
           const titles = $("de-suggest-titles");
           titles.replaceChildren(
@@ -121,7 +138,9 @@ export function createSuggestions() {
         } catch (err) {
           if (current()) say(errorMessage(err));
         } finally {
+          pending = undefined;
           if (go.isConnected) {
+            if (!current()) say("");
             go.disabled = false;
             delete go.dataset.busy;
             go.removeAttribute("aria-busy");

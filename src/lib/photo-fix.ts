@@ -361,7 +361,9 @@ export function findCorners(px: Pixels): Quad | null {
     Math.max(quad[1].x, quad[2].x) > 1 - margin &&
     Math.max(quad[2].y, quad[3].y) > 1 - margin;
   if (touches) return null;
-  if (quadArea(quad) < 0.08) return null;
+  // Two diagonal extremes can land on the same point of a large patch.
+  // Apply the same four-corner check as a manual drag before warping.
+  if (!isConvex(quad) || quadArea(quad) < 0.08) return null;
   return quad;
 }
 

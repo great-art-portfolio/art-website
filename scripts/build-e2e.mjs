@@ -9,13 +9,22 @@
  * working tree is never touched. Playwright serves .e2e/dist.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { resolve } from "node:path";
 
 const OUT = ".e2e";
 const FIXTURES = "tests/fixtures/site";
 
 const under = (path, dir) => path === dir || path.startsWith(`${dir}/`);
+
+// cpSync preserves directory links. Writing fixtures through a copied
+// link in a scratch checkout would overwrite the original gallery.
+for (const dir of ["src", "public"]) {
+  if (lstatSync(dir).isSymbolicLink())
+    throw new Error(
+      `Copy ${dir} into this checkout before building. A symlink could overwrite the gallery.`,
+    );
+}
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);

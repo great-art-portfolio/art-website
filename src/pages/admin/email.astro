@@ -247,9 +247,13 @@ const defaults = broadcastDefaults(SITE_URL);
     font-size: 0.9rem;
     font-variant-numeric: tabular-nums;
   }
-  #list-pager button:disabled {
+  #list-pager button:disabled,
+  #list-people :global(.list-remove:disabled),
+  #email-send:disabled {
     opacity: 0.4;
     cursor: default;
+    transform: none;
+    border-color: var(--line);
   }
   #sec-list .limits {
     padding-left: 1.1rem;

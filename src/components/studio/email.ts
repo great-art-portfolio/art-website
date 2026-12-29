@@ -15,10 +15,38 @@ function joinedLabel(raw: string): string {
   });
 }
 
+// Filter and page changes replace the rows. Keep outstanding removals on
+// this page so Send waits for all of them, and a redraw can't undo a lock.
+function audienceControls(send: HTMLButtonElement, people: HTMLElement) {
+  const removing = new Set<string>();
+  let sending = false;
+  const refresh = () => {
+    send.disabled = sending || removing.size > 0;
+    for (const button of people.querySelectorAll(".list-remove")) {
+      if (button instanceof HTMLButtonElement)
+        button.disabled = sending || removing.has(button.value);
+    }
+  };
+  return {
+    refresh,
+    setSending(busy: boolean) {
+      sending = busy;
+      refresh();
+    },
+    setRemoving(email: string, busy: boolean) {
+      if (busy) removing.add(email);
+      else removing.delete(email);
+      refresh();
+    },
+  };
+}
+
 // The Email page's list: everyone who gets her emails, a way to add someone
 // she met (they get the confirm email), and a quiet Remove on each line.
-function wireList(): void {
-  const people = document.getElementById("list-people");
+function wireList(
+  people: HTMLElement,
+  controls: ReturnType<typeof audienceControls>,
+): void {
   const summary = document.getElementById("list-summary");
   const status = document.getElementById("list-status");
   const formEl = document.getElementById("list-add");
@@ -29,7 +57,6 @@ function wireList(): void {
   const search = searchEl instanceof HTMLInputElement ? searchEl : null;
   const searchWrap = document.getElementById("list-search-wrap");
   if (
-    people === null ||
     summary === null ||
     status === null ||
     form === null ||
@@ -89,22 +116,23 @@ function wireList(): void {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "list-remove";
+    remove.value = c.email;
     remove.textContent = "Remove";
     remove.addEventListener("click", () => {
       if (!window.confirm(`Take ${c.email} off your list?`)) return;
-      remove.disabled = true;
+      controls.setRemoving(c.email, true);
       api
         .removeContact(c.email)
         .then(() => {
           say(`Removed ${c.email}.`);
           all = all.filter((x) => x.email !== c.email);
-          draw();
+          showList();
           void load();
         })
         .catch((err: unknown) => {
-          remove.disabled = false;
           say(`Couldn't remove them: ${errorMessage(err)}`);
-        });
+        })
+        .finally(() => controls.setRemoving(c.email, false));
     });
     li.appendChild(who);
     li.appendChild(when);
@@ -126,6 +154,7 @@ function wireList(): void {
     const start = page * PAGE;
     const slice = matches.slice(start, start + PAGE);
     people.replaceChildren(...slice.map(row));
+    controls.refresh();
     if (pager !== null) pager.hidden = matches.length <= PAGE;
     if (range !== null)
       range.textContent = `${start + 1}–${start + slice.length} of ${matches.length}`;
@@ -152,6 +181,19 @@ function wireList(): void {
   newer?.addEventListener("click", () => turn(-1));
   older?.addEventListener("click", () => turn(1));
 
+  // Keep the count in step with the rows even while the refresh is in flight.
+  const showList = () => {
+    const off = all.filter((contact) => contact.unsubscribed).length;
+    const total = all.length - off;
+    summary.textContent =
+      all.length === 0
+        ? "Nobody yet. People join from the Notify me box on the site, or you can add someone below."
+        : `${total === 1 ? "1 person gets" : `${total} people get`} your emails` +
+          (off > 0 ? `, and ${off} unsubscribed.` : ".") +
+          (total >= 900 ? " You're close to the free plan's 1,000." : "");
+    draw();
+  };
+
   // Each removal starts a refresh. Only the newest snapshot can replace
   // the rows or count, including when an earlier read fails late.
   let generation = 0;
@@ -166,18 +208,11 @@ function wireList(): void {
       return;
     }
     if (current !== generation) return;
-    const off = data.contacts.length - data.total;
-    summary.textContent =
-      data.total === 0 && off === 0
-        ? "Nobody yet. People join from the Notify me box on the site, or you can add someone below."
-        : `${data.total === 1 ? "1 person gets" : `${data.total} people get`} your emails` +
-          (off > 0 ? `, and ${off} unsubscribed.` : ".") +
-          (data.total >= 900 ? " You're close to the free plan's 1,000." : "");
     // Newest first; Resend's dates sort as text.
     all = [...data.contacts].sort((x, y) =>
       y.createdAt.localeCompare(x.createdAt),
     );
-    draw();
+    showList();
   };
 
   input.addEventListener("input", () => {
@@ -227,13 +262,14 @@ function wireList(): void {
 
 // The subscriber count, confirmation and receipt all belong to the exact
 // words on the screen when she pressed Send.
-function wireBroadcast(): void {
-  const btn = document.getElementById("email-send");
+function wireBroadcast(
+  btn: HTMLButtonElement,
+  controls: ReturnType<typeof audienceControls>,
+): void {
   const status = document.getElementById("email-status");
   const subject = document.getElementById("email-subject");
   const body = document.getElementById("email-body");
   if (
-    !(btn instanceof HTMLButtonElement) ||
     !status ||
     !(subject instanceof HTMLInputElement) ||
     !(body instanceof HTMLTextAreaElement) ||
@@ -242,11 +278,11 @@ function wireBroadcast(): void {
     return;
   btn.dataset.wired = "1";
   const busy = (sending: boolean) => {
-    btn.disabled = sending;
+    controls.setSending(sending);
     subject.readOnly = body.readOnly = sending;
   };
   const clearReceipt = () => {
-    if (!btn.disabled) status.textContent = "";
+    if (!subject.readOnly) status.textContent = "";
   };
   subject.addEventListener("input", clearReceipt);
   body.addEventListener("input", clearReceipt);
@@ -402,7 +438,11 @@ function wireEmailPreview(): void {
 }
 
 onStudioPage("sec-email", () => {
-  wireBroadcast();
-  wireList();
+  const btn = document.getElementById("email-send");
+  const people = document.getElementById("list-people");
+  if (!(btn instanceof HTMLButtonElement) || !people) return;
+  const controls = audienceControls(btn, people);
+  wireBroadcast(btn, controls);
+  wireList(people, controls);
   wireEmailPreview();
 });

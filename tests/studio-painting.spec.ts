@@ -1701,6 +1701,28 @@ test("writing helper offers titles and a description she picks from", async ({
   await page.locator("#de-alt").fill("");
   await page.locator("#de-suggest-notes").fill("painted in winter");
   const go = page.locator("#de-suggest-go");
+  // Block a second tap while the saved photo downloads. A failed
+  // download should allow a retry without asking for another upload.
+  const photo = await page
+    .locator("#photo-wrap img")
+    .evaluate((img: HTMLImageElement) => img.currentSrc || img.src);
+  let failDownload: () => void = () => {};
+  const download = new Promise<void>((resolve) => (failDownload = resolve));
+  await page.route(
+    photo,
+    async (route) => {
+      await download;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await go.click();
+  await expect(go).toBeDisabled();
+  failDownload();
+  await expect(page.locator("#de-suggest-status")).toContainText(
+    "couldn’t load the photo",
+  );
+  expect(sent).toEqual({});
   await go.click();
   // While the helper looks, the button says so and its bar slides.
   await expect(go).toHaveText("Looking at the painting…");
@@ -1829,8 +1851,9 @@ test("switching photos discards late suggestions and keeps hand-written alt text
   await photo.setInputFiles(
     "tests/fixtures/site/content/paintings/2122x2118.jpg",
   );
-  release();
+  // The replacement needn't wait for the previous helper request to finish.
   await expect(go).toBeEnabled();
+  release();
   await expect(page.locator("#de-suggest-out")).toBeHidden();
   await expect(alt).toHaveValue("");
   await go.click();
@@ -1924,8 +1947,15 @@ test("crop & adjust finds the painting on the wall and straightens it", async ({
   await page.locator("#pf-cancel").click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#de-photo-meta")).toContainText("1200 × 1600");
-  // Use this crops to the painting: about 690 × 760 px.
+  // Choosing the whole photo should stick when she reopens to adjust it.
   await page.locator("#de-fix").click();
+  await page.locator("#pf-whole").click();
+  const whole = (await page.locator("#pf-edge").getAttribute("points")) ?? "";
+  await page.locator("#pf-done").click();
+  await page.locator("#de-fix").click();
+  await expect(page.locator("#pf-edge")).toHaveAttribute("points", whole);
+  // Find edges still crops to the painting: about 690 × 760 px.
+  await page.locator("#pf-find").click();
   await page.locator("#pf-done").click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#de-photo-meta")).not.toContainText("1200 × 1600");
@@ -2071,8 +2101,28 @@ test("reload a failed painting read without losing edits and lock the room while
   await expect(save).toHaveText("Retry loading");
   await price.fill("299");
   await expect(page.locator("#de-visibility")).toBeDisabled();
+  // A failed read must never offer the smaller web copy for editing.
+  const crop = page.locator("#de-fix");
+  await crop.click();
+  await expect(page.locator("#de-status")).toContainText("Retry loading");
+  await expect(page.locator("#photo-fix")).toBeHidden();
   await save.click();
   await expect(page.locator("#de-del")).toBeEnabled();
+  await page.route("**/api/photo*", (r) =>
+    r.fulfill({
+      path: "tests/fixtures/site/content/paintings/1943x1967.jpg",
+    }),
+  );
+  await crop.click();
+  await page.locator("#pf-bright").press("ArrowRight");
+  await page.locator("#pf-reset").click();
+  await page.locator("#pf-done").click();
+  // Resetting before applying leaves the original responsive photo intact.
+  await expect(crop).not.toHaveAttribute("data-busy", "");
+  await expect(page.locator("#photo-wrap img")).not.toHaveAttribute(
+    "src",
+    /^blob:/,
+  );
   await expect(price).toHaveValue("299");
   expect(writes).toBe(0);
   await page.locator("#de-del").click();

@@ -144,6 +144,24 @@ describe("POST /api/notify with a mailing list", () => {
       env: e,
     });
 
+  it("never broadcasts from a local preview, even if the mock count matches the real list", async () => {
+    const { sent, read } = stub();
+    const e = { ...mailEnv(), COLLECTORS_MOCK: "true" };
+    for (const body of [newsletter, release]) {
+      const res = await onRequestPost({
+        request: new Request("http://127.0.0.1:4331/api/notify", {
+          method: "POST",
+          headers: { authorization: "Bearer admin" },
+          body: JSON.stringify(body),
+        }),
+        env: e,
+      });
+      assert.equal(res.status, 501);
+      assert.match((await res.json()).error, /No email was sent/);
+    }
+    assert.deepEqual({ sent, read }, { sent: [], read: [] });
+  });
+
   it("waits for this exact release and a working page, without sending generic mail", async () => {
     const { sent } = stub();
     for (const e of [
