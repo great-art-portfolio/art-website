@@ -30,6 +30,17 @@ export interface ElementMap {
   "announce-save": HTMLButtonElement;
   "announce-clear": HTMLButtonElement;
   "announce-meta": HTMLElement;
+  // Mailing list and broadcast (admin/email.astro).
+  "list-add": HTMLFormElement;
+  "list-add-email": HTMLInputElement;
+  "list-add-send": HTMLButtonElement;
+  "list-search": HTMLInputElement;
+  "list-newer": HTMLButtonElement;
+  "list-older": HTMLButtonElement;
+  "email-send": HTMLButtonElement;
+  "email-subject": HTMLInputElement;
+  "email-body": HTMLTextAreaElement;
+  "email-preview-body": HTMLIFrameElement;
   "flag-email": HTMLElement;
   "flag-push": HTMLElement;
   "flag-social": HTMLElement;

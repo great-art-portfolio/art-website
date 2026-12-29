@@ -153,7 +153,7 @@ export const api = {
     return data.announcement;
   },
   /** Reads a gallery text file (painting .md, translation, languages.json, or
-   * instagram.txt), or null when missing/unconfigured. */
+   * instagram.txt), or null only when the file is missing. */
   async getPaintingFile(path: string): Promise<string | null> {
     try {
       const data = await request(
@@ -163,13 +163,8 @@ export const api = {
       );
       return data.content;
     } catch (err) {
-      // Missing file (404) or unknown/unconfigured path (400).
-      if (
-        err instanceof ApiError &&
-        (err.status === 404 || err.status === 400)
-      ) {
-        return null;
-      }
+      // Only an absent file permits retrying a new upload.
+      if (err instanceof ApiError && err.status === 404) return null;
       throw err;
     }
   },
@@ -205,6 +200,7 @@ export const api = {
     files: Array<{ path: string; blob: Blob | string }>,
     deletes: string[] = [],
     expected: Record<string, string | null> = {},
+    beforeSend?: () => void,
   ): Promise<void> {
     const batches = commitBatches(files, deletes);
     for (const [i, batch] of batches.entries()) {
@@ -217,6 +213,9 @@ export const api = {
               : await blobToBase64(f.blob),
         })),
       );
+      // Encoding a photo can outlast its editor. Let it check the room
+      // and record the pending write immediately before the request.
+      beforeSend?.();
       await request("/api/commit", commitSchema, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...adminHeaders() },
@@ -418,13 +417,20 @@ export const api = {
       headers: { ...adminHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ email: copy, sendId, confirmedCount }),
     });
-    pendingMail.delete(key);
-    try {
-      if (localStorage.getItem(key) === sendId) localStorage.removeItem(key);
-    } catch {
-      // The server can still recognize the previous send.
-    }
-    return data;
+    // Only the page that shows the receipt can release this ID. A response
+    // arriving after navigation must still protect a retry of the same words.
+    return {
+      ...data,
+      acknowledge() {
+        if (pendingMail.get(key) === sendId) pendingMail.delete(key);
+        try {
+          if (localStorage.getItem(key) === sendId)
+            localStorage.removeItem(key);
+        } catch {
+          // The server can still recognize the previous send.
+        }
+      },
+    };
   },
   /**
    * The email a send would deliver, including the drafted subject and body.

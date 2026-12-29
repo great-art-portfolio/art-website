@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { onRequestPost } from "../../functions/api/commit.ts";
+import { onRequestGet, onRequestPost } from "../../functions/api/commit.ts";
+import { api } from "../../src/lib/api.ts";
 import { todayKey } from "../../src/lib/painting-edit.ts";
 
 /** Saves reach GitHub as real files: text inline in the tree, photos and
@@ -62,6 +63,27 @@ const post = (body) =>
     }),
     env,
   });
+
+it("distinguishes an absent painting from an invalid or unconfigured read", async () => {
+  const read = (path, config = env) =>
+    onRequestGet({
+      request: new Request(
+        "http://127.0.0.1:4331/api/commit?path=" + encodeURIComponent(path),
+      ),
+      env: config,
+    });
+  stubGitHub();
+  const painting = "src/content/paintings/first-thaw.md";
+  const missing = await read(painting);
+  const unavailable = await read(painting, {});
+  assert.equal(missing.status, 404);
+  assert.equal(unavailable.status, 400);
+  assert.equal((await read("invalid")).status, 400);
+  globalThis.fetch = async () => missing;
+  assert.equal(await api.getPaintingFile(painting), null);
+  globalThis.fetch = async () => unavailable;
+  await assert.rejects(api.getPaintingFile(painting), { status: 400 });
+});
 
 describe("POST /api/commit", () => {
   it("protects both banner edits and removals through the final branch update", async () => {

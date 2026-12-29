@@ -3,54 +3,12 @@ import { loadImageFile, prepareImage } from "../../lib/image";
 import { isNoop, rotateQuad, type PhotoFix } from "../../lib/photo-fix";
 import { openPhotoFix } from "../PhotoFix";
 import type { ParsedPainting } from "../../lib/painting-edit";
-import {
-  arModes,
-  loadArTooling,
-  loadModelViewer,
-  wireWallAr,
-} from "../../lib/vendor-loader";
+import { createWallPreview } from "./wall-preview";
 import { $, maybe } from "../../lib/dom";
 import { errorMessage } from "../../lib/errors";
 import { reportError } from "../../lib/report";
 import { editorStatus as setStatus, useOverlayMode } from "../studio/common";
 import { type Dims, readDims } from "./fields";
-import type { PaintingSave } from "./session";
-import { initAr } from "../painting/viewer";
-
-/** The deployed model can predate a resize or a new photo. Compare it
- * against the file, never against restored or half-typed form fields. */
-export function initSavedAr(
-  main: HTMLElement,
-  saved: ParsedPainting | "practice" | null,
-) {
-  const mount = main.querySelector<HTMLElement>("#ar-mount");
-  const stage = maybe("ar-stage");
-  const hint = maybe("de-ar-waiting");
-  // A replacement chosen during the read owns its own preview.
-  if (!mount || !stage || !hint || hint.hidden) return;
-  if (saved === "practice") return initAr();
-  const matches =
-    saved &&
-    !saved.trash &&
-    !saved.sold &&
-    (saved.photoVersion || saved.uploadId) === main.dataset.photoVersion &&
-    Number(saved.widthIn) === Number(mount.dataset.width) &&
-    Number(saved.heightIn) === Number(mount.dataset.height) &&
-    Number(saved.depthIn) === Number(mount.dataset.depth) &&
-    saved.modelGlb === main.dataset.glb?.split("?")[0] &&
-    saved.modelUsdz === main.dataset.usdz?.split("?")[0];
-  if (matches) return initAr();
-  stage.hidden = true;
-  hint.textContent = !saved
-    ? "Reopen the painting to check its wall preview."
-    : saved.sold || saved.trash
-      ? "The wall preview is hidden for this painting."
-      : !saved.widthIn || !saved.heightIn
-        ? "Add width and height and save to build a wall preview."
-        : saved.modelGlb
-          ? "The preview is updating. Reopen the painting in a few minutes."
-          : "The wall preview is hidden. Save changes to try building it again.";
-}
 
 /** One instance per mounted room. A detached room cannot supply the next
  * painting's image, suggestion or model, even when its export resolves late. */
@@ -59,8 +17,7 @@ export function createPhotos(
   clearSuggestions: (replacing: boolean) => void,
   clearShareStatus: () => void,
 ) {
-  // Photo state: the prepared upload blob, its rotation, and the preview models
-  // built from it. The models are rebuilt whenever any of these change.
+  const wall = createWallPreview();
   let loadedImage: HTMLImageElement | null = null;
   let preparedBlob: Blob | null = null;
   let lastPreviewUrl: string | null = null;
@@ -68,10 +25,6 @@ export function createPhotos(
   /** Crop & adjust on the loaded photo, kept through rotations. */
   let fix: PhotoFix | null = null;
   let photoGen = 0;
-  let uploadGen = 0;
-  let arBuildGen = 0;
-  let viewerGen = 0;
-  let previewModels: { sig: string; glb: Blob; usdz: Blob } | null = null;
   // Only a successful export can make the displayed replacement shareable.
   type ExportState =
     | { kind: "ready" }
@@ -95,21 +48,13 @@ export function createPhotos(
     return true;
   }
 
-  function modelSig(): string | null {
-    if (preparedBlob === null) return null;
-    const { widthIn, heightIn, depthIn } = readDims();
-    return [photoGen, rotation, widthIn, heightIn, depthIn]
-      .map(String)
-      .join("|");
-  }
-
   function preparePhoto(file?: File): Promise<void> {
     clearShareStatus();
     clearSuggestions(file !== undefined);
-    window.clearTimeout(arBuildTimer);
+    cancelResize();
     refixPending = false;
-    const gen = ++uploadGen;
-    arBuildGen += 1;
+    const gen = ++photoGen;
+    wall.clear();
     if (file) {
       loadedImage = null;
       rotation = 0;
@@ -117,13 +62,12 @@ export function createPhotos(
     }
     // Neither the helper nor a failed replacement should use the last JPEG.
     preparedBlob = null;
-    previewModels = null;
     const done = renderPhoto(gen, file).then(
       () => {
-        if (gen === uploadGen) photo = { kind: "ready" };
+        if (gen === photoGen) photo = { kind: "ready" };
       },
       (err: unknown) => {
-        if (gen !== uploadGen) return;
+        if (gen !== photoGen) return;
         const message = `${errorMessage(err)}.${file ? heicHint(file) : ""} Choose a photo again before saving.`;
         photo = { kind: "failed", message };
         setStatus(message, true);
@@ -135,21 +79,19 @@ export function createPhotos(
 
   async function renderPhoto(gen: number, file?: File): Promise<void> {
     const img = file ? await loadImageFile(file) : loadedImage;
-    if (gen !== uploadGen || img === null) return;
+    if (gen !== photoGen || img === null) return;
     loadedImage = img;
     const { widthIn, heightIn } = readDims();
     const prepared = await prepareImage(img, rotation, fix, {
       widthIn,
       heightIn,
     });
-    if (gen !== uploadGen) {
+    if (gen !== photoGen) {
       URL.revokeObjectURL(prepared.previewUrl);
       return;
     }
     if (lastPreviewUrl !== null) URL.revokeObjectURL(lastPreviewUrl);
     preparedBlob = prepared.blob;
-    photoGen += 1;
-    previewModels = null;
     lastPreviewUrl = prepared.previewUrl;
     showPhoto(
       prepared.previewUrl,
@@ -157,7 +99,7 @@ export function createPhotos(
       prepared.height,
       prepared.blob.size,
     );
-    await autoBuildAr();
+    void wall.show(prepared.blob, readDims());
   }
 
   /** URL of the displayed photo, honoring srcset, or "" when there's none. */
@@ -168,10 +110,6 @@ export function createPhotos(
     const img = document.querySelector("#photo-wrap img");
     if (!(img instanceof HTMLImageElement)) return "";
     return img.currentSrc === "" ? img.src : img.currentSrc;
-  }
-
-  function blobToFile(blob: Blob, name: string, type: string): File {
-    return new File([blob], name, { type });
   }
 
   /** Shows the prepared photo everywhere this room displays one. */
@@ -227,18 +165,18 @@ export function createPhotos(
       photo.kind !== "ready"
     )
       return true;
-    const gen = uploadGen;
+    const gen = photoGen;
     try {
       const blob = await api.getPhoto(`src/content/paintings/${saved.image}`);
       if (!blob) throw new Error("Missing saved photo");
-      const img = await loadImageFile(blobToFile(blob, saved.image, blob.type));
-      if (gen !== uploadGen || !main.isConnected) return true;
+      const img = await loadImageFile(blob);
+      if (gen !== photoGen || !main.isConnected) return true;
       loadedImage = img;
       lastPreviewUrl = URL.createObjectURL(blob);
       showPhoto(lastPreviewUrl, img.naturalWidth, img.naturalHeight, blob.size);
       return true;
     } catch (err) {
-      if (gen !== uploadGen || !main.isConnected) return true;
+      if (gen !== photoGen || !main.isConnected) return true;
       reportError("studio.photo_refresh_failed", err);
       setStatus(
         "The new photo couldn’t load. Reopen the painting before sharing it.",
@@ -270,7 +208,7 @@ export function createPhotos(
       blob = res.ok ? await res.blob() : null;
     }
     if (blob === null) return null;
-    return await loadImageFile(blobToFile(blob, "photo.jpg", blob.type));
+    return await loadImageFile(blob);
   }
 
   /** Opens Crop & adjust and applies what she chooses. */
@@ -282,15 +220,15 @@ export function createPhotos(
       void (async () => {
         try {
           if (!(await photoSettled())) return;
-          const gen = uploadGen;
+          const gen = photoGen;
           const img = await photoToFix(await imagePath());
-          if (gen !== uploadGen || !btn.isConnected || btn.disabled) return;
+          if (gen !== photoGen || !btn.isConnected || btn.disabled) return;
           if (img === null) {
             setStatus("Couldn't open this photo to crop it.", true);
             return;
           }
           const chosen = await openPhotoFix(img, rotation, fix);
-          if (chosen === null || gen !== uploadGen) return;
+          if (chosen === null || gen !== photoGen) return;
           // Remember "Whole photo" so the next adjustment doesn't guess
           // edges again. An unchanged photo needs no lossy re-export.
           const unchanged = isNoop(fix) && isNoop(chosen);
@@ -319,205 +257,33 @@ export function createPhotos(
       : "";
   }
 
-  /** Rebuilds the AR models when the photo, rotation, or dimensions change.
-   * Superseded runs exit early, and failures don't block saving. */
-  async function autoBuildAr(): Promise<void> {
-    if (preparedBlob === null) return;
-    const want = modelSig();
-    if (want !== null && previewModels !== null && previewModels.sig === want)
-      return;
-    const source = preparedBlob;
-    const gen = photoGen;
-    const buildId = ++arBuildGen;
-
-    const waiting = maybe("de-ar-waiting");
-    const stage = maybe("ar-stage");
-    if (stage === null) return;
-    if (waiting !== null) waiting.hidden = true;
-    stage.hidden = false;
-    stage.innerHTML =
-      '<p class="ar-waiting">Building the 3D preview — about 5 seconds…</p>';
-    const stale = (): boolean =>
-      buildId !== arBuildGen ||
-      !room.isConnected ||
-      gen !== photoGen ||
-      preparedBlob !== source ||
-      !stage.isConnected;
-    try {
-      const { buildArModels, estimateDims } = await loadArTooling();
-      if (stale()) return;
-      const arImg = await loadImageFile(
-        blobToFile(source, "ar-source.jpg", "image/jpeg"),
-      );
-      if (stale()) return;
-      // The signature is taken with the size it builds at: a size typed during
-      // the build makes the follow-up build's models current, not these.
-      const sig = modelSig();
-      const { widthIn, heightIn, depthIn } = readDims();
-      const dims = estimateDims(arImg, widthIn, heightIn, depthIn);
-      const models = await buildArModels(arImg, dims.w, dims.h, dims.d);
-      if (stale()) return;
-      previewModels =
-        sig === null ? null : { sig, glb: models.glb, usdz: models.usdz };
-      showArViewer(
-        URL.createObjectURL(models.glb),
-        URL.createObjectURL(models.usdz),
-      );
-    } catch (err) {
-      if (stale()) return;
-      previewModels = null;
-      stage.innerHTML =
-        '<p class="ar-waiting">The 3D preview didn\u2019t build — you can still save without it.</p>';
-      reportError("studio.model_preview", err);
-    }
-  }
-
-  /** The viewer's model URLs, freed when the next build replaces them. */
-  let viewerUrls: string[] = [];
-
-  /** Inline AR viewer for checking the wall preview before publishing. */
-  function showArViewer(glbUrl: string, usdzUrl: string): void {
-    const stage = maybe("ar-stage");
-    if (stage === null) {
-      URL.revokeObjectURL(glbUrl);
-      URL.revokeObjectURL(usdzUrl);
-      return;
-    }
-    const vGen = ++viewerGen;
-
-    void loadModelViewer()
-      .then(() => {
-        if (
-          vGen !== viewerGen ||
-          !room.isConnected ||
-          !document.contains(stage)
-        ) {
-          URL.revokeObjectURL(glbUrl);
-          URL.revokeObjectURL(usdzUrl);
-          return;
-        }
-        for (const url of viewerUrls) URL.revokeObjectURL(url);
-        viewerUrls = [glbUrl, usdzUrl];
-        const title = $("de-title").value.trim();
-        const alt = $("de-alt").value.trim();
-        // Typed through HTMLElementTagNameMap in client-globals.d.ts.
-        const el = document.createElement("model-viewer");
-        el.setAttribute("src", glbUrl);
-        el.setAttribute("ios-src", usdzUrl);
-        el.setAttribute("ar", "");
-        el.setAttribute("ar-modes", arModes(navigator.userAgent));
-        el.setAttribute("ar-scale", "fixed");
-        el.setAttribute("ar-placement", "wall");
-        el.setAttribute("camera-controls", "");
-        // Vertical swipes scroll the page, and horizontal drags rotate the
-        // model. Otherwise phones capture the scroll.
-        el.setAttribute("touch-action", "pan-y");
-        el.setAttribute("alt", alt === "" ? title : alt);
-        el.style.width = "100%";
-        el.style.height = "20rem";
-        el.style.borderRadius = "1rem";
-        // The buyer page's button, so her check matches what buyers get.
-        const arButton = document.createElement("button");
-        arButton.slot = "ar-button";
-        arButton.type = "button";
-        arButton.className = "ar-button";
-        arButton.textContent = "View on your wall";
-        el.appendChild(arButton);
-        stage.replaceChildren(el);
-        wireWallAr(
-          el,
-          arButton,
-          glbUrl,
-          {
-            move: "Move your phone slowly",
-            stuck: "Point at the floor for a moment",
-            aim: "Point at the wall",
-            tap: "Tap to hang it here",
-            hint: "Point at a switch or outlet on the wall",
-            close: "Close",
-          },
-          () => setStatus("The wall view didn\u2019t open. Try again.", true),
-          () => (arButton.textContent = "Try again with fallback"),
-        );
-      })
-      .catch(() => {
-        URL.revokeObjectURL(glbUrl);
-        URL.revokeObjectURL(usdzUrl);
-        if (vGen !== viewerGen || !room.isConnected || !stage.isConnected)
-          return;
-        stage.innerHTML =
-          '<p class="ar-waiting">The 3D preview didn\u2019t build — you can still save without it.</p>';
-      });
-  }
-
   /** Debounces model rebuilds for dimension typing, so "20" builds once.
    * Photo and rotation changes rebuild immediately. */
   let arBuildTimer = 0;
 
+  function cancelResize() {
+    window.clearTimeout(arBuildTimer);
+    arBuildTimer = 0;
+  }
+
   function scheduleArBuild(reshape: boolean): void {
     // Typing the depth mustn't cancel a pending width or height change.
     refixPending ||= reshape;
-    window.clearTimeout(arBuildTimer);
+    cancelResize();
     arBuildTimer = window.setTimeout(() => {
+      arBuildTimer = 0;
       if (!room.isConnected) return;
       if (refixPending) void preparePhoto();
-      else if (preparedBlob !== null) void autoBuildAr();
+      else if (preparedBlob !== null) void wall.show(preparedBlob, readDims());
     }, 900);
   }
 
-  /** Model blobs for the current photo and dimensions. Builds them only when
-   * the preview doesn't already have matching ones. */
-  async function modelBlobs(
-    save: Pick<PaintingSave, "status" | "active">,
-    /** The size the saved file will carry, when it isn't the form's own
-     * (fields she didn't touch keep git's newer values). */
-    size: Dims,
-  ): Promise<{ glb: Blob; usdz: Blob } | null> {
-    const typed = readDims();
-    const same =
-      size.widthIn === typed.widthIn &&
-      size.heightIn === typed.heightIn &&
-      size.depthIn === typed.depthIn;
-    const want = modelSig();
-    if (
-      same &&
-      want !== null &&
-      previewModels !== null &&
-      previewModels.sig === want
-    ) {
-      return { glb: previewModels.glb, usdz: previewModels.usdz };
-    }
-    if (preparedBlob === null) return null;
-    const source = preparedBlob;
-    save.status("Building wall preview… (about 5 seconds)");
-    try {
-      const { buildArModels, estimateDims } = await loadArTooling();
-      const arImg = await loadImageFile(
-        blobToFile(source, "ar-source.jpg", "image/jpeg"),
-      );
-      const dims = estimateDims(
-        arImg,
-        size.widthIn,
-        size.heightIn,
-        size.depthIn,
-      );
-      const models = await buildArModels(arImg, dims.w, dims.h, dims.d);
-      if (save.active && same && want !== null && modelSig() === want)
-        previewModels = { sig: want, ...models };
-      return { glb: models.glb, usdz: models.usdz };
-    } catch (err) {
-      reportError("studio.model_build", err);
-      save.status("Wall preview build failed — saving without it.", true);
-      return null;
-    }
-  }
-
-  const draftInput = maybe("de-photo");
-  draftInput?.addEventListener("change", () => {
-    const file = draftInput.files?.[0];
-    draftInput.value = "";
-    if (file === undefined) return;
-    void preparePhoto(file);
+  const input = maybe("de-photo") ?? maybe("de-replace-file");
+  maybe("de-replace")?.addEventListener("click", () => input?.click());
+  input?.addEventListener("change", () => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void preparePhoto(file);
   });
   for (const deg of [90, 270] as const) {
     maybe(`de-rotate-${deg}`)?.addEventListener("click", () => {
@@ -531,24 +297,12 @@ export function createPhotos(
     });
   }
 
-  const replaceBtn = maybe("de-replace");
-  const replaceFile = maybe("de-replace-file");
-  replaceBtn?.addEventListener("click", () => replaceFile?.click());
-  replaceFile?.addEventListener("change", () => {
-    const file = replaceFile.files?.[0];
-    replaceFile.value = "";
-    if (file === undefined) return;
-    void preparePhoto(file);
-  });
-
   document.addEventListener(
     "astro:before-swap",
     () => {
-      uploadGen++;
-      arBuildGen++;
-      viewerGen++;
-      window.clearTimeout(arBuildTimer);
-      for (const url of viewerUrls) URL.revokeObjectURL(url);
+      photoGen++;
+      wall.clear();
+      cancelResize();
       if (lastPreviewUrl !== null) URL.revokeObjectURL(lastPreviewUrl);
     },
     { once: true },
@@ -558,7 +312,15 @@ export function createPhotos(
     sharePhotoUrl,
     initPhotoFix,
     refreshSavedPhoto,
-    modelBlobs,
+    modelBlobs(save: { status: typeof setStatus }, size: Dims) {
+      if (!preparedBlob) return null;
+      // A save just after typing should share the pending size update.
+      if (arBuildTimer && room.isConnected) {
+        cancelResize();
+        void wall.show(preparedBlob, readDims());
+      }
+      return wall.forSave(save.status, preparedBlob, size);
+    },
     resize(id: "de-w" | "de-h" | "de-d") {
       scheduleArBuild(!isNoop(fix) && id !== "de-d");
     },
@@ -567,9 +329,6 @@ export function createPhotos(
     },
     get photoGen() {
       return photoGen;
-    },
-    get uploadGen() {
-      return uploadGen;
     },
   };
 }

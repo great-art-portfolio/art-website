@@ -64,40 +64,29 @@ function withinRoot(root, rel) {
   return resolved === root || resolved.startsWith(root + sep) ? resolved : null;
 }
 
-async function readText(abs) {
-  try {
-    return await readFile(abs, "utf8");
-  } catch {
-    return null;
-  }
-}
-
 export function createStudioDevApi(root) {
-  async function handleCommitGet(req) {
-    const url = new URL(req.url);
-    const path = url.searchParams.get("path");
-    if (path !== null) {
-      if (!READABLE_FILE.test(path))
-        return json({ error: "Unknown file" }, { status: 400 });
-      const abs = withinRoot(root, path);
-      const content = abs === null ? null : await readText(abs);
-      if (content === null)
-        return json({ error: "Unknown file" }, { status: 400 });
-      return json({ content });
-    }
-    try {
-      return json({ announcement: await readSetting(BANNER_PATH) });
-    } catch {
-      return json({ error: "Couldn’t load the banner." }, { status: 500 });
-    }
-  }
-
-  async function readSetting(path) {
+  async function readText(path) {
     try {
       return await readFile(resolve(root, path), "utf8");
     } catch (err) {
       if (err.code === "ENOENT") return path === BANNER_PATH ? "" : null;
       throw err;
+    }
+  }
+
+  async function handleCommitGet(req) {
+    const path = new URL(req.url).searchParams.get("path");
+    try {
+      if (path === null)
+        return json({ announcement: await readText(BANNER_PATH) });
+      if (!READABLE_FILE.test(path) || !withinRoot(root, path))
+        return json({ error: "Unknown file" }, { status: 400 });
+      const content = await readText(path);
+      return content === null
+        ? json({ error: "File not found" }, { status: 404 })
+        : json({ content });
+    } catch {
+      return json({ error: "Couldn’t load the saved file." }, { status: 500 });
     }
   }
 
@@ -198,7 +187,7 @@ export function createStudioDevApi(root) {
       }
       if (isSetting(input.path)) {
         try {
-          if ((await readSetting(input.path)) !== body.expected?.[input.path])
+          if ((await readText(input.path)) !== body.expected?.[input.path])
             return json(
               { error: settingConflict(input.path) },
               { status: 409 },
@@ -213,14 +202,12 @@ export function createStudioDevApi(root) {
       if (/\.md$/i.test(input.path)) {
         let current;
         try {
-          current = await readFile(abs, "utf8");
-        } catch (err) {
-          if (err.code !== "ENOENT")
-            return json(
-              { error: "Couldn't check the saved painting." },
-              { status: 500 },
-            );
-          current = null;
+          current = await readText(input.path);
+        } catch {
+          return json(
+            { error: "Couldn’t check the saved painting." },
+            { status: 500 },
+          );
         }
         if (current !== body.expected?.[input.path])
           return json(
@@ -242,48 +229,48 @@ export function createStudioDevApi(root) {
       }
       writes.push({ abs, bytes });
     }
-    for (const d of deletePaths) {
-      if (isSetting(d))
-        return json(
-          { error: "Save the setting instead of deleting its file." },
-          { status: 400 },
-        );
-      const abs = withinRoot(root, d);
-      if (abs === null) {
-        return json(
-          { error: `Refusing to delete outside the gallery: ${d}` },
-          { status: 400 },
-        );
-      }
-      if (/\.md$/i.test(d)) {
-        const purge = body.purge;
-        if (
-          writes.length ||
-          typeof purge?.automatic !== "boolean" ||
-          !eligibleTrash(
-            await readText(abs),
-            purge.snapshots?.[d],
-            purge.automatic,
-          )
-        ) {
+    try {
+      for (const d of deletePaths) {
+        if (isSetting(d))
           return json(
-            {
-              error:
-                "The trash has changed. Refresh the collection and try again.",
-            },
-            { status: 409 },
+            { error: "Save the setting instead of deleting its file." },
+            { status: 400 },
+          );
+        const abs = withinRoot(root, d);
+        if (abs === null) {
+          return json(
+            { error: `Refusing to delete outside the gallery: ${d}` },
+            { status: 400 },
           );
         }
+        if (/\.md$/i.test(d)) {
+          const purge = body.purge;
+          if (
+            writes.length ||
+            typeof purge?.automatic !== "boolean" ||
+            !eligibleTrash(
+              await readText(d),
+              purge.snapshots?.[d],
+              purge.automatic,
+            )
+          ) {
+            return json(
+              {
+                error:
+                  "The trash has changed. Refresh the collection and try again.",
+              },
+              { status: 409 },
+            );
+          }
+        }
       }
-    }
-    try {
       for (const { path } of inputs) {
         const source = translationSource(path);
         if (!source || inputs.some((f) => f.path === source)) continue;
         if (
           typeof body.expected?.[source] !== "string" ||
-          (await readSetting(source)) !== body.expected[source] ||
-          (await readSetting(path)) !== body.expected[path]
+          (await readText(source)) !== body.expected[source] ||
+          (await readText(path)) !== body.expected[path]
         )
           return json(
             { error: "The words changed. Refresh the collection." },
@@ -300,7 +287,7 @@ export function createStudioDevApi(root) {
             throw err;
           }
         },
-        (path) => readText(resolve(root, path)),
+        readText,
       );
       if (duplicate)
         return json(

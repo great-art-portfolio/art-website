@@ -836,10 +836,11 @@ test("a manual retry and a correction use the original queue in writing order", 
 }) => {
   const page = await browser.newPage({ serviceWorkers: "block" });
   try {
-    const ids = [
+    await stubPreviewRenderer(page);
+    const [pickupId, shippingId] = [
       "ffffffff-ffff-4fff-bfff-ffffffffffff",
       "00000000-0000-4000-8000-000000000000",
-    ];
+    ] as const;
     const posted: string[] = [];
     let accepting = false;
     await page.route("**/api/inquiries", (route) => {
@@ -856,32 +857,45 @@ test("a manual retry and a correction use the original queue in writing order", 
     await form.locator("[name=name]").fill("Market Buyer");
     await form.locator("[name=email]").fill("buyer@local.test");
     // Make key order the opposite of send order.
-    await page.evaluate(
-      (ids) =>
-        Object.defineProperty(crypto, "randomUUID", {
-          value: () => ids.shift(),
-        }),
-      ids,
-    );
+    const nextId = (id: string) =>
+      page.evaluate((id) => {
+        Object.defineProperty(crypto, "randomUUID", { value: () => id });
+      }, id);
+    await nextId(pickupId);
     const submit = form.locator("button[type=submit]");
     await form.locator("textarea").fill("Pickup");
     await submit.click();
     await expect(page.locator("#inquiry-status")).toContainText(
       "Saved on this device",
     );
+    // Undoing an edit is still a retry, not a second copy to deliver.
+    await form.locator("textarea").fill("Ship");
+    await form.locator("textarea").fill("Pickup");
+    await expect(page.locator("#inquiry-status")).toContainText(
+      "Saved on this device",
+    );
     await submit.click();
     await expect.poll(() => posted.length).toBe(2);
+    // A new document has no previous form state. The outbox still knows
+    // that a correction has to wait for the pending pickup request.
+    await page.reload();
+    await expect.poll(() => posted.length).toBe(3);
+    await page.locator("#inquiry-reveal").click();
+    await form.locator("[name=name]").fill("Market Buyer");
+    await form.locator("[name=email]").fill("buyer@local.test");
+    await nextId(shippingId);
     await form.locator("textarea").fill("Ship instead");
     await submit.click();
-    await expect.poll(() => posted.length).toBe(3);
-    const original = "Pickup " + ids[0];
-    expect(posted).toEqual([original, original, original]);
+    await expect.poll(() => posted.length).toBe(4);
+    const original = "Pickup " + pickupId;
+    expect(posted).toEqual([original, original, original, original]);
     accepting = true;
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect(page.locator("#inquiry-status")).toContainText(
       "sent to the artist",
     );
-    expect(posted.slice(3)).toEqual([original, "Ship instead " + ids[1]]);
+    await expect(form.locator("textarea")).toHaveValue("");
+    expect(posted.slice(4)).toEqual([original, "Ship instead " + shippingId]);
   } finally {
     await page.close();
   }

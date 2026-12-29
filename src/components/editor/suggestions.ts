@@ -44,7 +44,7 @@ export function createSuggestions() {
   function initSuggest(
     photos: Pick<
       Photos,
-      "photoSettled" | "uploadGen" | "preparedBlob" | "sharePhotoUrl"
+      "photoSettled" | "photoGen" | "preparedBlob" | "sharePhotoUrl"
     >,
   ): void {
     const box = maybe("de-suggest");
@@ -61,9 +61,9 @@ export function createSuggestions() {
     go.addEventListener("click", () => {
       void (async () => {
         if (!(await photos.photoSettled())) return;
-        const gen = photos.uploadGen;
+        const gen = photos.photoGen;
         const current = () =>
-          gen === photos.uploadGen &&
+          gen === photos.photoGen &&
           box.isConnected &&
           !document.querySelector(".studio-toolbar [data-busy]");
         if (!current() || go.disabled) return;

@@ -44,7 +44,7 @@ async function stubPaintingFiles(
         "";
       const content = files[name];
       if (content === undefined)
-        return route.fulfill({ status: 400, json: {} });
+        return route.fulfill({ status: 404, json: {} });
       return route.fulfill({ json: { content } });
     }
     if (req.method() === "POST") {
@@ -2260,6 +2260,70 @@ test("a pending removal survives search changes and Send checks the smaller list
     "This will email 11 subscribers. Are you sure?",
   );
   await expect(remove.first()).toBeEnabled();
+});
+
+test("returning to Email waits for unfinished changes and retries an unseen receipt safely", async ({
+  page,
+}) => {
+  const contacts = ["one", "two"].map((name) => ({
+    email: `${name}@local.test`,
+    unsubscribed: false,
+    createdAt: "2026-01-01",
+  }));
+  const removals: Route[] = [];
+  const sends: Route[] = [];
+  await page.route("**/api/collectors*", (route) => {
+    if (route.request().method() === "POST") {
+      removals.push(route);
+      return;
+    }
+    return route.fulfill({ json: { total: contacts.length, contacts } });
+  });
+  await page.route("**/api/notify", (route) => {
+    sends.push(route);
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+  const revisit = async () => {
+    await page.locator('.site-nav a.sec[href="/admin/guide"]').click();
+    await expect(page.locator("#sec-info")).toBeVisible();
+    await page.locator('.site-nav a.sec[href="/admin/email"]').click();
+  };
+  await page.goto("/admin/email");
+  const remove = page.locator("#list-people .list-remove");
+  const send = page.locator("#email-send");
+  await remove.first().click();
+  await expect.poll(() => removals.length).toBe(1);
+  await revisit();
+  await expect(remove.first()).toBeDisabled();
+  await expect(send).toBeDisabled();
+  contacts.shift();
+  await removals[0]?.fulfill({ json: { ok: true } });
+  await expect(remove).toHaveCount(1);
+  await send.click();
+  await expect.poll(() => sends.length).toBe(1);
+  await revisit();
+  await expect(send).toBeDisabled();
+  const receipt = { emailed: true, emailTotal: 1 };
+  await sends[0]?.fulfill({ json: receipt });
+  await expect(send).toBeEnabled();
+  await expect(page.locator("#email-status")).toBeEmpty();
+  await send.click();
+  await expect.poll(() => sends.length).toBe(2);
+  expect(sends[1]?.request().postDataJSON()).toEqual(
+    sends[0]?.request().postDataJSON(),
+  );
+  await sends[1]?.fulfill({ json: { ...receipt, repeat: true } });
+  await expect(page.locator("#email-status")).toContainText("No second copy");
+  // After a visible receipt, the same wording can be used for a future send.
+  await send.click();
+  await expect.poll(() => sends.length).toBe(3);
+  expect(sends[2]?.request().postDataJSON().sendId).not.toBe(
+    sends[1]?.request().postDataJSON().sendId,
+  );
+  await sends[2]?.fulfill({ json: receipt });
+  await expect(page.locator("#email-status")).toHaveText(
+    "Emailed 1 subscriber.",
+  );
 });
 
 test.describe("metrics on a touch screen", () => {

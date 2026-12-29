@@ -1,4 +1,5 @@
 import { api, ApiError } from "../../lib/api";
+import { $ } from "../../lib/dom";
 import { errorMessage } from "../../lib/errors";
 import { SEARCH_FROM, matchesSearch } from "../../lib/studio-rows";
 import { onStudioPage, fadeIn } from "./common";
@@ -15,11 +16,20 @@ function joinedLabel(raw: string): string {
   });
 }
 
-// Filter and page changes replace the rows. Keep outstanding removals on
-// this page so Send waits for all of them, and a redraw can't undo a lock.
-function audienceControls(send: HTMLButtonElement, people: HTMLElement) {
-  const removing = new Set<string>();
-  let sending = false;
+// These operations can outlast an Astro page swap. A reopened list must
+// wait for them too. Only the mounted list owns the rows and their count.
+const removing = new Set<string>();
+let sending = false;
+let audience: { refresh(): void; removed(email: string): void } | undefined;
+
+function wireList(send: HTMLButtonElement): void {
+  const people = $("list-people");
+  const summary = $("list-summary");
+  const status = $("list-status");
+  const form = $("list-add");
+  const input = $("list-add-email");
+  const search = $("list-search");
+  const searchWrap = $("list-search-wrap");
   const refresh = () => {
     send.disabled = sending || removing.size > 0;
     for (const button of people.querySelectorAll(".list-remove")) {
@@ -27,61 +37,19 @@ function audienceControls(send: HTMLButtonElement, people: HTMLElement) {
         button.disabled = sending || removing.has(button.value);
     }
   };
-  return {
-    refresh,
-    setSending(busy: boolean) {
-      sending = busy;
-      refresh();
-    },
-    setRemoving(email: string, busy: boolean) {
-      if (busy) removing.add(email);
-      else removing.delete(email);
-      refresh();
-    },
-  };
-}
-
-// The Email page's list: everyone who gets her emails, a way to add someone
-// she met (they get the confirm email), and a quiet Remove on each line.
-function wireList(
-  people: HTMLElement,
-  controls: ReturnType<typeof audienceControls>,
-): void {
-  const summary = document.getElementById("list-summary");
-  const status = document.getElementById("list-status");
-  const formEl = document.getElementById("list-add");
-  const form = formEl instanceof HTMLFormElement ? formEl : null;
-  const inputEl = document.getElementById("list-add-email");
-  const input = inputEl instanceof HTMLInputElement ? inputEl : null;
-  const searchEl = document.getElementById("list-search");
-  const search = searchEl instanceof HTMLInputElement ? searchEl : null;
-  const searchWrap = document.getElementById("list-search-wrap");
-  if (
-    summary === null ||
-    status === null ||
-    form === null ||
-    input === null ||
-    people.dataset.wired === "1"
-  )
-    return;
-  people.dataset.wired = "1";
   const say = (msg: string): void => {
     status.textContent = msg;
     fadeIn(status);
   };
 
-  // A list can grow to hundreds: newest first, 10 to a page, with plain
-  // Newer / Older controls and where she is ("26–50 of 820"). Search looks
-  // through everyone, not just the page drawn.
+  // Search all contacts before taking a page of ten, newest first.
   const PAGE = 10;
   let all: Awaited<ReturnType<typeof api.listContacts>>["contacts"] = [];
   let page = 0;
-  const pager = document.getElementById("list-pager");
-  const range = document.getElementById("list-range");
-  const newerEl = document.getElementById("list-newer");
-  const newer = newerEl instanceof HTMLButtonElement ? newerEl : null;
-  const olderEl = document.getElementById("list-older");
-  const older = olderEl instanceof HTMLButtonElement ? olderEl : null;
+  const pager = $("list-pager");
+  const range = $("list-range");
+  const newer = $("list-newer");
+  const older = $("list-older");
 
   const row = (c: (typeof all)[number]): HTMLLIElement => {
     const li = document.createElement("li");
@@ -118,21 +86,22 @@ function wireList(
     remove.className = "list-remove";
     remove.value = c.email;
     remove.textContent = "Remove";
-    remove.addEventListener("click", () => {
-      if (!window.confirm(`Take ${c.email} off your list?`)) return;
-      controls.setRemoving(c.email, true);
-      api
-        .removeContact(c.email)
-        .then(() => {
-          say(`Removed ${c.email}.`);
-          all = all.filter((x) => x.email !== c.email);
-          showList();
-          void load();
-        })
-        .catch((err: unknown) => {
+    remove.addEventListener("click", async () => {
+      if (remove.disabled || !window.confirm(`Take ${c.email} off your list?`))
+        return;
+      removing.add(c.email);
+      refresh();
+      try {
+        await api.removeContact(c.email);
+        if (people.isConnected) say(`Removed ${c.email}.`);
+        audience?.removed(c.email);
+      } catch (err) {
+        if (people.isConnected)
           say(`Couldn't remove them: ${errorMessage(err)}`);
-        })
-        .finally(() => controls.setRemoving(c.email, false));
+      } finally {
+        removing.delete(c.email);
+        audience?.refresh();
+      }
     });
     li.appendChild(who);
     li.appendChild(when);
@@ -142,24 +111,23 @@ function wireList(
 
   let emptySearchShown = false;
   const draw = (): void => {
-    if (searchWrap !== null) searchWrap.hidden = all.length < SEARCH_FROM;
-    if (all.length < SEARCH_FROM && search?.value) {
+    searchWrap.hidden = all.length < SEARCH_FROM;
+    if (all.length < SEARCH_FROM && search.value) {
       search.value = "";
       page = 0;
     }
-    const q = search?.value ?? "";
+    const q = search.value;
     const matches = all.filter((c) => matchesSearch(c.email, q));
     const pages = Math.max(1, Math.ceil(matches.length / PAGE));
     page = Math.min(page, pages - 1);
     const start = page * PAGE;
     const slice = matches.slice(start, start + PAGE);
     people.replaceChildren(...slice.map(row));
-    controls.refresh();
-    if (pager !== null) pager.hidden = matches.length <= PAGE;
-    if (range !== null)
-      range.textContent = `${start + 1}–${start + slice.length} of ${matches.length}`;
-    if (newer !== null) newer.disabled = page === 0;
-    if (older !== null) older.disabled = page >= pages - 1;
+    refresh();
+    pager.hidden = matches.length <= PAGE;
+    range.textContent = `${start + 1}–${start + slice.length} of ${matches.length}`;
+    newer.disabled = page === 0;
+    older.disabled = page >= pages - 1;
     if (q !== "" && matches.length === 0) {
       emptySearchShown = true;
       say(`Nobody on your list matches "${q}".`);
@@ -174,12 +142,12 @@ function wireList(
     // Keep her place: the top of the list, not wherever the button was.
     people.scrollIntoView({ block: "nearest" });
   };
-  search?.addEventListener("input", () => {
+  search.addEventListener("input", () => {
     page = 0;
     draw();
   });
-  newer?.addEventListener("click", () => turn(-1));
-  older?.addEventListener("click", () => turn(1));
+  newer.addEventListener("click", () => turn(-1));
+  older.addEventListener("click", () => turn(1));
 
   // Keep the count in step with the rows even while the refresh is in flight.
   const showList = () => {
@@ -203,11 +171,11 @@ function wireList(
     try {
       data = await api.listContacts();
     } catch (err) {
-      if (current !== generation) return;
+      if (current !== generation || !people.isConnected) return;
       summary.textContent = `Couldn't load the list: ${errorMessage(err)}`;
       return;
     }
-    if (current !== generation) return;
+    if (current !== generation || !people.isConnected) return;
     // Newest first; Resend's dates sort as text.
     all = [...data.contacts].sort((x, y) =>
       y.createdAt.localeCompare(x.createdAt),
@@ -218,7 +186,7 @@ function wireList(
   input.addEventListener("input", () => {
     status.textContent = "";
   });
-  form.addEventListener("submit", (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (input.readOnly) return;
     const email = input.value.trim();
@@ -227,68 +195,79 @@ function wireList(
       input.focus();
       return;
     }
-    const btnEl = document.getElementById("list-add-send");
-    const btn = btnEl instanceof HTMLButtonElement ? btnEl : null;
-    if (btn !== null) btn.disabled = true;
+    const btn = $("list-add-send");
+    btn.disabled = true;
     input.readOnly = true;
     say("Sending…");
-    api
-      .inviteContact(email)
-      .then((r) => {
-        if (!r.already && !r.emailed) {
-          say(
-            `Couldn't send the invite to ${email} just now. Try again in a few minutes.`,
-          );
-          return;
-        }
-        input.value = "";
+    try {
+      const r = await api.inviteContact(email);
+      if (!r.already && !r.emailed) {
         say(
-          r.already
-            ? `${email} is already on your list.`
-            : `Sent. ${email} joins when they tap the link in that email.`,
+          `Couldn't send the invite to ${email} just now. Try again in a few minutes.`,
         );
-      })
-      .catch((err: unknown) => {
-        say(`Couldn't send it: ${errorMessage(err)}`);
-      })
-      .finally(() => {
-        input.readOnly = false;
-        if (btn !== null) btn.disabled = false;
-      });
+        return;
+      }
+      input.value = "";
+      say(
+        r.already
+          ? `${email} is already on your list.`
+          : `Sent. ${email} joins when they tap the link in that email.`,
+      );
+    } catch (err) {
+      say(`Couldn't send it: ${errorMessage(err)}`);
+    } finally {
+      input.readOnly = false;
+      btn.disabled = false;
+    }
   });
 
+  audience = {
+    refresh,
+    removed(email) {
+      // A reopened list may still be loading. Never announce it as empty.
+      if (all.some((contact) => contact.email === email)) {
+        all = all.filter((contact) => contact.email !== email);
+        showList();
+      }
+      void load();
+    },
+  };
+  document.addEventListener(
+    "astro:before-swap",
+    () => {
+      audience = undefined;
+    },
+    { once: true },
+  );
+  refresh();
   void load();
 }
 
-// The subscriber count, confirmation and receipt all belong to the exact
-// words on the screen when she pressed Send.
-function wireBroadcast(
-  btn: HTMLButtonElement,
-  controls: ReturnType<typeof audienceControls>,
-): void {
-  const status = document.getElementById("email-status");
-  const subject = document.getElementById("email-subject");
-  const body = document.getElementById("email-body");
-  if (
-    !status ||
-    !(subject instanceof HTMLInputElement) ||
-    !(body instanceof HTMLTextAreaElement) ||
-    btn.dataset.wired
-  )
-    return;
-  btn.dataset.wired = "1";
-  const busy = (sending: boolean) => {
-    controls.setSending(sending);
-    subject.readOnly = body.readOnly = sending;
+type EmailCopy = { subject: string; body: string };
+
+// Preview, confirmation and receipt all refer to the same two fields.
+// Blank fields send the standard text, including on a retry after a reload.
+function wireBroadcast(btn: HTMLButtonElement): void {
+  const status = $("email-status");
+  const subject = $("email-subject");
+  const body = $("email-body");
+  const readCopy = (): EmailCopy => ({
+    subject: subject.value.trim() || subject.defaultValue,
+    body: body.value.trim() || body.defaultValue,
+  });
+  const schedulePreview = wireEmailPreview(readCopy);
+  for (const field of [subject, body])
+    field.addEventListener("input", () => {
+      status.textContent = "";
+      schedulePreview();
+    });
+  const busy = (current: boolean) => {
+    sending = subject.readOnly = body.readOnly = current;
+    audience?.refresh();
   };
-  const clearReceipt = () => {
-    if (!subject.readOnly) status.textContent = "";
-  };
-  subject.addEventListener("input", clearReceipt);
-  body.addEventListener("input", clearReceipt);
   btn.addEventListener("click", async () => {
     if (btn.disabled) return;
-    const copy = readEmailCopy();
+    const copy = readCopy();
     busy(true);
     status.textContent = "Checking your email list…";
     fadeIn(status);
@@ -323,6 +302,7 @@ function wireBroadcast(
         status.textContent =
           "The email list isn't set up yet — try again later.";
       }
+      r.acknowledge();
       fadeIn(status);
     } catch (err) {
       if (status.isConnected) {
@@ -338,66 +318,37 @@ function wireBroadcast(
   });
 }
 
-// A blank field sends the standard text. Resolve it before calculating
-// the retry ID so a reload with the prefilled words is the same send.
-function readEmailCopy(): { subject: string; body: string } {
-  const subjectEl = document.getElementById("email-subject");
-  const bodyEl = document.getElementById("email-body");
-  const subject =
-    subjectEl instanceof HTMLInputElement
-      ? subjectEl.value.trim() || subjectEl.defaultValue
-      : "";
-  const body =
-    bodyEl instanceof HTMLTextAreaElement
-      ? bodyEl.value.trim() || bodyEl.defaultValue
-      : "";
-  return { subject, body };
-}
-
 // The email preview is rendered by the server from the same template as the
 // real send. Typing refetches it after a short debounce. A failed load
 // leaves the fallback text.
-function wireEmailPreview(): void {
-  const boxEl = document.getElementById("email-preview");
-  if (!(boxEl instanceof HTMLElement)) return;
-  const subjectEl = document.getElementById("email-preview-subject");
-  const bodyEl = document.getElementById("email-preview-body");
-  const fallbackEl = document.getElementById("email-preview-fallback");
-  if (
-    !(subjectEl instanceof HTMLElement) ||
-    !(bodyEl instanceof HTMLElement) ||
-    !(fallbackEl instanceof HTMLElement)
-  )
-    return;
+function wireEmailPreview(readCopy: () => EmailCopy): () => void {
+  const boxEl = $("email-preview");
+  const subjectEl = $("email-preview-subject");
+  const bodyEl = $("email-preview-body");
+  const fallbackEl = $("email-preview-fallback");
+  // Shrink the sandboxed frame before fitting it to its own content.
+  bodyEl.addEventListener("load", () => {
+    const doc = bodyEl.contentDocument;
+    if (!doc || !bodyEl.hasAttribute("srcdoc")) return;
+    bodyEl.style.height = "1px";
+    bodyEl.style.height = `${doc.documentElement.scrollHeight + 4}px`;
+  });
   let timer: number | null = null;
   let previewGen = 0;
   const clearPreview = () => {
     boxEl.hidden = true;
     subjectEl.textContent = "";
-    if (bodyEl instanceof HTMLIFrameElement) bodyEl.removeAttribute("srcdoc");
+    bodyEl.removeAttribute("srcdoc");
   };
   const paint = (
     preview: { subject: string; text: string; html: string } | null,
   ): void => {
-    if (preview === null || !(bodyEl instanceof HTMLIFrameElement)) {
+    if (preview === null) {
       clearPreview();
       fallbackEl.hidden = false;
       return;
     }
     subjectEl.textContent = preview.subject;
-    // The frame fits the email, with no empty band under it. Scripts stay
-    // off in the sandbox; same-origin only lets the page read its height.
-    if (bodyEl.dataset.fitWired !== "1") {
-      bodyEl.dataset.fitWired = "1";
-      bodyEl.addEventListener("load", () => {
-        const doc = bodyEl.contentDocument;
-        if (doc === null) return;
-        // A document is never measured shorter than its frame, so shrink
-        // the frame first, then fit it to what's inside.
-        bodyEl.style.height = "1px";
-        bodyEl.style.height = `${doc.documentElement.scrollHeight + 4}px`;
-      });
-    }
     // Resend replaces the unsubscribe placeholder at send time, so show a
     // readable stand-in. The iframe is sandboxed from the page.
     bodyEl.srcdoc = preview.html.replace(
@@ -409,40 +360,26 @@ function wireEmailPreview(): void {
     fadeIn(boxEl);
   };
   const refresh = (): void => {
+    if (!boxEl.isConnected) return;
     const gen = ++previewGen;
-    void api.emailPreview(readEmailCopy()).then((preview) => {
+    void api.emailPreview(readCopy()).then((preview) => {
       if (gen !== previewGen || !boxEl.isConnected) return;
       paint(preview);
     });
   };
   refresh();
-  for (const id of ["email-subject", "email-body"]) {
-    const fieldEl = document.getElementById(id);
-    const field =
-      fieldEl instanceof HTMLInputElement ||
-      fieldEl instanceof HTMLTextAreaElement
-        ? fieldEl
-        : null;
-    if (field !== null && field.dataset.previewWired !== "1") {
-      field.dataset.previewWired = "1";
-      field.addEventListener("input", () => {
-        if (timer !== null) window.clearTimeout(timer);
-        // An older response can arrive during the debounce itself.
-        previewGen++;
-        clearPreview();
-        fallbackEl.hidden = true;
-        timer = window.setTimeout(refresh, 300);
-      });
-    }
-  }
+  return () => {
+    if (timer !== null) window.clearTimeout(timer);
+    // An older response can arrive during the debounce itself.
+    previewGen++;
+    clearPreview();
+    fallbackEl.hidden = true;
+    timer = window.setTimeout(refresh, 300);
+  };
 }
 
 onStudioPage("sec-email", () => {
-  const btn = document.getElementById("email-send");
-  const people = document.getElementById("list-people");
-  if (!(btn instanceof HTMLButtonElement) || !people) return;
-  const controls = audienceControls(btn, people);
-  wireBroadcast(btn, controls);
-  wireList(people, controls);
-  wireEmailPreview();
+  const send = $("email-send");
+  wireList(send);
+  wireBroadcast(send);
 });

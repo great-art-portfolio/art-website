@@ -17,7 +17,7 @@ export interface PreparedImage {
 export const MAX_SIDE = 4000;
 export const JPEG_QUALITY = 0.85;
 
-export async function loadImageFile(file: File): Promise<HTMLImageElement> {
+export async function loadImageFile(file: Blob): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();

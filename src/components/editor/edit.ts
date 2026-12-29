@@ -2,9 +2,7 @@ import { api } from "../../lib/api";
 import { slugifyTitle } from "../../lib/site";
 import {
   formatAlerts,
-  markPublication,
   parsePainting,
-  retiredModels,
   todayKey,
   type PaintingEdits,
   type ParsedPainting,
@@ -15,8 +13,6 @@ import { practiceUpsert } from "../../lib/practice";
 import { useOverlayMode } from "../studio/common";
 import { readFields, validSchedule, practicePainting } from "./fields";
 import {
-  type MergedFields,
-  type VisibilityChange,
   visibilityChange,
   checkEdit,
   requireSamePainting,
@@ -26,10 +22,7 @@ import {
   confirmPublish,
   announcementNote,
   draftSaved,
-  startTranslation,
-  finishTranslation,
   renamedHistory,
-  buildEditedFiles,
   commitEdits,
 } from "./commit";
 
@@ -69,14 +62,13 @@ async function latestForEdit(
     if (latest.err !== null) throw latest.err;
     throw new Error("Couldn't load the latest copy of this painting");
   }
-  const base = { content: latest.content, parsed: latest.parsed };
-  const photoBase = save.reconcileEdit(base.content, base.parsed) ?? opened;
+  const photoBase = save.reconcileEdit(latest.content, latest.parsed) ?? opened;
 
   switch (
-    checkEdit(base.parsed, draft, save.photoReplaced ? photoBase : null)
+    checkEdit(latest.parsed, draft, save.photoReplaced ? photoBase : null)
   ) {
     case "ready":
-      return base;
+      return latest;
     case "trash":
       throw new Error("This painting is in Trash. Restore it before editing.");
 
@@ -157,37 +149,27 @@ export async function saveEdit(
       save.status("Nothing was saved this time. Your edits are still here.");
       return;
     }
-    if (action === "change-visibility") {
-      const change = visibilityChange(base.parsed, choice.email, todayKey());
-      if (
-        change.kind === "publish" &&
-        !confirmPublish(merged.title, change.announce)
-      )
-        return;
-      save.status(change.kind === "publish" ? "Publishing…" : "Unpublishing…");
-      const previewNote = await commitVisibility(
-        save,
-        mdPath,
-        base,
-        slug,
-        merged,
-        change,
-      );
-      const alerts = change.announce ? announcementNote : "";
-      const message =
-        change.kind === "publish"
-          ? `Published "${merged.title}" — live in a few minutes.${alerts}`
-          : `Unpublished "${merged.title}" — off the site in a few minutes.`;
-      save.finish(previewNote === null ? message : `${message} ${previewNote}`);
+    const change =
+      action === "change-visibility"
+        ? visibilityChange(base.parsed, choice.email, todayKey())
+        : null;
+    if (
+      change?.kind === "publish" &&
+      !confirmPublish(merged.title, change.announce)
+    )
       return;
-    }
+    if (change)
+      save.status(change.kind === "publish" ? "Publishing…" : "Unpublishing…");
+
     const extra = save.details.changes(base.parsed.detailPhotos);
     const edits: PaintingEdits = {
       ...extra.edits,
       ...merged,
-      draft,
-      // Untouched email choices come from the latest version too.
-      alertOnPublish: draft ? formatAlerts(choice) : "",
+      draft: change?.draft ?? draft,
+      // Only an ordinary draft save retains a schedule and email choice.
+      publishOn: draft && !change ? merged.publishOn : "",
+      alertOnPublish: draft && !change ? formatAlerts(choice) : "",
+      ...(change?.kind === "publish" ? { dateAdded: change.dateAdded } : {}),
       slugHistory: renamedHistory(
         base.parsed,
         slugifyTitle(base.parsed.title) || slug,
@@ -201,58 +183,19 @@ export async function saveEdit(
       edits,
       extra,
       save.photoReplaced,
+      change,
     );
-    const saved = draft
-      ? draftSaved(merged.title, merged.publishOn, choice)
-      : `Saved "${merged.title}" — live in a few minutes.`;
-    save.finish(previewNote === null ? saved : `${saved} ${previewNote}`);
+    let message: string;
+    if (change?.kind === "publish")
+      message = `Published "${merged.title}" — live in a few minutes.${change.announce ? announcementNote : ""}`;
+    else if (change?.kind === "unpublish")
+      message = `Unpublished "${merged.title}" — off the site in a few minutes.`;
+    else
+      message = draft
+        ? draftSaved(merged.title, merged.publishOn, choice)
+        : `Saved "${merged.title}" — live in a few minutes.`;
+    save.finish(previewNote ? `${message} ${previewNote}` : message);
   } catch (err) {
     save.status(errorMessage(err), true);
   }
-}
-
-/** Commit the same merged fields that the artist just confirmed. */
-async function commitVisibility(
-  save: PaintingSave,
-  mdPath: string,
-  base: SavedPainting,
-  oldSlug: string,
-  merged: MergedFields,
-  change: VisibilityChange,
-): Promise<string | null> {
-  const translating = startTranslation(mdPath, merged);
-  const edits: PaintingEdits = {
-    ...merged,
-    draft: change.draft,
-    // Both actions end the old schedule. Unpublish must stay private.
-    publishOn: "",
-    alertOnPublish: "",
-    // Publishing a draft dates it today, as a scheduled publish does, so
-    // the homepage features it as her newest.
-    ...(change.kind === "publish" ? { dateAdded: change.dateAdded } : {}),
-    slugHistory: renamedHistory(
-      base.parsed,
-      slugifyTitle(base.parsed.title) || oldSlug,
-      merged.title,
-    ),
-  };
-  const rebuilt = await buildEditedFiles(save, mdPath, base, edits);
-  const files = rebuilt.files.map((f) =>
-    f.path === mdPath && typeof f.blob === "string"
-      ? { ...f, blob: markPublication(f.blob, change.announce) }
-      : f,
-  );
-  const translation = await finishTranslation(save, translating);
-  if (translation !== null) files.push(translation);
-  const md = files.find((file) => file.path === mdPath)?.blob;
-  if (typeof md !== "string") throw new Error("Missing painting details.");
-  await api.commitFiles(
-    `Edit painting: ${merged.title}`,
-    files,
-    retiredModels(mdPath, base.parsed, md),
-    {
-      [mdPath]: base.content,
-    },
-  );
-  return rebuilt.note;
 }

@@ -15,7 +15,11 @@ import { practiceUpsert } from "../../lib/practice";
 import { reportError } from "../../lib/report";
 import { useOverlayMode } from "../studio/common";
 import { readFields, validSchedule, practicePainting } from "./fields";
-import { type FieldSet, inspectUpload } from "../../lib/painting-save";
+import {
+  type FieldSet,
+  inspectUpload,
+  mergePainting,
+} from "../../lib/painting-save";
 import type { PaintingSave } from "./session";
 import {
   confirmPublish,
@@ -57,7 +61,7 @@ async function recoverUpload(
   upload: PendingUpload,
   fields: FieldSet,
   draft: boolean,
-): Promise<boolean> {
+): Promise<"missing" | "handled"> {
   const mdPath = `src/content/paintings/${upload.slug}.md`;
 
   const result = inspectUpload(
@@ -65,7 +69,7 @@ async function recoverUpload(
     await api.getPaintingFile(mdPath),
     draft,
   );
-  if (!save.active) return true;
+  if (!save.active) return "handled";
   switch (result.kind) {
     case "missing":
       if (
@@ -86,9 +90,9 @@ async function recoverUpload(
             `Your earlier upload had ${before}. Only ${save.details.count} selected now. Continue with fewer photos? Cancel to choose them again.`,
           )
         )
-          return true;
+          return "handled";
       }
-      return false;
+      return "missing";
     case "occupied":
       save.form.reset();
       throw new Error(
@@ -125,15 +129,7 @@ async function recoverUpload(
   const extra = save.details.forRetry(existing.detailPhotos ?? [], !restored);
   const edits: PaintingEdits = {
     ...extra.edits,
-    title: fields.title,
-    price: fields.price.toFixed(2),
-    sold: fields.sold,
-    description: fields.description,
-    alt: fields.alt,
-    medium: fields.medium,
-    widthIn: String(fields.widthIn ?? ""),
-    heightIn: String(fields.heightIn ?? ""),
-    depthIn: String(fields.depthIn ?? ""),
+    ...mergePainting(existing, fields),
     publishOn: draft ? fields.publishOn : "",
     alertOnPublish: draft ? formatAlerts(choice) : "",
     draft,
@@ -145,15 +141,15 @@ async function recoverUpload(
   };
   if (!replacePhoto && patchPainting(content, edits) === content) {
     save.finish(`Your earlier save of "${existing.title}" went through.`);
-    return true;
+    return "handled";
   }
-  if (draft && !validSchedule(fields.publishOn)) return true;
+  if (draft && !validSchedule(fields.publishOn)) return "handled";
   if (
     !window.confirm(
       `"${existing.title}" was already ${draft ? "saved as a draft" : "published"}. Save your latest changes to that painting?${draft ? "" : " This won't send another email."} Cancel keeps your edits here.`,
     )
   )
-    return true;
+    return "handled";
   const note = await commitEdits(
     save,
     mdPath,
@@ -161,13 +157,13 @@ async function recoverUpload(
     edits,
     extra,
     replacePhoto,
-    upload,
+    { kind: "retry", upload },
   );
   const message = draft
     ? draftSaved(fields.title, fields.publishOn, choice)
     : `Updated "${fields.title}" — live in a few minutes.`;
   save.finish(note ? `${message} ${note}` : message);
-  return true;
+  return "handled";
 }
 
 /** Commits a new painting, as a draft or published, and returns to /admin. */
@@ -182,7 +178,8 @@ export async function saveNew(
   const retry = save.form.retry?.upload;
   if (retry) {
     try {
-      if (await recoverUpload(save, retry, fields, draft)) return;
+      if ((await recoverUpload(save, retry, fields, draft)) !== "missing")
+        return;
     } catch (err) {
       save.status(errorMessage(err), true);
       return;
@@ -267,18 +264,19 @@ export async function saveNew(
     const translation = await finishTranslation(save, translating);
     if (translation !== null) files.push(translation);
     const sent = { slug, id: upload.id, content };
-    save.remember(sent);
     try {
       await api.commitFiles(
         draft ? `Save draft: ${fields.title}` : `Add painting: ${fields.title}`,
         files,
         [],
         { [`src/content/paintings/${slug}.md`]: null },
+        () => save.remember(sent),
       );
     } catch (err) {
       if (!save.active) return;
-      if (await recoverUpload(save, sent, fields, draft)) return;
-      throw err;
+      if ((await recoverUpload(save, sent, fields, draft)) === "missing")
+        throw err;
+      return;
     }
     const priceCents = Math.round(fields.price * 100);
     const alerts = !draft && choice.email ? announcementNote : "";

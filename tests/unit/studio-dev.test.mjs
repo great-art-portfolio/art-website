@@ -1,6 +1,6 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStudioDevApi } from "../../scripts/studio-dev-api.mjs";
@@ -10,9 +10,9 @@ const painting = "src/content/paintings/first-thaw.md";
 const photo = "src/content/paintings/first-thaw.jpg";
 
 describe("studio dev api", () => {
-  let api;
+  let api, root;
   beforeEach(async (t) => {
-    const root = await mkdtemp(join(tmpdir(), "studio-dev-"));
+    root = await mkdtemp(join(tmpdir(), "studio-dev-"));
     t.after(() => rm(root, { recursive: true, force: true }));
     api = createStudioDevApi(root);
   });
@@ -84,7 +84,10 @@ describe("studio dev api", () => {
     );
     assert.equal((await remove()).status, 201);
     assert.deepEqual((await list()).files, []);
-    assert.equal((await read(painting)).status, 400);
+    assert.equal((await read(painting)).status, 404);
+    // A failed read is not evidence that a new upload can be retried.
+    await mkdir(join(root, painting));
+    assert.equal((await read(painting)).status, 500);
     assert.equal((await getPhoto(photo)).status, 400);
   });
 
@@ -138,6 +141,7 @@ describe("studio dev api", () => {
     assert.equal((await commit({ [painting]: "hi" }, [], "")).status, 400);
     for (const path of ["src/lib/site.ts", "../outside.md", "package.json"]) {
       assert.equal((await commit({ [path]: "x" })).status, 400, path);
+      assert.equal((await read(path)).status, 400, path);
       assert.equal((await getPhoto(path)).status, 400, path);
     }
   });

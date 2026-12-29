@@ -3,18 +3,23 @@ import { messageLength } from "../../lib/inquiry";
 
 // Keep the outbox and the small widget loader available even if the
 // connection disappears before the buyer opens the form.
-import { queuePost, retryOutbox, showInquiryResult } from "../../lib/queue";
+import {
+  type Delivery,
+  onInquiryReceipt,
+  retryOutbox,
+  sendInquiry,
+  showInquiryResult,
+} from "../../lib/queue";
 import {
   ensureTurnstile,
   takeTurnstileToken,
 } from "../../lib/turnstile-widget";
 
-type Delivery = Awaited<ReturnType<typeof queuePost>>;
 type Attempt = {
   id: ReturnType<typeof crypto.randomUUID>;
   data: FormData;
-  result?: Delivery;
-  show?: (result: Delivery) => boolean;
+  result: Delivery | "sending";
+  show?: () => boolean;
 };
 
 // An Astro swap removes the form but keeps its request alive. Keep failed
@@ -73,71 +78,79 @@ export function initInquiry() {
     checkLength();
     const status = document.getElementById("inquiry-status");
     if (status === null) return;
-    const fields = form.querySelectorAll(
-      'input[name="name"],input[name="email"],textarea[name="message"]',
-    );
+    const fields = form.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement
+    >('input[name="name"],input[name="email"],textarea[name="message"]');
     const { slug, title, priceCents, mdPath, labelPath } = readPageData();
     const key = privacy ? "privacy" : labelPath || mdPath;
-    // A queued copy keeps the words and contact details from submission.
-    // A receipt for it must never confirm later edits to the form.
+    const submit = form.querySelector('button[type="submit"]');
+    const busy = (value: boolean) => {
+      for (const field of fields) field.readOnly = value;
+      if (submit instanceof HTMLButtonElement) submit.disabled = value;
+    };
+    // The same snapshot determines what Send does and which words a receipt
+    // confirms. Editing and undoing an edit is still the original note.
+    let current: Attempt | undefined;
+    const unchanged = (attempt: Attempt) =>
+      [...fields].every(
+        (field) => field.value === attempt.data.get(field.name),
+      );
+    // Initial sends, restored requests and background receipts use the
+    // same transitions. Only an unchanged delivered note clears the form.
+    const show = (failure?: string) => {
+      if (!current || !form.isConnected) return false;
+      busy(current.result === "sending");
+      switch (current.result) {
+        case "sending":
+          say(status, pageMsg("sending"));
+          break;
+        case "sent":
+          if (!unchanged(current)) say(status, pageMsg("earlierSent"));
+          else {
+            form.reset();
+            checkLength();
+            say(status, pageMsg("sent"));
+          }
+          break;
+        case "queued": {
+          const message = pageMsg(
+            unchanged(current) ? "savedOffline" : "unsentChanges",
+          );
+          if (status.textContent !== message) say(status, message);
+          break;
+        }
+        case "check":
+          say(status, checkFeedback());
+          break;
+        default:
+          say(status, failure ?? pageMsg("failed"));
+      }
+      return true;
+    };
+    onInquiryReceipt(status, (id, sent, message) => {
+      if (current?.id !== id || current.result !== "queued") return false;
+      current.result = sent ? "sent" : "rejected";
+      return show(message);
+    });
     for (const field of fields) {
       field.addEventListener("input", () => {
+        if (!current || current.result === "sending") return;
+        if (current.result === "queued") return void show();
+        if (current.result === "sent") say(status, pageMsg("unsentChanges"));
         attempts.delete(key);
-        if (status.dataset.edited) return;
-        if (status.dataset.queued) {
-          status.dataset.edited = pageMsg("earlierSent");
-        } else if (!status.dataset.delivered) return;
-        delete status.dataset.delivered;
-        say(status, pageMsg("unsentChanges"));
+        current = undefined;
       });
     }
-    let sending = false;
-    const submitEl = form.querySelector('button[type="submit"]');
-    const submitBtn = submitEl instanceof HTMLButtonElement ? submitEl : null;
-    if (submitBtn) submitBtn.disabled = false;
-    const busy = (value: boolean) => {
-      sending = value;
-      for (const field of fields) field.toggleAttribute("readonly", value);
-      if (submitBtn) submitBtn.disabled = value;
+    const follow = (attempt: Attempt) => {
+      current = attempt;
+      if (attempt.result === "sending") attempt.show = show;
+      show();
     };
-    function follow(attempt: Attempt) {
-      const show = (result: Delivery) => {
-        if (!form?.isConnected || !status) return false;
-        busy(false);
-        if (result === "queued") status.dataset.queued = attempt.id;
-        say(
-          status,
-          result === "sent"
-            ? pageMsg("sent")
-            : result === "queued"
-              ? pageMsg("savedOffline")
-              : result === "check"
-                ? checkFeedback()
-                : pageMsg("failed"),
-        );
-        if (result === "sent") {
-          status.dataset.delivered = "1";
-          form.reset();
-          checkLength();
-        }
-        return true;
-      };
-      if (attempt.result) show(attempt.result);
-      else {
-        attempt.show = show;
-        busy(true);
-        if (status) say(status, pageMsg("sending"));
-      }
-    }
+    busy(false);
     const previous = attempts.get(key);
     if (previous) {
-      for (const field of fields) {
-        if (
-          field instanceof HTMLInputElement ||
-          field instanceof HTMLTextAreaElement
-        )
-          field.value = String(previous.data.get(field.name) ?? "");
-      }
+      for (const field of fields)
+        field.value = String(previous.data.get(field.name) ?? "");
       checkLength();
       follow(previous);
       const reveal = document.getElementById("inquiry-reveal");
@@ -145,23 +158,23 @@ export function initInquiry() {
     }
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (sending) return;
+      if (current?.result === "sending") return;
       checkLength();
       if (!form.reportValidity()) return;
       const data = new FormData(form);
       if ((data.get("website") ?? "") !== "") return; // honeypot
-      const followUp = !!status.dataset.queued;
-      if (followUp && !status.dataset.edited) {
+      if (current?.result === "queued" && unchanged(current)) {
         retryOutbox();
         return;
       }
-      const attempt: Attempt = { id: crypto.randomUUID(), data };
+      const attempt: Attempt = {
+        id: crypto.randomUUID(),
+        data,
+        result: "sending",
+      };
       attempts.set(key, attempt);
       follow(attempt);
       window.addEventListener("beforeunload", warnOnExit);
-      delete status.dataset.queued;
-      delete status.dataset.edited;
-      delete status.dataset.delivered;
       const subject = privacy
         ? { topic: "privacy" }
         : {
@@ -172,27 +185,20 @@ export function initInquiry() {
             priceCents,
           };
       const locale = document.getElementById("main")?.dataset.locale ?? "en";
-      // Send a correction through the same queue as the pending original.
-      void (followUp ? Promise.resolve("") : inquiryToken())
-        .then((turnstileToken) =>
-          queuePost(
-            "/api/inquiries",
-            {
-              ...subject,
-              submissionId: attempt.id,
-              name: String(data.get("name") ?? ""),
-              email: String(data.get("email") ?? ""),
-              message: String(data.get("message") ?? ""),
-              website: "",
-              turnstileToken,
-              // So she knows which language they read the page in.
-              locale,
-            },
-            attempt.id,
-            key,
-            followUp,
-          ),
-        )
+      void sendInquiry(
+        {
+          ...subject,
+          submissionId: attempt.id,
+          name: String(data.get("name") ?? ""),
+          email: String(data.get("email") ?? ""),
+          message: String(data.get("message") ?? ""),
+          website: "",
+          // So she knows which language they read the page in.
+          locale,
+        },
+        key,
+        inquiryToken,
+      )
         .catch((err) => {
           void import("../../lib/report").then((m) =>
             m.reportError("inquiry.submit_failed", err),
@@ -202,10 +208,9 @@ export function initInquiry() {
         .then((result) => {
           attempt.result = result;
           if (result === "sent" || result === "queued") attempts.delete(key);
-          if (![...attempts.values()].some((item) => !item.result))
+          if (![...attempts.values()].some((item) => item.result === "sending"))
             window.removeEventListener("beforeunload", warnOnExit);
-          if (!attempt.show?.(result)) showInquiryResult(attempt.id, result);
-          if (followUp && result === "queued") retryOutbox();
+          if (!attempt.show?.()) showInquiryResult(attempt.id, result);
           delete attempt.show;
         });
     });

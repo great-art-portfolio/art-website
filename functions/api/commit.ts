@@ -49,7 +49,8 @@ export const onRequestGet: PagesFunction<AppEnv> = async (context) => {
     if (path !== null) {
       if (!isReadableFile(path)) return badRequest("Unknown file");
       const content = await readTextFile(config, path);
-      if (content === null) return badRequest("Unknown file");
+      if (content === null)
+        return json({ error: "File not found" }, { status: 404 });
       return json({ content });
     }
     return json({

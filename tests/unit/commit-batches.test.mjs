@@ -1,5 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
+import { api } from "../../src/lib/api.ts";
 import {
   commitBatches,
   MAX_BINARIES,
@@ -44,4 +45,23 @@ it("counts photos and models toward the binary limit, excluding translations", (
     { files: [...photos, words], deletes: [] },
     { files: [model], deletes: [] },
   ]);
+});
+
+it("checks that the room is still open after encoding the painting photo", async (t) => {
+  const send = t.mock.method(globalThis, "fetch", () =>
+    Response.json({ ok: true }),
+  );
+  let open = true;
+  const writing = api.commitFiles(
+    "Save draft",
+    [{ path: "painting.jpg", blob: new Blob(["photo"]) }],
+    [],
+    {},
+    () => {
+      if (!open) throw new Error("Room closed");
+    },
+  );
+  open = false;
+  await assert.rejects(writing, /Room closed/);
+  assert.equal(send.mock.callCount(), 0);
 });

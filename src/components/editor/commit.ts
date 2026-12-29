@@ -2,6 +2,7 @@ import { api } from "../../lib/api";
 import { slugifyTitle } from "../../lib/site";
 import {
   appendSlugHistory,
+  markPublication,
   measurement,
   modelUpdate,
   patchPainting,
@@ -13,6 +14,7 @@ import {
 } from "../../lib/painting-edit";
 import { loadArTooling } from "../../lib/vendor-loader";
 import type { PendingUpload } from "../../lib/autosave";
+import type { VisibilityChange } from "../../lib/painting-save";
 import {
   languagesLabel,
   SITE_LANGUAGES,
@@ -103,15 +105,12 @@ export const retryPreview =
 
 /** A resize must never expose the last model at its old size. Save the
  * measurements even if the photo, tools or exporter are unavailable. */
-export async function buildEditedFiles(
+async function buildEditedFiles(
   save: PaintingSave,
   mdPath: string,
   base: { content: string; parsed: ParsedPainting },
   edits: PaintingEdits,
-): Promise<{
-  files: Array<{ path: string; blob: Blob | string }>;
-  note: string | null;
-}> {
+) {
   const action = modelUpdate(base.parsed, edits);
   // Keep both references absent unless this size already has matching
   // models or we successfully generate a new pair below.
@@ -139,13 +138,7 @@ export async function buildEditedFiles(
       note = retryPreview;
     }
   }
-  return {
-    files: [
-      { path: mdPath, blob: patchPainting(base.content, fields) },
-      ...models,
-    ],
-    note,
-  };
+  return { content: patchPainting(base.content, fields), models, note };
 }
 
 /** An upload found after a lost response is an edit too. Use the same
@@ -157,12 +150,11 @@ export async function commitEdits(
   edits: PaintingEdits,
   extra: ReturnType<typeof save.details.changes>,
   replacePhoto: boolean,
-  retry?: PendingUpload,
+  action: VisibilityChange | { kind: "retry"; upload: PendingUpload } | null,
 ): Promise<string | null> {
+  let content: string;
   let previewNote: string | null = null;
   const translating = startTranslation(mdPath, edits);
-  const imageFile =
-    base.parsed.image === "" ? `${stemOf(mdPath)}.jpg` : base.parsed.image;
   const files: Array<{ path: string; blob: Blob | string }> = [];
   if (replacePhoto && save.photos.preparedBlob !== null) {
     // New photo: build its models and commit everything together.
@@ -184,46 +176,53 @@ export async function commitEdits(
       base.parsed.modelUsdz !== ""
         ? base.parsed.modelUsdz
         : `/models/${stem}.usdz`;
-    files.push(
-      {
-        path: mdPath,
-        blob: patchPainting(base.content, {
-          ...edits,
-          photoVersion: crypto.randomUUID(),
-          modelGlb: models === null ? "" : glbRef,
-          modelUsdz: models === null ? "" : usdzRef,
-        }),
-      },
-      { path: `src/content/paintings/${imageFile}`, blob: photo },
-    );
+    content = patchPainting(base.content, {
+      ...edits,
+      photoVersion: crypto.randomUUID(),
+      modelGlb: models === null ? "" : glbRef,
+      modelUsdz: models === null ? "" : usdzRef,
+    });
+    const imageFile = base.parsed.image || `${stem}.jpg`;
+    files.push({ path: `src/content/paintings/${imageFile}`, blob: photo });
     if (models === null && edits.widthIn && edits.heightIn)
       previewNote = retryPreview;
     if (models !== null) {
-      const stem = (ref: string): string => ref.replace(/^\/models\//, "");
+      const modelPath = (ref: string): string =>
+        "public/models/" + ref.replace(/^\/models\//, "");
       files.push(
-        { path: `public/models/${stem(glbRef)}`, blob: models.glb },
-        { path: `public/models/${stem(usdzRef)}`, blob: models.usdz },
+        { path: modelPath(glbRef), blob: models.glb },
+        { path: modelPath(usdzRef), blob: models.usdz },
       );
     }
   } else {
     const rebuilt = await buildEditedFiles(save, mdPath, base, edits);
-    files.push(...rebuilt.files);
+    content = rebuilt.content;
+    files.push(...rebuilt.models);
     previewNote = rebuilt.note;
   }
   const translation = await finishTranslation(save, translating);
   if (translation !== null) files.push(translation);
-  const md = files.find((file) => file.path === mdPath)?.blob;
-  if (typeof md !== "string") throw new Error("Missing painting details.");
-  if (retry) {
-    save.remember({ ...retry, content: md, before: base.content });
-  } else {
-    save.rememberEdit(base.content, md, extra.edits.detailPhotos, replacePhoto);
-  }
+  // Only a visibility change consumes the old announcement or requests a
+  // new one. Ordinary edits and upload corrections keep the original ID.
+  if (action && action.kind !== "retry")
+    content = markPublication(content, action.announce);
+
   await api.commitFiles(
     `Edit painting: ${edits.title}`,
-    [...files, ...extra.files],
-    [...extra.deletes, ...retiredModels(mdPath, base.parsed, md)],
+    [{ path: mdPath, blob: content }, ...files, ...extra.files],
+    [...extra.deletes, ...retiredModels(mdPath, base.parsed, content)],
     { [mdPath]: base.content },
+    () => {
+      if (action?.kind === "retry")
+        save.remember({ ...action.upload, content, before: base.content });
+      else
+        save.rememberEdit(
+          base.content,
+          content,
+          extra.edits.detailPhotos,
+          replacePhoto,
+        );
+    },
   );
   return previewNote;
 }

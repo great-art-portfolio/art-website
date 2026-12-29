@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import {
@@ -604,6 +604,9 @@ async function captureDraft(
       if (listing === null)
         await route.fulfill({ status: 502, json: { error: "GitHub is down" } });
       else await route.fulfill({ json: { files: listing } });
+    } else if (request.url().includes("translations")) {
+      // A new painting has no translation file yet.
+      await route.fulfill({ status: 404, json: { error: "File not found" } });
     } else {
       await route.fallback();
     }
@@ -1221,6 +1224,29 @@ test("an undated draft stays private and remembers the email choice until confir
   expect(current).not.toMatch(/publishOn:|announcementId:/);
   await page.goto(room);
   await expect(page.locator("#de-notify-email")).toBeChecked();
+  // Leaving while translations are still being prepared must not publish
+  // the draft or announce it after she has started on something else.
+  let release: () => void = () => {};
+  const paused = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    "**/api/translate",
+    async (route) => {
+      await paused;
+      await route.fulfill({ json: { langs: {} } });
+    },
+    { times: 1 },
+  );
+  const visibility = await page.locator("#de-visibility").elementHandle();
+  const translating = page.waitForRequest("**/api/translate");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#de-visibility").click();
+  await translating;
+  await page.locator(".crumbs a").first().click();
+  await expect(page.locator("#edit-list")).toBeAttached();
+  release();
+  await expect.poll(() => visibility.getAttribute("aria-busy")).toBeNull();
+  expect(commits).toHaveLength(1);
+  await page.goto(room);
   page.once("dialog", async (dialog) => {
     expect(dialog.message()).toContain("Your list will be emailed");
     await dialog.accept();
@@ -1293,6 +1319,56 @@ test("draft refuses a title another painting owns", async ({ page }) => {
     { timeout: 15_000 },
   );
   expect(commits).toHaveLength(0);
+});
+
+test("a late 3D viewer cannot replace a newer photo's failed preview", async ({
+  page,
+}) => {
+  // Hold the model tools, then the viewer, to test both independent waits.
+  const held: Route[] = [];
+  await page.route(/\/js\/(ar-tooling|model-viewer)\.js/, (route) => {
+    held.push(route);
+  });
+  await page.route("**/api/suggest", (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === "GET"
+          ? { enabled: true }
+          : { titles: ["First"], description: "Thaw", alt: "Snow" },
+    }),
+  );
+  await page.goto("/admin/paintings/new");
+  const photo = page.locator("#de-photo");
+  await photo.setInputFiles(
+    "tests/fixtures/site/content/paintings/1943x1967.jpg",
+  );
+  await expect.poll(() => held.length).toBe(1);
+  // Ideas need the JPEG alone.
+  await page.locator("#de-suggest-go").click();
+  await expect(page.locator("#de-suggest-out")).toBeVisible();
+  await held[0]?.continue();
+  await expect.poll(() => held.length, { timeout: 15000 }).toBe(2);
+  await page.evaluate(() => {
+    if (!window.ArTooling) throw new Error("Missing tools");
+    window.ArTooling = {
+      ...window.ArTooling,
+      buildArModels: () => Promise.reject(new Error("Second build failed")),
+    };
+  });
+  await photo.setInputFiles(
+    "tests/fixtures/site/content/paintings/2122x2118.jpg",
+  );
+  const stage = page.locator("#ar-stage");
+  await expect(stage).toContainText("can still save");
+  await held[1]?.fulfill({
+    contentType: "application/javascript",
+    body: 'customElements.define("model-viewer", class extends HTMLElement {});',
+  });
+  await page.evaluate(() =>
+    customElements.whenDefined("model-viewer").then(() => {}),
+  );
+  await expect(stage).toContainText("can still save");
+  await expect(stage.locator("model-viewer")).toHaveCount(0);
 });
 
 test("a draft builds a wall preview and waits for dimension edits to settle before rebuilding", async ({

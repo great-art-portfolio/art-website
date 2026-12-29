@@ -114,7 +114,18 @@ function retryPending(res?: Response): void {
 // A background sync or a different tab may be the one that delivered it.
 // Send only the random queue id and outcome, never the buyer's details.
 let receipts: BroadcastChannel | undefined;
-let pendingIds = new Set<string>();
+// Remember the work, never the contact details. Even a fresh form after
+// navigation must send a correction behind its original.
+let pendingThreads = new Map<string, string | undefined>();
+
+// Let the current form handle its own receipt. Detached forms are never
+// consulted and the queue doesn't need to understand form edits.
+type ReceiptHandler = (id: string, sent: boolean, message: string) => boolean;
+const handlers = new WeakMap<HTMLElement, ReceiptHandler>();
+export function onInquiryReceipt(status: HTMLElement, handle: ReceiptHandler) {
+  handlers.set(status, handle);
+}
+
 function receipt(value: unknown, local = false): void {
   if (
     !value ||
@@ -125,9 +136,9 @@ function receipt(value: unknown, local = false): void {
     typeof value.sent !== "boolean"
   )
     return;
-  const tracked = pendingIds.delete(value.id);
+  const tracked = pendingThreads.delete(value.id);
   const pending = document.getElementById("outbox-pending");
-  if (pending && !pendingIds.size) pending.hidden = true;
+  if (pending && !pendingThreads.size) pending.hidden = true;
   const formStatus = document.getElementById("inquiry-status");
   const result = document.getElementById("outbox-result");
   if (!result) return;
@@ -138,15 +149,9 @@ function receipt(value: unknown, local = false): void {
       : expired
         ? result.dataset.expired
         : result.dataset.failed) ?? "";
-  if (formStatus && formStatus.dataset.queued === value.id) {
-    delete formStatus.dataset.queued;
-    if (value.sent && !formStatus.dataset.edited)
-      formStatus.dataset.delivered = "1";
-    formStatus.textContent = value.sent
-      ? (formStatus.dataset.edited ?? message)
-      : message;
-    delete formStatus.dataset.edited;
-  } else if (tracked || local) {
+  if (formStatus && handlers.get(formStatus)?.(value.id, value.sent, message))
+    return;
+  if (tracked || local) {
     // Every outcome can arrive in either order or from a different tab.
     // Never replace a failure with an unrelated success.
     if (value.sent && result.hasAttribute("data-warning")) return;
@@ -181,12 +186,28 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
  * for a resend with a fresh token instead of dropped like bad input. */
 const SPAM_CHECK = 403;
 
-/** Match public/sw.js. Fresh and duplicate deliveries both return 201
- * with { ok: true }. A fallback page or an empty reply proves nothing. */
-async function delivered(path: string, res: Response): Promise<boolean> {
-  if (path !== "/api/inquiries") return res.ok;
-  if (res.status !== 201) return false;
-  return (await readReceipt(res)) !== null;
+/** The first attempt and every retry require the same receipt. Match
+ * public/sw.js: a 201 without { ok: true } is not proof of delivery. */
+async function postJson(path: string, body: string) {
+  const res = await fetch(path, {
+    signal: AbortSignal.timeout(30000),
+    method: "POST",
+    redirect: "error",
+    headers: { "Content-Type": "application/json" },
+    body,
+  });
+  if (res.status === SPAM_CHECK) return "check";
+  if (rejected(res.status)) return "rejected";
+  if (!res.ok) {
+    retryPending(res);
+    return "retry";
+  }
+  if (
+    path === "/api/inquiries" &&
+    (res.status !== 201 || !(await readReceipt(res)))
+  )
+    return "unverified";
+  return "sent";
 }
 
 /** Swaps in a fresh spam-check token, since the saved one expires within
@@ -225,14 +246,14 @@ export async function flushOutbox(
     });
     const cutoff = Date.now() - MAX_AGE_MS;
     const pending = document.getElementById("outbox-pending");
-    pendingIds = new Set(
+    pendingThreads = new Map(
       posts
         .filter(
           (p) => p.path === "/api/inquiries" && !p.notice && p.ts >= cutoff,
         )
-        .map((p) => p.id),
+        .map((p) => [p.id, p.thread]),
     );
-    if (pending) pending.hidden = pendingIds.size === 0;
+    if (pending) pending.hidden = pendingThreads.size === 0;
     const drop = async (
       { id, path }: QueuedPost,
       sent: boolean,
@@ -265,33 +286,21 @@ export async function flushOutbox(
           freshToken !== undefined && post.path === "/api/inquiries"
             ? withToken(post.body, await freshToken())
             : post.body;
-        const res = await fetch(post.path, {
-          signal: AbortSignal.timeout(30000),
-          method: "POST",
-          redirect: "error",
-          headers: { "Content-Type": "application/json" },
-          body,
-        });
-        if (res.status === SPAM_CHECK) {
-          // If the site key or widget could not load, there may never be
-          // a late token callback to wake us. Retry with a fresh check.
-          if (post.path === "/api/inquiries") retryPending();
-          if (post.thread) waiting.add(post.thread);
-          continue;
-        }
-        if (rejected(res.status)) {
-          // A permanent rejection must also update the visible message.
+        const result = await postJson(post.path, body);
+        if (result === "rejected") {
           await drop(post, false);
           continue;
         }
-        if (!(await delivered(post.path, res))) {
+        if (result !== "sent") {
+          // A failed check or missing receipt may produce no online event.
+          if (result !== "retry" && post.path === "/api/inquiries")
+            retryPending();
           if (post.thread) waiting.add(post.thread);
-          retryPending(res.ok ? undefined : res);
           continue;
         }
       } catch {
         // A failed view count can precede a queued inquiry.
-        if (pendingIds.size) retryPending();
+        if (pendingThreads.size) retryPending();
         break;
       }
       await drop(post, true);
@@ -306,51 +315,42 @@ export async function flushOutbox(
   }
 }
 
-/** POSTs JSON, queuing it when offline. Doesn't throw. */
-export async function queuePost(
-  path: string,
-  payload: unknown,
-  id: string,
+export type Delivery = "sent" | "queued" | "check" | "rejected" | "failed";
+
+/** A correction joins its pending thread without racing the original.
+ * A new note can go straight to the server, even with storage blocked. */
+export async function sendInquiry(
+  payload: { submissionId: string; [field: string]: unknown },
   thread: string,
-  followUp: boolean,
-): Promise<"sent" | "queued" | "check" | "rejected" | "failed"> {
-  const body = JSON.stringify(payload);
+  getToken: () => Promise<string>,
+): Promise<Delivery> {
+  const path = "/api/inquiries";
+  const id = payload.submissionId;
+  const followUp = [...pendingThreads.values()].includes(thread);
+  const turnstileToken = followUp ? "" : await getToken();
+  const body = JSON.stringify({ ...payload, turnstileToken });
   let dropped = false;
   if (!followUp) {
     try {
-      const res = await fetch(path, {
-        signal: AbortSignal.timeout(30000),
-        method: "POST",
-        redirect: "error",
-        headers: { "Content-Type": "application/json" },
-        body,
-      });
-      if (await delivered(path, res)) return "sent";
-      if (res.ok) dropped = true;
-      else retryPending(res);
-      // The spam check wasn't finished. Not queued: the visitor is here and
-      // can finish it.
-      if (res.status === SPAM_CHECK) return "check";
-      // Other 4xx means the server rejected it, such as bad input or a sold
-      // painting, so don't queue it.
-      if (rejected(res.status)) return "rejected";
+      const result = await postJson(path, body);
+      if (result !== "retry" && result !== "unverified") return result;
+      dropped = result === "unverified";
     } catch {
       dropped = true;
     }
   }
-  // The server failed or the network did: keep it to retry, if the browser
-  // lets us. Private mode and blocked storage don't, and then the buyer
-  // must hear it didn't go, not "saved".
   try {
     await enqueue(path, body, id, thread);
-    if (dropped && path === "/api/inquiries") {
-      connectionRetries = 0;
-      retryPending();
-    }
-    return "queued";
   } catch {
     return "failed";
   }
+  pendingThreads.set(id, thread);
+  if (followUp) retryOutbox();
+  if (dropped) {
+    connectionRetries = 0;
+    retryPending();
+  }
+  return "queued";
 }
 
 /** Retry an unchanged note without allocating another ID or another copy. */
@@ -360,12 +360,8 @@ export function retryOutbox() {
 
 /** The original form went away during an Astro navigation. Use the same
  * site-wide feedback as a background delivery, without displaying names. */
-export function showInquiryResult(
-  id: string,
-  result: Awaited<ReturnType<typeof queuePost>>,
-) {
+export function showInquiryResult(id: string, result: Delivery) {
   if (result === "queued") {
-    pendingIds.add(id);
     const pending = document.getElementById("outbox-pending");
     if (pending) pending.hidden = false;
   } else {
