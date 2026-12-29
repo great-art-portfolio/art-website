@@ -123,9 +123,14 @@ export const en = {
     roomAlt: (title: string) => `${title} above a sofa in a living room`,
     roomTrue: "True size",
     wallTitle: "Try it on your wall",
-    openChrome: "Open in Chrome",
-    wallChrome:
-      "In Chrome, tap <strong>View on your wall</strong> to try the painting at its actual size.",
+    wallCamera: "Preview with camera",
+    wallManual:
+      "Use your camera or a photo of your wall. Images stay on this device.",
+    wallPlace: "Drag the painting and adjust its size. Scale is approximate.",
+    wallSize: "Painting size",
+    wallPhoto: "Choose a photo",
+    wallBlocked: "Camera unavailable. Choose a photo of your wall.",
+    wallInvalid: "This photo couldn’t open. Choose another one.",
     wallQuickLook:
       "If the painting appears on the floor, drag it onto the wall.",
     wallTouch:
@@ -140,7 +145,7 @@ export const en = {
     /** Under a painting's title and description in other languages. */
     machineNote: "Title and description translated automatically from English.",
     wallScan:
-      "Scan this with your phone's camera, then tap <strong>View on your wall</strong>.",
+      "Scan this code with your phone to try the painting on your wall.",
   },
   /** Said by the painting page's script. */
   paintingClient: {

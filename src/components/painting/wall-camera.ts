@@ -1,0 +1,245 @@
+import { $ } from "../../lib/dom";
+
+/** Manual wall preview. Keep the picture inside the visible part of the
+ * wall photo, including when the phone turns and the letterboxing changes. */
+function positionArt(
+  view: HTMLElement,
+  art: HTMLImageElement,
+  still: HTMLImageElement,
+  size: HTMLInputElement,
+) {
+  let x = 0.5;
+  let y = 0.5;
+  const clamp = (value: number, edge: number) =>
+    Math.max(edge, Math.min(1 - edge, value));
+  const bounds = () => {
+    const box = view.getBoundingClientRect();
+    if (still.hidden || !still.naturalWidth) return box;
+    const fit = Math.min(
+      box.width / still.naturalWidth,
+      box.height / still.naturalHeight,
+    );
+    const width = still.naturalWidth * fit;
+    const height = still.naturalHeight * fit;
+    return { width, height };
+  };
+  function draw() {
+    if (art.hidden || !art.naturalWidth) return;
+    const { width, height } = bounds();
+    if (!width || !height) return;
+    const ratio =
+      (Math.min(width / art.naturalWidth, height / art.naturalHeight) *
+        size.valueAsNumber) /
+      100;
+    const w = ratio * art.naturalWidth;
+    const h = ratio * art.naturalHeight;
+    x = clamp(x, w / width / 2);
+    y = clamp(y, h / height / 2);
+    art.style.width = w + "px";
+    art.style.height = h + "px";
+    art.style.left = view.clientWidth / 2 + (x - 0.5) * width + "px";
+    art.style.top = view.clientHeight / 2 + (y - 0.5) * height + "px";
+  }
+  const fingers = new Map<number, PointerEvent>();
+  let tap: PointerEvent | undefined;
+  view.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || fingers.size >= 2 || art.hidden) return;
+    tap = fingers.size === 0 ? e : undefined;
+    view.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, e);
+  });
+  view.addEventListener("pointermove", (e) => {
+    const last = fingers.get(e.pointerId);
+    if (!last) return;
+    if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > 5)
+      tap = undefined;
+    const other = [...fingers.values()].find((f) => f !== last);
+    if (other) {
+      const distance = (f: PointerEvent) =>
+        Math.hypot(f.clientX - other.clientX, f.clientY - other.clientY);
+      size.valueAsNumber *= distance(e) / Math.max(1, distance(last));
+    } else {
+      const { width, height } = bounds();
+      if (!width || !height) return;
+      x += (e.clientX - last.clientX) / width;
+      y += (e.clientY - last.clientY) / height;
+    }
+    fingers.set(e.pointerId, e);
+    draw();
+  });
+  // A tap or arrow keys can place the painting without dragging it.
+  view.addEventListener("pointerup", (e) => {
+    if (tap?.pointerId !== e.pointerId) return;
+    const box = view.getBoundingClientRect();
+    const { width, height } = bounds();
+    if (!width || !height) return;
+    x = 0.5 + (e.clientX - box.left - box.width / 2) / width;
+    y = 0.5 + (e.clientY - box.top - box.height / 2) / height;
+    draw();
+  });
+  view.addEventListener("lostpointercapture", (e) =>
+    fingers.delete(e.pointerId),
+  );
+  view.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") x -= 0.02;
+    else if (e.key === "ArrowRight") x += 0.02;
+    else if (e.key === "ArrowUp") y -= 0.02;
+    else if (e.key === "ArrowDown") y += 0.02;
+    else return;
+    e.preventDefault();
+    draw();
+  });
+  size.addEventListener("input", draw);
+  art.addEventListener("load", draw);
+  const observer = new ResizeObserver(draw);
+  return {
+    start() {
+      x = 0.5;
+      y = 0.32;
+      size.value = "40";
+      observer.observe(view);
+      draw();
+    },
+    stop() {
+      tap = undefined;
+      fingers.clear();
+      observer.disconnect();
+    },
+  };
+}
+
+export function initWallCamera() {
+  const option = document.getElementById("wall-option");
+  if (!option || option.dataset.wired || !/android/i.test(navigator.userAgent))
+    return;
+  option.dataset.wired = "1";
+  const dialog = $("wall-camera");
+  const message = $("wall-message");
+  const hint = message.textContent;
+  const video = $("wall-feed");
+  const file = $("wall-file");
+  const still = $("wall-still");
+  const art = $("wall-art");
+  const size = $("wall-size");
+  const placement = positionArt($("wall-view"), art, still, size);
+  let generation = 0;
+  let stream: MediaStream | undefined;
+  let photo: string | undefined;
+  function release() {
+    generation++;
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = undefined;
+    video.srcObject = null;
+    video.hidden = still.hidden = art.hidden = true;
+    size.disabled = true;
+    still.removeAttribute("src");
+    if (photo) URL.revokeObjectURL(photo);
+    photo = undefined;
+    placement.stop();
+  }
+  function close() {
+    release();
+    art.removeAttribute("src");
+    if (dialog.open) dialog.close();
+  }
+  function open() {
+    release();
+    const original = document.querySelector(
+      "#photo-wrap picture img, #de-photo-preview",
+    );
+    if (!(original instanceof HTMLImageElement)) return;
+    art.src = original.currentSrc || original.src;
+    art.alt = original.alt;
+    delete dialog.dataset.error;
+    message.textContent = hint;
+    if (!dialog.open) dialog.showModal();
+    return generation;
+  }
+  function ready() {
+    art.hidden = size.disabled = false;
+    placement.start();
+  }
+  function unavailable(reason: "blocked" | "invalid") {
+    release();
+    dialog.dataset.error = reason;
+    message.textContent = dialog.dataset[reason] ?? "";
+  }
+
+  $("wall-open").addEventListener("click", async () => {
+    const current = open();
+    if (current === undefined) return;
+    try {
+      const feed = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" } },
+      });
+      // A permission prompt can outlive a closed dialog or a new painting.
+      if (
+        current !== generation ||
+        !dialog.open ||
+        !dialog.isConnected ||
+        document.hidden
+      ) {
+        feed.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      stream = feed;
+      feed.getVideoTracks()[0]?.addEventListener("ended", () => {
+        if (current === generation) unavailable("blocked");
+      });
+      video.hidden = false;
+      video.srcObject = feed;
+      await video.play();
+      if (current === generation) ready();
+    } catch {
+      // Camera permission is optional. A wall photo works without it.
+      if (current === generation) unavailable("blocked");
+    }
+  });
+  const pick = () => {
+    file.value = "";
+    (dialog.open ? dialog : option).appendChild(file);
+    file.click();
+  };
+  $("wall-pick").addEventListener("click", pick);
+  $("wall-replace").addEventListener("click", pick);
+  file.addEventListener("change", async () => {
+    const picked = file.files?.[0];
+    file.value = "";
+    if (!picked || !dialog.isConnected) return;
+    const current = open();
+    if (current === undefined) return;
+    photo = URL.createObjectURL(picked);
+    still.src = photo;
+    try {
+      await still.decode();
+      if (current !== generation) return;
+      still.hidden = false;
+      ready();
+    } catch {
+      if (current === generation) unavailable("invalid");
+    }
+  });
+  $("wall-close").addEventListener("click", close);
+  dialog.addEventListener("close", () => {
+    if (!dialog.open) close();
+  });
+  const events = new AbortController();
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden && dialog.open && still.hidden) close();
+    },
+    { signal: events.signal },
+  );
+  window.addEventListener("pagehide", close, { signal: events.signal });
+  document.addEventListener(
+    "astro:before-swap",
+    () => {
+      events.abort();
+      close();
+    },
+    { once: true },
+  );
+  option.hidden = false;
+}

@@ -68,6 +68,12 @@ export interface ElementMap {
   // `pv-` ids are the live preview.
   main: HTMLElement;
   "ar-stage": HTMLElement;
+  "wall-camera": HTMLDialogElement;
+  "wall-feed": HTMLVideoElement;
+  "wall-file": HTMLInputElement;
+  "wall-still": HTMLImageElement;
+  "wall-art": HTMLImageElement;
+  "wall-size": HTMLInputElement;
   "de-photo": HTMLInputElement;
   "de-photo-empty": HTMLElement;
   "de-photo-preview": HTMLImageElement;

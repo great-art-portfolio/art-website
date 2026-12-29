@@ -118,9 +118,15 @@ export const es: Strings = {
     roomAlt: (title: string) => `${title} sobre un sofá en una sala de estar`,
     roomTrue: "Tamaño real",
     wallTitle: "Pruébela en su pared",
-    openChrome: "Abrir en Chrome",
-    wallChrome:
-      "En Chrome, toque <strong>Ver en su pared</strong> para ver la obra a tamaño real.",
+    wallCamera: "Vista con cámara",
+    wallManual:
+      "Use la cámara o una foto de su pared. Las imágenes se quedan en este dispositivo.",
+    wallPlace:
+      "Arrastre el cuadro y ajuste su tamaño. La escala es aproximada.",
+    wallSize: "Tamaño del cuadro",
+    wallPhoto: "Elegir una foto",
+    wallBlocked: "Cámara no disponible. Elija una foto de su pared.",
+    wallInvalid: "No se pudo abrir esta foto. Elija otra.",
     wallQuickLook: "Si la obra aparece en el suelo, arrástrela hasta la pared.",
     wallTouch:
       "Se muestra casi a tamaño real. Toque <strong>Ver en su pared</strong> y apunte el teléfono hacia donde la colgaría.",
@@ -133,7 +139,7 @@ export const es: Strings = {
     resetView: "Restablecer vista",
     machineNote: "Título y descripción traducidos automáticamente del inglés.",
     wallScan:
-      "Escanee esto con la cámara de su teléfono y luego toque <strong>Ver en su pared</strong>.",
+      "Escanee este código con su teléfono para ver cómo quedaría la obra en su pared.",
   },
   paintingClient: {
     sending: "Enviando…",

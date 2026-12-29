@@ -121,9 +121,15 @@ export const de: Strings = {
     roomAlt: (title: string) => `${title} über einem Sofa im Wohnzimmer`,
     roomTrue: "Echte Größe",
     wallTitle: "An Ihrer Wand ausprobieren",
-    openChrome: "In Chrome öffnen",
-    wallChrome:
-      "Tippen Sie in Chrome auf <strong>An Ihrer Wand ansehen</strong>, um das Bild in Originalgröße zu sehen.",
+    wallCamera: "Kameravorschau",
+    wallManual:
+      "Nutzen Sie die Kamera oder ein Foto Ihrer Wand. Die Bilder bleiben auf diesem Gerät.",
+    wallPlace:
+      "Verschieben Sie das Bild und passen Sie die Größe an. Der Maßstab ist ungefähr.",
+    wallSize: "Bildgröße",
+    wallPhoto: "Foto auswählen",
+    wallBlocked: "Kamera nicht verfügbar. Wählen Sie ein Foto Ihrer Wand.",
+    wallInvalid: "Das Foto ließ sich nicht öffnen. Wählen Sie ein anderes.",
     wallQuickLook:
       "Falls das Bild auf dem Boden erscheint, ziehen Sie es an die Wand.",
     wallTouch:
@@ -138,7 +144,7 @@ export const de: Strings = {
     machineNote:
       "Titel und Beschreibung wurden automatisch aus dem Englischen übersetzt.",
     wallScan:
-      "Scannen Sie dies mit der Handykamera und tippen Sie dann auf <strong>An Ihrer Wand ansehen</strong>.",
+      "Scannen Sie den Code mit Ihrem Handy, um das Bild an Ihrer Wand zu sehen.",
   },
   paintingClient: {
     sending: "Wird gesendet…",

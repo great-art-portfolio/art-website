@@ -149,17 +149,15 @@
 /* Only suggest the wall button on a device that can actually show
    it. A desktop can send the visitor to a phone via the QR code. */
 .ar-scan,
-.ar-chrome,
 .ar-quick-look,
 .ar-intro-touch,
 .ar-wall {
   display: none;
 }
-#ar-mount[data-wall="chrome"] .ar-chrome {
-  display: block;
-}
-a.ar-chrome {
-  z-index: 1;
+/* The camera works independently of model-viewer's slotted AR control. */
+:global(#ar-mount[data-wall="camera"] model-viewer .ar-button),
+:global(#ar-stage[hidden] ~ #wall-option) {
+  display: none;
 }
 #ar-mount[data-wall="quick-look"] .ar-quick-look {
   display: inline;

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 /**
  * Android tries Scene Viewer first, with WebXR if the Google app closes.
- * Firefox on Android has neither and needs a way to reach Chrome.
+ * Firefox and affected Chrome builds have a separate local wall preview.
  */
 
 test.use({
@@ -12,6 +12,12 @@ test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
   isMobile: true,
+  launchOptions: {
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
+  },
 });
 
 test("Android buyer gets Google's viewer first, WebXR behind it", async ({
@@ -44,7 +50,7 @@ test("Android buyer gets Google's viewer first, WebXR behind it", async ({
   await expect(
     page.getByRole("button", { name: "View on your wall" }),
   ).toBeInViewport();
-  await expect(page.locator("a.ar-chrome")).toBeHidden();
+  await expect(page.locator("#wall-open")).toBeVisible();
   await expect(page.locator(".ar-quick-look")).toBeHidden();
   // three.js would pick WebXR Layers, which Kiwi lists but can't run.
   const layers = await page.evaluate(() =>
@@ -70,25 +76,114 @@ test("Android buyer gets Google's viewer first, WebXR behind it", async ({
 test.describe("Android Firefox", () => {
   test.use({
     userAgent:
-      "Mozilla/5.0 (Android 16; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0",
+      "Mozilla/5.0 (Android 16; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0",
+    isMobile: false,
   });
 
-  test("shows a Chrome link straight to the same painting and language", async ({
+  test("a wall photo works in Firefox after camera refusal, in the same language", async ({
     page,
   }) => {
-    await page.goto("/fr/paintings/night-reeds?utm_source=test");
-    await page.locator("#ar-mount").scrollIntoViewIfNeeded();
-    const link = page.getByRole("link", { name: "Ouvrir dans Chrome" });
-    await expect(link).toBeInViewport({ timeout: 30_000 });
-    const { host } = new URL(page.url());
-    await expect(link).toHaveAttribute(
-      "href",
-      `intent://${host}/fr/paintings/night-reeds#ar-mount#Intent;scheme=http;package=com.android.chrome;action=android.intent.action.VIEW;end;`,
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getUserMedia: () =>
+            Promise.reject(new DOMException("Denied", "NotAllowedError")),
+        },
+      });
+    });
+    await page.goto("/fr/paintings/night-reeds#ar-mount");
+    await expect(page.locator('a[href^="intent:"]')).toHaveCount(0);
+    await expect(page.locator("#ar-stage button.ar-button")).toBeHidden();
+    await page.getByRole("button", { name: "Aperçu avec la caméra" }).click();
+    await expect(page.locator("#wall-message")).toContainText(
+      "Caméra indisponible",
     );
-    await expect(page.locator("p.ar-chrome")).toBeVisible();
-    await expect(page.locator(".ar-intro-touch")).toBeHidden();
-    await expect(page.locator("button.ar-button")).toBeHidden();
-    await expect(page.locator("#ar-front")).toBeVisible();
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator("#wall-replace").click();
+    await (await chooser).setFiles("public/rooms/living-room-1000.webp");
+    const art = page.locator("#wall-art");
+    await expect(art).toBeVisible();
+    const before = await art.boundingBox();
+    if (!before) throw new Error("Painting missing");
+    await page.locator("#wall-size").fill("65");
+    await expect
+      .poll(async () => (await art.boundingBox())?.width)
+      .toBeGreaterThan(before.width);
+    const resized = await art.boundingBox();
+    if (!resized) throw new Error("Resized painting missing");
+    await page.mouse.move(before.x + 10, before.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 45, before.y + 10, { steps: 5 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await art.boundingBox())?.x)
+      .toBeGreaterThan(resized.x + 20);
+    await page.locator("#wall-close").click();
+    await expect(page.locator("#wall-still")).not.toHaveAttribute("src", /.+/);
+    await expect(page).toHaveURL(/fr\/paintings\/night-reeds/);
+  });
+});
+
+test.describe("Android Chrome 159", () => {
+  test.use({
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
+  });
+
+  test("a bounced viewer uses the camera and closing it releases every track", async ({
+    page,
+  }) => {
+    await page.goto("/paintings/night-reeds#ar-mount");
+    await expect(page.locator("#ar-stage model-viewer")).toHaveAttribute(
+      "ar-modes",
+      "scene-viewer quick-look",
+    );
+    // Simulate the hand-off and immediate return without launching an app.
+    const native = page.locator("#ar-stage button.ar-button");
+    await expect(native).toBeVisible({ timeout: 20_000 });
+    await native.evaluate((button: HTMLButtonElement) => {
+      button.addEventListener("click", (e) => e.stopPropagation(), {
+        once: true,
+      });
+      button.click();
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect(native).toBeHidden();
+    const video = page.locator("#wall-feed");
+    await expect(video).toHaveJSProperty("srcObject", null);
+    await page.locator("#wall-open").click();
+    await expect(page.locator("#wall-art")).toBeVisible();
+    const feed = await video.evaluateHandle(
+      (el: HTMLVideoElement) => el.srcObject,
+    );
+    await page.locator("#wall-close").click();
+    await expect(page.locator("#wall-camera")).toBeHidden();
+    expect(
+      await feed.evaluate(
+        (stream) =>
+          stream instanceof MediaStream &&
+          stream.getTracks().map((t) => [t.kind, t.readyState]),
+      ),
+    ).toEqual([["video", "ended"]]);
+    await expect(video).toHaveJSProperty("srcObject", null);
+
+    // Also release a late permission grant after closing the dialog.
+    const late = await page.evaluateHandle(() => {
+      const feed = document.createElement("canvas").captureStream();
+      navigator.mediaDevices.getUserMedia = () =>
+        new Promise((resolve) =>
+          window.addEventListener("grant", () => resolve(feed), { once: true }),
+        );
+      return feed.getVideoTracks()[0];
+    });
+    await page.locator("#wall-open").click();
+    await page.locator("#wall-close").click();
+    await page.evaluate(() => window.dispatchEvent(new Event("grant")));
+    await expect
+      .poll(() => late.evaluate((track) => track?.readyState))
+      .toBe("ended");
+    await expect(video).toHaveJSProperty("srcObject", null);
   });
 });
 

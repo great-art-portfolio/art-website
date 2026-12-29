@@ -117,9 +117,15 @@ export const it: Strings = {
     roomAlt: (title: string) => `${title} sopra un divano in soggiorno`,
     roomTrue: "Dimensioni reali",
     wallTitle: "Provalo sulla tua parete",
-    openChrome: "Apri in Chrome",
-    wallChrome:
-      "In Chrome, tocca <strong>Guardalo sulla tua parete</strong> per vedere il quadro a grandezza naturale.",
+    wallCamera: "Anteprima con fotocamera",
+    wallManual:
+      "Usa la fotocamera o una foto della parete. Le immagini restano su questo dispositivo.",
+    wallPlace:
+      "Trascina il quadro e regola le dimensioni. La scala è approssimativa.",
+    wallSize: "Dimensioni del quadro",
+    wallPhoto: "Scegli una foto",
+    wallBlocked: "Fotocamera non disponibile. Scegli una foto della parete.",
+    wallInvalid: "Impossibile aprire questa foto. Scegline un’altra.",
     wallQuickLook:
       "Se il quadro appare sul pavimento, trascinalo sulla parete.",
     wallTouch:
@@ -133,7 +139,7 @@ export const it: Strings = {
     resetView: "Ripristina vista",
     machineNote: "Titolo e descrizione tradotti automaticamente dall’inglese.",
     wallScan:
-      "Inquadra questo codice con la fotocamera del telefono, poi tocca <strong>Guardalo sulla tua parete</strong>.",
+      "Inquadra questo codice con il telefono per vedere come starebbe il quadro sulla tua parete.",
   },
   paintingClient: {
     sending: "Invio in corso…",

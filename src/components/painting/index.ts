@@ -1,4 +1,5 @@
 import { initInquiry } from "./inquiry";
+import { initWallCamera } from "./wall-camera";
 import { initRoom } from "./room";
 import { initAr } from "./viewer";
 import { initAdmin, initPageShare, initBuy } from "./actions";
@@ -9,6 +10,7 @@ import { initLightbox } from "./lightbox";
 
 function initDetail() {
   initRoom();
+  initWallCamera();
   // Edit rooms check the latest saved size and photo before loading a model.
   if (document.getElementById("main")?.dataset.mode !== "edit") initAr();
   initAdmin();

@@ -42,14 +42,17 @@ export function loadScript(src: string, module: boolean): Promise<void> {
   return p;
 }
 
-/** model-viewer's ar-modes for this browser. Android opens Google's Scene
- * Viewer first; when the Google app's viewer closes at once (its fall 2026
- * updates, arcore-android-sdk #1795, #1797), wireWallAr falls back to our
- * WebXR viewer. model-viewer's own WebXR stays for browsers that can't
- * open Scene Viewer. Elsewhere webxr stays off, since touching navigator.xr
- * costs the page its instant Back. */
+/** On Android Chrome 159 the renderer can crash on leaving immersive AR
+ * (observed on the S24). Keep Scene Viewer, but avoid WebXR both here
+ * and in model-viewer on that release. Firefox has a camera preview too. */
+function skipWebXR(userAgent: string): boolean {
+  return (
+    /android/i.test(userAgent) && /(?:Chrome\/159\.|Firefox\/)/i.test(userAgent)
+  );
+}
+
 export function arModes(userAgent: string): string {
-  return /android/i.test(userAgent)
+  return /android/i.test(userAgent) && !skipWebXR(userAgent)
     ? "scene-viewer webxr quick-look"
     : "scene-viewer quick-look";
 }
@@ -94,13 +97,9 @@ function markGoogleOut(): void {
   }
 }
 
-/** Wires "View on your wall". On Android it opens Google's viewer (Scene
- * Viewer) first; if that closes at once or never opens, the same button
- * opens our wall viewer instead for the rest of the visit (`onFallback`
- * relabels it "Try again with fallback", on every page after that too). Our viewer is tried at once too,
- * but browsers want a fresh tap to start AR, so in practice the second tap
- * opens it. Real failures are said (`onFail`) and
- * logged. Call after loadModelViewer(). */
+/** Try Scene Viewer first on Android. A quick return switches this visit
+ * to WebXR where available, or the independent camera and photo controls.
+ * Never start the camera preview without tapping its own button. */
 export function wireWallAr(
   viewer: HTMLElement,
   button: HTMLButtonElement,
@@ -124,14 +123,24 @@ export function wireWallAr(
 
   let ours = false;
   let fellBack = false;
-  const api = window.WallAr;
+  const api = skipWebXR(navigator.userAgent) ? undefined : window.WallAr;
+  const offerCamera = () => {
+    button.hidden = true;
+    const mount = viewer.closest("#ar-mount");
+    if (mount instanceof HTMLElement) mount.dataset.wall = "camera";
+  };
+  if (android && (googleOut() || /firefox/i.test(navigator.userAgent)) && !api)
+    offerCamera();
   if (android && api !== undefined) {
     void api.supported().then((ok) => {
       ours = ok;
       // Google's viewer already bounced earlier in this visit, so this
       // button opens ours: say so here too, not only on the page it
       // bounced on.
-      if (ok && googleOut()) onFallback();
+      if (googleOut()) {
+        if (ok) onFallback();
+        else offerCamera();
+      }
     });
   }
   const startOurs = (afterBounce: boolean) => {
@@ -163,12 +172,17 @@ export function wireWallAr(
         { glb, ...detail },
         "warn",
       );
+      markGoogleOut();
       if (!ours) {
-        onFail();
+        offerCamera();
+        // The native button might have been at the bottom of the screen.
+        viewer
+          .closest("#ar-mount")
+          ?.querySelector("#wall-option")
+          ?.scrollIntoView({ block: "nearest" });
         return;
       }
       fellBack = true;
-      markGoogleOut();
       onFallback();
       startOurs(true);
     };

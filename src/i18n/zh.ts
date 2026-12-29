@@ -114,9 +114,13 @@ export const zh: Strings = {
     roomAlt: (title: string) => `客厅沙发上方的《${title}》`,
     roomTrue: "实际尺寸",
     wallTitle: "挂到你的墙上看看",
-    openChrome: "在 Chrome 中打开",
-    wallChrome:
-      "在 Chrome 中轻点<strong>在你的墙上看</strong>，即可按实际尺寸查看画作。",
+    wallCamera: "用相机预览",
+    wallManual: "使用相机或墙面的照片。图像仅保留在此设备上。",
+    wallPlace: "拖动画作并调整大小。比例仅供参考。",
+    wallSize: "画作大小",
+    wallPhoto: "选择照片",
+    wallBlocked: "相机不可用。请选择墙面的照片。",
+    wallInvalid: "无法打开这张照片，请选择另一张。",
     wallQuickLook: "如果画作出现在地板上，请把它拖到墙上。",
     wallTouch:
       "按接近真实的尺寸显示。点按<strong>在你的墙上看</strong>，然后把手机对准你想挂画的位置。",
@@ -128,7 +132,7 @@ export const zh: Strings = {
     frontView: "正面视图",
     resetView: "重置视图",
     machineNote: "标题和介绍由英文自动翻译。",
-    wallScan: "用手机相机扫描这个码，然后点按<strong>在你的墙上看</strong>。",
+    wallScan: "用手机扫描这个码，看看画挂在你家墙上的效果。",
   },
   paintingClient: {
     sending: "正在发送…",

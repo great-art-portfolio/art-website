@@ -116,9 +116,13 @@ export const ko: Strings = {
     roomAlt: (title: string) => `거실 소파 위에 걸린 「${title}」`,
     roomTrue: "실제 크기",
     wallTitle: "내 벽에 걸어 보기",
-    openChrome: "Chrome에서 열기",
-    wallChrome:
-      "Chrome에서 <strong>내 벽에서 보기</strong>를 탭하면 실제 크기로 그림을 볼 수 있어요.",
+    wallCamera: "카메라로 미리 보기",
+    wallManual: "카메라나 벽 사진을 사용하세요. 이미지는 이 기기에만 남습니다.",
+    wallPlace: "그림을 드래그하고 크기를 조절하세요. 비율은 대략적입니다.",
+    wallSize: "그림 크기",
+    wallPhoto: "사진 선택",
+    wallBlocked: "카메라를 사용할 수 없습니다. 벽 사진을 선택하세요.",
+    wallInvalid: "사진을 열 수 없습니다. 다른 사진을 선택하세요.",
     wallQuickLook: "그림이 바닥에 나타나면 벽으로 드래그하세요.",
     wallTouch:
       "거의 실제 크기로 보여 드려요. <strong>내 벽에서 보기</strong>를 누른 뒤, 그림을 걸 곳에 휴대폰을 비춰 보세요.",
@@ -130,8 +134,7 @@ export const ko: Strings = {
     frontView: "정면 보기",
     resetView: "보기 초기화",
     machineNote: "제목과 설명은 영어에서 자동으로 번역되었어요.",
-    wallScan:
-      "휴대폰 카메라로 이 코드를 스캔한 뒤 <strong>내 벽에서 보기</strong>를 눌러 주세요.",
+    wallScan: "휴대폰으로 이 코드를 스캔해 그림을 내 벽에 걸어 보세요.",
   },
   paintingClient: {
     sending: "보내는 중…",

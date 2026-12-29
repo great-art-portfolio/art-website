@@ -118,9 +118,15 @@ export const nl: Strings = {
     roomAlt: (title: string) => `${title} boven een bank in een woonkamer`,
     roomTrue: "Ware grootte",
     wallTitle: "Probeer het aan uw muur",
-    openChrome: "Openen in Chrome",
-    wallChrome:
-      "Tik in Chrome op <strong>Bekijk aan uw muur</strong> om het schilderij op ware grootte te zien.",
+    wallCamera: "Voorbeeld met camera",
+    wallManual:
+      "Gebruik de camera of een foto van uw muur. De beelden blijven op dit apparaat.",
+    wallPlace:
+      "Versleep het schilderij en pas het formaat aan. De schaal is bij benadering.",
+    wallSize: "Grootte van het schilderij",
+    wallPhoto: "Foto kiezen",
+    wallBlocked: "Camera niet beschikbaar. Kies een foto van uw muur.",
+    wallInvalid: "Kan deze foto niet openen. Kies een andere.",
     wallQuickLook:
       "Verschijnt het schilderij op de vloer? Sleep het dan naar de muur.",
     wallTouch:
@@ -134,7 +140,7 @@ export const nl: Strings = {
     resetView: "Weergave herstellen",
     machineNote: "Titel en beschrijving automatisch vertaald uit het Engels.",
     wallScan:
-      "Scan dit met de camera van uw telefoon en tik dan op <strong>Bekijk aan uw muur</strong>.",
+      "Scan deze code met uw telefoon om het schilderij aan uw muur te bekijken.",
   },
   paintingClient: {
     sending: "Versturen…",

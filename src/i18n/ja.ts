@@ -120,9 +120,14 @@ export const ja: Strings = {
     roomAlt: (title: string) => `リビングのソファの上に掛けた「${title}」`,
     roomTrue: "実寸",
     wallTitle: "お部屋の壁で試してみる",
-    openChrome: "Chrome で開く",
-    wallChrome:
-      "Chrome で<strong>壁に飾ってみる</strong>をタップすると、作品を実物大で確認できます。",
+    wallCamera: "カメラでプレビュー",
+    wallManual:
+      "カメラまたは壁の写真を使います。画像はこの端末から送信されません。",
+    wallPlace: "絵をドラッグして大きさを調整してください。縮尺は目安です。",
+    wallSize: "絵の大きさ",
+    wallPhoto: "写真を選ぶ",
+    wallBlocked: "カメラを使用できません。壁の写真を選んでください。",
+    wallInvalid: "この写真は開けません。別の写真を選んでください。",
     wallQuickLook: "作品が床に表示されたら、壁までドラッグしてください。",
     wallTouch:
       "ほぼ実物大で表示しています。「<strong>壁に飾ってみる</strong>」をタップし、飾りたい場所にスマートフォンを向けてください。",
@@ -135,7 +140,7 @@ export const ja: Strings = {
     resetView: "表示をリセット",
     machineNote: "タイトルと説明文は英語から自動翻訳したものです。",
     wallScan:
-      "このコードをスマートフォンのカメラで読み取り、「<strong>壁に飾ってみる</strong>」をタップしてください。",
+      "スマートフォンでこのコードを読み取ると、お部屋の壁に作品を飾った様子を確認できます。",
   },
   paintingClient: {
     sending: "送信中…",

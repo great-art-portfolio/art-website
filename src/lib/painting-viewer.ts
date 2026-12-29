@@ -52,6 +52,7 @@ export async function mountViewer(
     return;
   if (!customElements.get("model-viewer"))
     throw new Error("The viewer didn't start.");
+  delete mount.dataset.wall;
   const el = document.createElement("model-viewer");
   const attempt = failures.get(glb) ?? 0;
   el.setAttribute("src", attempt ? glb + "#retry-" + attempt : glb);
@@ -109,28 +110,6 @@ export async function mountViewer(
   // appendChild, since the Workers types give append() HTMLRewriter's
   // signature.
   el.appendChild(arButton);
-  wireWallAr(
-    el,
-    arButton,
-    glb,
-    {
-      move: pageMsg("arMove") || "Move your phone slowly",
-      stuck: pageMsg("arStuck") || "Point at the floor for a moment",
-      aim: pageMsg("arAim") || "Point at the wall",
-      tap: pageMsg("arTap") || "Tap to hang it here",
-      hint: pageMsg("arHint") || "Point at a switch or outlet on the wall",
-      close: pageMsg("arClose") || "Close",
-    },
-    () =>
-      showArNote(
-        mount,
-        pageMsg("arFailed") || "The wall view didn't open. Please try again.",
-      ),
-    // Google's viewer closed at once: the same button now opens ours.
-    () =>
-      (arButton.textContent =
-        pageMsg("arTryFallback") || "Try again with fallback"),
-  );
   // An empty slot hides the loading bar, which the wall shadow
   // smeared into a grey band across the top.
   const noBar = document.createElement("span");
@@ -139,25 +118,12 @@ export async function mountViewer(
 
   const refreshWallHint = () => {
     const android = /android/i.test(navigator.userAgent);
+    if (arButton.hidden) return;
     if (el.canActivateAR) {
       mount.dataset.wall = android ? "android" : "quick-look";
-      return;
-    }
-    // model-viewer excludes Firefox from Scene Viewer. Without WebXR
-    // its entire button slot is hidden. Offer the same public painting in
-    // Chrome, where both Google's viewer and our fallback can run.
-    const chrome = stage.querySelector("a.ar-chrome");
-    if (
-      android &&
-      /firefox/i.test(navigator.userAgent) &&
-      chrome instanceof HTMLAnchorElement
-    ) {
-      const { host, pathname, protocol } = location;
-      chrome.href = `intent://${host}${pathname}#ar-mount#Intent;scheme=${protocol.slice(0, -1)};package=com.android.chrome;action=android.intent.action.VIEW;end;`;
-      mount.dataset.wall = "chrome";
-    } else {
-      delete mount.dataset.wall;
-    }
+    } else if (android) {
+      mount.dataset.wall = "camera";
+    } else delete mount.dataset.wall;
   };
   const setView = (angle: string, instant = false) => {
     // Reset zoom and pan along with the angle, even on a repeated tap.
@@ -178,7 +144,7 @@ export async function mountViewer(
     () => {
       if (!el.isConnected) return;
       refreshWallHint();
-      if (mount.hasAttribute("data-wall")) {
+      if (el.canActivateAR && !arButton.hidden) {
         // Aim a little below centre to leave the wall button clear. The
         // fitted distance scales with the diagonal, so back up for tall
         // paintings to give them the same headroom as a square canvas.
@@ -214,4 +180,26 @@ export async function mountViewer(
     delete stage.dataset.state;
     stage.replaceChildren(el);
   }
+  wireWallAr(
+    el,
+    arButton,
+    glb,
+    {
+      move: pageMsg("arMove") || "Move your phone slowly",
+      stuck: pageMsg("arStuck") || "Point at the floor for a moment",
+      aim: pageMsg("arAim") || "Point at the wall",
+      tap: pageMsg("arTap") || "Tap to hang it here",
+      hint: pageMsg("arHint") || "Point at a switch or outlet on the wall",
+      close: pageMsg("arClose") || "Close",
+    },
+    () =>
+      showArNote(
+        mount,
+        pageMsg("arFailed") || "The wall view didn't open. Please try again.",
+      ),
+    // Google's viewer closed at once: the same button now opens ours.
+    () =>
+      (arButton.textContent =
+        pageMsg("arTryFallback") || "Try again with fallback"),
+  );
 }

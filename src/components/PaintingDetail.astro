@@ -6,6 +6,7 @@ import { getImage, Picture } from "astro:assets";
 import { MESSAGE_LIMIT } from "../lib/inquiry";
 import { modelUrl } from "../lib/model-files";
 import { favouriteKey } from "../lib/painting-label";
+import WallCamera from "./WallCamera.astro";
 import Favourite from "./Favourite.astro";
 import { publicPaintings } from "../lib/collection";
 import { parseSlugHistory } from "../lib/painting-edit";
@@ -640,6 +641,7 @@ const comparisons = room
               <div id="ar-stage" hidden />
             </>
           )}
+          <WallCamera {locale} title={data.title} />
         </div>
       )}
       {mode === "edit" && !data.draft && (
@@ -1113,11 +1115,6 @@ const comparisons = room
                 {s.painting.retry3D}
               </button>
             </div>
-            {!preview && (
-              <a class="ar-button ar-chrome" data-astro-reload>
-                {s.painting.openChrome}
-              </a>
-            )}
           </div>
           <div class="ar-controls">
             <button id="ar-front" type="button">
@@ -1144,7 +1141,7 @@ const comparisons = room
             <span set:html={s.painting.wallTouch} />{" "}
             <span class="ar-quick-look">{s.painting.wallQuickLook}</span>
           </p>
-          <p class="hint ar-chrome" set:html={s.painting.wallChrome} />
+          <WallCamera {locale} title={data.title} />
           <p class="ar-status" id="ar-status" role="status" />
           {/* A draft's preview has no public page for a code to open. The
               code opens this page in the language it's shown in. */}
@@ -1156,7 +1153,7 @@ const comparisons = room
                   paintingPageUrl(data.slug, locale, data.labelPath),
                 )}
               />
-              <p class="hint" set:html={s.painting.wallScan} />
+              <p class="hint">{s.painting.wallScan}</p>
             </div>
           )}
         </div>

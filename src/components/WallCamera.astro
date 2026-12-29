@@ -1,0 +1,204 @@
+---
+import { t } from "../i18n";
+import type { Locale } from "../i18n/locales";
+
+interface Props {
+  locale: Locale;
+  title: string;
+}
+const { locale, title } = Astro.props;
+const { painting: words, paintingClient } = t(locale);
+---
+
+<div id="wall-option" hidden>
+  <p class="hint">{words.wallManual}</p>
+  <div class="wall-actions">
+    <button type="button" id="wall-open" aria-haspopup="dialog">
+      {words.wallCamera}
+    </button>
+    <button type="button" id="wall-pick">
+      {words.wallPhoto}
+    </button>
+  </div>
+  <input type="file" accept="image/*" id="wall-file" hidden />
+</div>
+<dialog
+  id="wall-camera"
+  aria-label={words.wallTitle}
+  data-blocked={words.wallBlocked}
+  data-invalid={words.wallInvalid}
+>
+  <div id="wall-view" role="group" aria-labelledby="wall-message" tabindex="0">
+    <video id="wall-feed" autoplay muted playsinline></video>
+    <img id="wall-still" alt="" hidden />
+    <img id="wall-art" alt={title} draggable="false" hidden />
+  </div>
+  <button type="button" id="wall-close" aria-label={paintingClient.arClose}>
+    ×
+  </button>
+  <div class="wall-tools">
+    <p id="wall-message" role="status">
+      {words.wallPlace}
+    </p>
+    <div class="wall-actions">
+      <input
+        id="wall-size"
+        type="range"
+        min="8"
+        max="100"
+        value="40"
+        disabled
+        aria-label={words.wallSize}
+      />
+      <button type="button" id="wall-replace">
+        {words.wallPhoto}
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  #wall-option {
+    text-align: center;
+    margin-top: 0.75rem;
+  }
+  #wall-option[hidden],
+  #wall-camera [hidden],
+  #wall-file {
+    display: none;
+  }
+  .wall-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+  .wall-actions button,
+  #wall-close {
+    font: inherit;
+    cursor: pointer;
+    min-height: 2.75rem;
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+  }
+  #wall-open {
+    background: var(--primary);
+    color: var(--primary-ink);
+    border: none;
+    border-radius: 999px;
+    padding: 0.5rem 1rem;
+    font-weight: 600;
+  }
+  #wall-open:hover {
+    background: var(--primary-hover);
+  }
+  #wall-pick,
+  #wall-replace {
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.5rem 1rem;
+  }
+  #wall-pick:hover,
+  #wall-replace:hover {
+    color: var(--accent);
+    background: var(--paper);
+  }
+  #wall-camera {
+    position: fixed;
+    margin: 0;
+    padding: 0;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    max-width: none;
+    border: none;
+    background: #191611;
+    color: var(--ink);
+    overscroll-behavior: contain;
+  }
+  #wall-camera[open] {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  #wall-camera[data-error] {
+    grid-template-rows: auto;
+    align-content: center;
+    background: var(--card);
+  }
+  #wall-camera[data-error] #wall-view,
+  #wall-size:disabled {
+    display: none;
+  }
+  #wall-camera::backdrop {
+    background: #191611;
+  }
+  #wall-close {
+    position: absolute;
+    top: max(env(safe-area-inset-top), 1rem);
+    right: max(env(safe-area-inset-right), 1rem);
+    width: 2.75rem;
+    border-radius: 50%;
+    color: white;
+    background: rgba(30, 26, 22, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    font-size: 1.75rem;
+    line-height: 1;
+  }
+  #wall-close:hover {
+    background: #191611;
+  }
+  #wall-view {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+  }
+  #wall-view:active {
+    cursor: grabbing;
+  }
+  #wall-view:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  #wall-view > * {
+    pointer-events: none;
+  }
+  #wall-feed,
+  #wall-still {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  #wall-still {
+    object-fit: contain;
+  }
+  #wall-art {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    box-shadow: 2px 5px 10px rgba(0, 0, 0, 0.35);
+  }
+  .wall-tools {
+    background: var(--card);
+    padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+    text-align: center;
+  }
+  #wall-message {
+    margin: 0 auto 0.5rem;
+    max-width: 38rem;
+    font-size: 0.95rem;
+  }
+  #wall-size {
+    width: min(44vw, 18rem);
+    accent-color: var(--accent);
+    min-height: 2.75rem;
+  }
+</style>

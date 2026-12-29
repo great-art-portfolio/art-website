@@ -127,9 +127,15 @@ export const pl: Strings = {
     roomAlt: (title: string) => `${title} nad sofą w salonie`,
     roomTrue: "Rzeczywisty rozmiar",
     wallTitle: "Sprawdź, jak wygląda na ścianie",
-    openChrome: "Otwórz w Chrome",
-    wallChrome:
-      "W Chrome stuknij <strong>Zobacz na swojej ścianie</strong>, by zobaczyć obraz w rzeczywistym rozmiarze.",
+    wallCamera: "Podgląd z aparatu",
+    wallManual:
+      "Użyj aparatu lub zdjęcia ściany. Obrazy pozostają na tym urządzeniu.",
+    wallPlace:
+      "Przeciągnij obraz i dostosuj jego rozmiar. Skala jest przybliżona.",
+    wallSize: "Rozmiar obrazu",
+    wallPhoto: "Wybierz zdjęcie",
+    wallBlocked: "Aparat jest niedostępny. Wybierz zdjęcie ściany.",
+    wallInvalid: "Nie można otworzyć tego zdjęcia. Wybierz inne.",
     wallQuickLook:
       "Jeśli obraz pojawi się na podłodze, przeciągnij go na ścianę.",
     wallTouch:
@@ -143,7 +149,7 @@ export const pl: Strings = {
     resetView: "Przywróć widok",
     machineNote: "Tytuł i opis przetłumaczono automatycznie z angielskiego.",
     wallScan:
-      "Zeskanuj ten kod aparatem telefonu, a potem dotknij <strong>Zobacz na swojej ścianie</strong>.",
+      "Zeskanuj ten kod telefonem, aby zobaczyć, jak obraz wyglądałby na Twojej ścianie.",
   },
   paintingClient: {
     sending: "Wysyłanie…",

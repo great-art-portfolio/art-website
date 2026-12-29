@@ -120,9 +120,15 @@ export const fr: Strings = {
     roomAlt: (title: string) => `${title} au-dessus d’un canapé dans un salon`,
     roomTrue: "Taille réelle",
     wallTitle: "Essayez-le sur votre mur",
-    openChrome: "Ouvrir dans Chrome",
-    wallChrome:
-      "Dans Chrome, touchez <strong>Voir sur votre mur</strong> pour voir le tableau en taille réelle.",
+    wallCamera: "Aperçu avec la caméra",
+    wallManual:
+      "Utilisez la caméra ou une photo de votre mur. Les images restent sur cet appareil.",
+    wallPlace:
+      "Déplacez le tableau et ajustez sa taille. L’échelle est approximative.",
+    wallSize: "Taille du tableau",
+    wallPhoto: "Choisir une photo",
+    wallBlocked: "Caméra indisponible. Choisissez une photo de votre mur.",
+    wallInvalid: "Impossible d’ouvrir cette photo. Choisissez-en une autre.",
     wallQuickLook:
       "Si le tableau apparaît au sol, faites-le glisser sur le mur.",
     wallTouch:
@@ -136,7 +142,7 @@ export const fr: Strings = {
     resetView: "Réinitialiser la vue",
     machineNote: "Titre et description traduits automatiquement de l’anglais.",
     wallScan:
-      "Scannez ceci avec l’appareil photo de votre téléphone, puis touchez <strong>Voir sur votre mur</strong>.",
+      "Scannez ce code avec votre téléphone pour essayer le tableau sur votre mur.",
   },
   paintingClient: {
     sending: "Envoi…",
