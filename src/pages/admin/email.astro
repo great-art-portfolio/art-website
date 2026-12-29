@@ -162,8 +162,12 @@ const defaults = broadcastDefaults(SITE_URL);
     filter: blur(5px);
     transition: filter 0.25s ease;
   }
-  #list-people :global(li:hover .who),
-  #list-people :global(li:focus-within .who),
+  @media (hover: hover) {
+    #list-people :global(li:not(.concealed):hover .who) {
+      filter: none;
+    }
+  }
+  #list-people :global(li:not(.concealed) .who:focus-visible),
   #list-people :global(li.shown .who) {
     filter: none;
   }

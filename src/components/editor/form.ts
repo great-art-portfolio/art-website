@@ -92,6 +92,39 @@ export function createForm(
   let autosaveTimer = 0;
 
   let originals: RoomBackup["original"];
+  // A lost reply leaves the old defaults in the form. Keep a correction
+  // back to those defaults in the backup until we know which save landed.
+  let submitted = new Set<string>();
+
+  function captureEdit() {
+    const inputs = backupTextFields.flatMap((field) => {
+      const id = fieldsByKey[field].id;
+      const input = maybe(id);
+      if (!input || !edited(id)) return [];
+      return [{ field, id, input, value: input.value }];
+    });
+    const sold = $("de-sold");
+    const sentSold = edited("de-sold") ? sold.checked : undefined;
+    submitted = new Set(inputs.map(({ id }) => id));
+    if (sentSold !== undefined) submitted.add("de-sold");
+
+    // Only advance the defaults we actually submitted. Untouched fields
+    // may have been merged from another tab or a sale.
+    return () => {
+      for (const { field, input, value } of inputs) {
+        const current = input.value;
+        input.defaultValue = value;
+        if (input.value !== current) input.value = current;
+        if (originals) delete originals[field];
+      }
+      if (sentSold !== undefined) {
+        const current = sold.checked;
+        sold.defaultChecked = sentSold;
+        sold.checked = current;
+      }
+      submitted.clear();
+    };
+  }
 
   /** The fields to save: hers where she changed them, git's latest copy
    * everywhere else. */
@@ -202,7 +235,9 @@ export function createForm(
         const input = maybe(id);
         if (
           input &&
-          (field === "publishOn" ? dateEdited : edited(id)) &&
+          (field === "publishOn"
+            ? dateEdited
+            : edited(id) || submitted.has(id)) &&
           !input.validity.badInput
         ) {
           snap[field] = input.value;
@@ -211,7 +246,8 @@ export function createForm(
               originals?.[field] ?? input.defaultValue;
         }
       }
-      if (edited("de-sold")) snap.sold = $("de-sold").checked;
+      if (edited("de-sold") || submitted.has("de-sold"))
+        snap.sold = $("de-sold").checked;
       if (emailEdited) snap.email = alertChoice().email;
       // A tab keeps its own draft through a reload, even if another tab
       // saves the same painting. The shared copy is for crash recovery.
@@ -344,6 +380,10 @@ export function createForm(
 
   return {
     alertChoice,
+    captureEdit,
+    get revertedEdit() {
+      return [...submitted].some((id) => !edited(id));
+    },
     mergedFields,
     refreshSavedFields,
     confirmOverwrites,

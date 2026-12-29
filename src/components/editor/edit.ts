@@ -4,6 +4,7 @@ import {
   formatAlerts,
   markPublication,
   parsePainting,
+  retiredModels,
   todayKey,
   type PaintingEdits,
   type ParsedPainting,
@@ -69,9 +70,10 @@ async function latestForEdit(
     throw new Error("Couldn't load the latest copy of this painting");
   }
   const base = { content: latest.content, parsed: latest.parsed };
+  const photoBase = save.reconcileEdit(base.content, base.parsed) ?? opened;
 
   switch (
-    checkEdit(base.parsed, draft, save.photos.photoReplaced ? opened : null)
+    checkEdit(base.parsed, draft, save.photoReplaced ? photoBase : null)
   ) {
     case "ready":
       return base;
@@ -133,21 +135,21 @@ export async function saveEdit(
     );
     return;
   }
-  if (
-    action === "change-visibility" &&
-    (save.photos.photoReplaced || save.details.modified())
-  ) {
-    save.status(
-      "Save the photo changes first, then publish or unpublish.",
-      true,
-    );
-    return;
-  }
   if (action === "save")
     save.status(draft ? "Saving draft…" : "Saving… (live in a few minutes)");
   try {
     const base = await latestForEdit(save, mdPath, draft, baseRes.parsed);
     if (!base) return;
+    if (
+      action === "change-visibility" &&
+      (save.photoReplaced || save.details.modified())
+    ) {
+      save.status(
+        "Save the photo changes first, then publish or unpublish.",
+        true,
+      );
+      return;
+    }
     const choice = save.form.alertChoice(base.parsed.alertOnPublish);
     const merged = save.form.mergedFields(base.parsed, fields);
     if (action === "save" && draft && !validSchedule(merged.publishOn)) return;
@@ -195,7 +197,7 @@ export async function saveEdit(
       base,
       edits,
       extra,
-      save.photos.photoReplaced,
+      save.photoReplaced,
     );
     const saved = draft
       ? draftSaved(merged.title, merged.publishOn, choice)
@@ -239,8 +241,15 @@ async function commitVisibility(
   );
   const translation = await finishTranslation(save, translating);
   if (translation !== null) files.push(translation);
-  await api.commitFiles(`Edit painting: ${merged.title}`, files, [], {
-    [mdPath]: base.content,
-  });
+  const md = files.find((file) => file.path === mdPath)?.blob;
+  if (typeof md !== "string") throw new Error("Missing painting details.");
+  await api.commitFiles(
+    `Edit painting: ${merged.title}`,
+    files,
+    retiredModels(mdPath, base.parsed, md),
+    {
+      [mdPath]: base.content,
+    },
+  );
   return rebuilt.note;
 }

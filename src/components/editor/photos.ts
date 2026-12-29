@@ -473,6 +473,7 @@ export function createPhotos(
   const draftInput = maybe("de-photo");
   draftInput?.addEventListener("change", () => {
     const file = draftInput.files?.[0];
+    draftInput.value = "";
     if (file === undefined) return;
     void preparePhoto(file);
   });
@@ -493,6 +494,7 @@ export function createPhotos(
   replaceBtn?.addEventListener("click", () => replaceFile?.click());
   replaceFile?.addEventListener("change", () => {
     const file = replaceFile.files?.[0];
+    replaceFile.value = "";
     if (file === undefined) return;
     void preparePhoto(file);
   });
@@ -520,9 +522,6 @@ export function createPhotos(
     },
     get preparedBlob() {
       return preparedBlob;
-    },
-    get photoReplaced() {
-      return preparedBlob !== null;
     },
     get photoGen() {
       return photoGen;

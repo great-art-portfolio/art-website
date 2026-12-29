@@ -133,6 +133,12 @@ export function editDetails(report: (msg: string) => void) {
   });
   return {
     modified,
+    get count() {
+      return photos.length;
+    },
+    acceptSaved(saved: string[]) {
+      original = saved;
+    },
     preparing: () => preparing,
     // Only the missing thumbnails need a repo read. Install the new list
     // and its comparison baseline together, before allowing any edits.

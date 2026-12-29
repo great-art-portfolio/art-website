@@ -13,6 +13,7 @@ import {
   parseSlugHistory,
   patchPainting,
   publishDue,
+  retiredModels,
   setOrder,
   setTrash,
 } from "../../src/lib/painting-edit.ts";
@@ -219,6 +220,18 @@ describe("permanent removal", () => {
       paintingFilePaths(md, { ...bare, modelGlb: "https://cdn.example/m.glb" }),
       [md],
     );
+    const before = parsePainting(SAMPLE);
+    const cleared = patchPainting(SAMPLE, {
+      ...before,
+      modelGlb: "",
+      modelUsdz: "",
+    });
+    assert.deepEqual(retiredModels(md, before, cleared), [
+      "public/models/2122x2118.glb",
+      "public/models/2122x2118.usdz",
+    ]);
+    assert.deepEqual(retiredModels(md, before, SAMPLE), []);
+    assert.deepEqual(retiredModels("other.md", before, cleared), []);
   });
 });
 

@@ -223,6 +223,79 @@ async function dragFirstOntoLast(page: Page, group = "available") {
   return { n, before };
 }
 
+test("a rejected reorder rolls back before the next move", async ({ page }) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const { commits } = await stubPaintingFiles(page, {
+    "a.md": stubMd("Apple", "order: 0\n"),
+    "b.md": stubMd("Birch", "order: 1\n"),
+    "c.md": stubMd("Cedar", "order: 2\n"),
+    "d.md": stubMd("Dawn", "order: 3\n"),
+  });
+  let reject = true;
+  await page.route("**/api/commit*", (route) => {
+    if (reject && route.request().method() === "POST") {
+      reject = false;
+      return route.fulfill({ status: 409, json: { error: "Order rejected" } });
+    }
+    return route.fallback();
+  });
+  await page.goto("/admin");
+  const cards = page.locator('[data-group="available"] .row-card');
+  const names = cards.locator(".row-title");
+  const original = ["Apple", "Birch", "Cedar", "Dawn"];
+  await expect(names).toHaveText(original);
+  const before = { targetPosition: { x: 4, y: 4 } };
+  await cards.last().dragTo(cards.first(), before);
+  await expect(page.locator("#admin-status")).toContainText("Order rejected");
+  await expect(names).toHaveText(original);
+  await cards.nth(1).dragTo(cards.first(), before);
+  await expect(page.locator("#admin-status")).toContainText(
+    "Gallery order saved",
+  );
+  await expect(names).toHaveText(["Birch", "Apple", "Cedar", "Dawn"]);
+  expect(commits()[0]?.blobs).toHaveLength(2);
+});
+
+test("failed and partial translations retry the missing languages next visit", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const { commits } = await stubPaintingFiles(page, {
+    "hidden-study.md": paintingFiles["hidden-study.md"]!,
+  });
+  const requests: string[][] = [];
+  await page.route("**/api/translate", (r) => {
+    const { locales, words } = r.request().postDataJSON() as {
+      locales: string[];
+      words: Record<string, string>;
+    };
+    requests.push(locales);
+    if (requests.length === 1)
+      return r.fulfill({ status: 502, json: { error: "Try later" } });
+    const translated = requests.length === 2 ? locales.slice(0, 1) : locales;
+    return r.fulfill({
+      json: {
+        langs: Object.fromEntries(translated.map((code) => [code, words])),
+      },
+    });
+  });
+  const failure = page.waitForResponse(
+    (r) => r.url().endsWith("/api/translate") && r.status() === 502,
+  );
+  await page.goto("/admin");
+  await failure;
+  await page.reload();
+  await expect.poll(() => commits().length).toBe(1);
+  await page.reload();
+  await expect.poll(() => commits().length).toBe(2);
+  expect(requests[0]?.length).toBeGreaterThan(1);
+  expect(requests).toEqual([requests[0], requests[0], requests[0]?.slice(1)]);
+});
+
 for (const group of ["available", "sold"]) {
   test(`dragging ${group} paintings saves only changed positions`, async ({
     page,
@@ -1869,8 +1942,9 @@ test("a big email list pages 10 at a time and searches everyone", async ({
   await page.mouse.move(0, 0);
   await expect(who).toHaveCSS("filter", "none");
   await who.click();
-  await page.mouse.move(0, 0);
-  await who.blur();
+  // No programmatic blur. The second tap must hide the address even
+  // while the browser leaves the button focused or hovered.
+  await expect(who).toHaveAttribute("aria-pressed", "false");
   await expect(who).toHaveCSS("filter", /blur\(/);
 });
 

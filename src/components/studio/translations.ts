@@ -1,12 +1,17 @@
 import { parseAnnouncement } from "../../lib/banner";
 import { api } from "../../lib/api";
-import { translationFor, type TranslationFile } from "../../lib/translations";
-import { parseTranslationFile } from "../../i18n/painting-text";
+import {
+  SITE_LANGUAGES,
+  translationFor,
+  type TranslationFile,
+} from "../../lib/translations";
+import { sourceHash, type PaintingWords } from "../../i18n/painting-text";
 import type { LocalPainting } from "./collection";
 
 /** Done this session, so a dashboard revisit before the rebuild lands
  * doesn't translate the same words again. */
-const CAUGHT_UP_KEY = "studio-translated-v1";
+const CAUGHT_UP_KEY = "studio-translated-v2";
+type Pending = TranslationFile & { key: string };
 
 /**
  * Translates whatever the build found missing (paintings saved while the
@@ -56,20 +61,11 @@ export async function catchUpTranslations(
       // Storage blocked: a later visit may try it again.
     }
   };
-  const todo = rows.filter(
-    (r) =>
-      !r.trash && behind.paintings.includes(r.mdPath) && !done.has(r.mdPath),
-  );
-  const bannerTodo = behind.banner && !done.has("banner");
-  if (todo.length === 0 && !bannerTodo) return;
   catchingUp = true;
   try {
     // A few at a time, so leaving the page keeps what's done.
-    let batch: TranslationFile[] = [];
-    let pendingKeys: string[] = [];
+    let batch: Pending[] = [];
     const flush = async (): Promise<void> => {
-      const keys = pendingKeys;
-      pendingKeys = [];
       const fresh = await stillCurrent(batch);
       batch = [];
       if (fresh.length === 0) return;
@@ -79,53 +75,35 @@ export async function catchUpTranslations(
           : `Translate ${fresh.length} paintings for the other-language pages`,
         fresh.map(({ path, blob }) => ({ path, blob })),
       );
-      for (const key of keys) remember(key);
+      for (const file of fresh) if (file.complete) remember(file.key);
     };
-    for (const r of todo) {
-      let failed = false;
-      const file = await translationFor("painting", r.mdPath, {
+    const queue = async (path: string, words: PaintingWords) => {
+      const key = [path, sourceHash(words), ...SITE_LANGUAGES].join("|");
+      if (done.has(key)) return;
+      const file = await translationFor(
+        path ? "painting" : "banner",
+        path,
+        words,
+      ).catch(() => undefined);
+      if (file === undefined) return; // Retry on the next dashboard visit.
+      if (file === null) remember(key);
+      else batch.push({ ...file, key });
+      if (batch.length >= 3) await flush();
+    };
+    for (const r of rows) {
+      if (r.trash || !behind.paintings.includes(r.mdPath)) continue;
+      await queue(r.mdPath, {
         title: r.title,
         description: r.description,
         alt: r.alt,
         medium: r.medium,
-      }).catch(() => {
-        failed = true;
-        return null;
       });
-      if (file !== null) {
-        batch.push(file);
-        pendingKeys.push(r.mdPath);
-      } else if (!failed) {
-        remember(r.mdPath);
-      }
-      if (batch.length >= 3) await flush();
     }
-    if (bannerTodo) {
-      let failed = false;
-      // Her note as it is now, not as the last build saw it.
-      const raw = await api.getBanner().catch(() => {
-        failed = true;
-        return "";
-      });
-      const text = parseAnnouncement(raw).text;
-      const file =
-        failed || text === ""
-          ? null
-          : await translationFor("banner", "", {
-              title: text,
-              description: "",
-              alt: "",
-              medium: "",
-            }).catch(() => {
-              failed = true;
-              return null;
-            });
-      if (file !== null) {
-        batch.push(file);
-        pendingKeys.push("banner");
-      } else if (!failed) {
-        remember("banner");
-      }
+    if (behind.banner) {
+      const raw = await api.getBanner().catch(() => "");
+      const title = parseAnnouncement(raw).text;
+      if (title)
+        await queue("", { title, description: "", alt: "", medium: "" });
     }
     await flush();
   } catch (err: unknown) {
@@ -135,26 +113,14 @@ export async function catchUpTranslations(
   }
 }
 
-/** A translation file's `source`; "" for none or unreadable. */
-function sourceOf(raw: string | null): string {
-  if (raw === null) return "";
-  try {
-    return parseTranslationFile(JSON.parse(raw)).source;
-  } catch {
-    return "";
-  }
-}
-
 /** Drops translations whose file someone else rewrote while these were
  * being made (her own save, say), so a slow catch-up never undoes it. */
-async function stillCurrent(
-  files: TranslationFile[],
-): Promise<TranslationFile[]> {
-  const out: TranslationFile[] = [];
+async function stillCurrent(files: Pending[]): Promise<Pending[]> {
+  const out: Pending[] = [];
   for (const f of files) {
     try {
       const raw = await api.getPaintingFile(f.path);
-      if (sourceOf(raw) === f.basis) out.push(f);
+      if (raw === f.basis) out.push(f);
     } catch {
       // Transient read error: skip overwriting so a later visit can verify.
     }

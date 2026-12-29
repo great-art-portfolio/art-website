@@ -68,6 +68,26 @@ async function recoverUpload(
   if (!save.active) return true;
   switch (result.kind) {
     case "missing":
+      if (
+        save.form.retry?.restored &&
+        save.details.count < result.detailCount
+      ) {
+        if (!save.photos.preparedBlob) {
+          throw new Error(
+            "Choose the main photo and your extra photos again. The earlier upload didn’t go through.",
+          );
+        }
+        const before =
+          result.detailCount === 1
+            ? "1 extra photo"
+            : `${result.detailCount} extra photos`;
+        if (
+          !window.confirm(
+            `Your earlier upload had ${before}. Only ${save.details.count} selected now. Continue with fewer photos? Cancel to choose them again.`,
+          )
+        )
+          return true;
+      }
       return false;
     case "occupied":
       save.form.reset();

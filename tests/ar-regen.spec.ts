@@ -11,6 +11,10 @@ import { paintingFiles, stubPreviewRenderer } from "./painting-fixtures";
  * assertions run after the redirect.
  */
 
+// Match the other studio tests. WebKit can bypass the mocked commit API
+// once a service worker controls the page. Gallery tests exercise the worker.
+test.use({ serviceWorkers: "block" });
+
 const firstThaw = {
   stem: "1943x1967",
   photo: "1943x1967.jpg",
@@ -31,7 +35,13 @@ interface PostedFile {
 interface Posted {
   message: string;
   files: PostedFile[];
+  delete?: string[];
 }
+
+const firstThawModels = [
+  "public/models/1943x1967.glb",
+  "public/models/1943x1967.usdz",
+];
 
 function mdBody(posted: Posted | null, path: string): string {
   const file = posted?.files.find((f) => f.path === path);
@@ -124,6 +134,7 @@ for (const [action, painting] of [
     );
     const posted = api.posted();
     expect(posted?.message).toBe(`Edit painting: ${title}`);
+    expect(posted?.delete).toBeUndefined();
     const paths = [`public/models/${stem}.glb`, `public/models/${stem}.usdz`];
     expect(posted?.files.map((f) => f.path).sort()).toEqual(
       [mdPath, ...paths].sort(),
@@ -191,6 +202,7 @@ test("clearing a saved size removes the measurements and models without fetching
   await page.locator("#de-save").click();
   await expect(page).toHaveURL(/\/admin\/?$/);
   expect(photos).toEqual([]);
+  expect(api.posted()?.delete).toEqual(firstThawModels);
   expect(api.posted()?.files.map((f) => f.path)).toEqual([api.mdPath]);
   const md = mdBody(api.posted(), api.mdPath);
   expect(md).not.toMatch(/^(widthIn|heightIn|depthIn|modelGlb|modelUsdz):/m);
@@ -220,6 +232,7 @@ test("a failed resize hides stale models and a plain save retries with the lates
     "save again to retry",
   );
   const failed = api.posted();
+  expect(failed?.delete).toEqual(firstThawModels);
   expect(failed?.files.map((f) => f.path)).toEqual([api.mdPath]);
   const md = mdBody(failed, api.mdPath);
   expect(md).not.toMatch(/^(modelGlb|modelUsdz|depthIn):/m);

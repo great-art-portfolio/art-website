@@ -42,7 +42,7 @@ export function mergePainting(
 /** A retry is allowed to create only if the original path is still free.
  * Recovered writes go through the edit path, which cannot announce again. */
 type UploadOutcome =
-  | { kind: "missing" }
+  | { kind: "missing"; detailCount: number }
   | { kind: "occupied" }
   | { kind: "changed" }
   | { kind: "different-visibility"; draft: boolean }
@@ -59,7 +59,14 @@ export function inspectUpload(
   content: string | null,
   draft: boolean,
 ): UploadOutcome {
-  if (content === null) return { kind: "missing" };
+  if (content === null) {
+    // The backup keeps the intended names, but a reload loses the files.
+    const attempted = upload.content ? parsePainting(upload.content) : null;
+    return {
+      kind: "missing",
+      detailCount: attempted?.detailPhotos?.length ?? 0,
+    };
+  }
   const parsed = parsePainting(content);
   if (parsed?.uploadId !== upload.id) return { kind: "occupied" };
   if (

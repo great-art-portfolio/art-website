@@ -153,13 +153,23 @@ export function wireReorder(
       dragSlug = null;
       return;
     }
-    rows?.insertBefore(dragged, after ? card.nextSibling : card);
     const slug = dragSlug;
+    const target = reorderSlug(card);
     dragSlug = null;
-    // Serialize reorder commits. A second drop waits for the first and then
-    // recomputes from the live DOM, so overlapping drags don't lose updates.
+    if (!target) return;
+    // Queue the move, not the DOM order. The preceding save may redraw
+    // the cards or roll back a failed drop before this one runs.
     reorderQueue = reorderQueue
-      .then(() => persistOrder(rows, slug))
+      .then(() => {
+        if (!list.isConnected) return;
+        const moving = draggedCard(list, slug);
+        const anchor = draggedCard(list, target);
+        const group = anchor?.closest(".group-rows");
+        if (!moving || !anchor || !group || moving.parentElement !== group)
+          return;
+        group.insertBefore(moving, after ? anchor.nextSibling : anchor);
+        return persistOrder(group, slug);
+      })
       // persistOrder reports its own failures. This catch keeps an unexpected
       // throw from stalling the queue.
       .catch((err: unknown) => setStatus(errorMessage(err), true));

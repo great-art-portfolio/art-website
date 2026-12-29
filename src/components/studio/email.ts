@@ -67,8 +67,15 @@ function wireList(): void {
     who.className = "who";
     who.textContent = c.email;
     who.title = "Show this address";
+    who.setAttribute("aria-pressed", "false");
+    // A tap can leave the row hovered and focused. An explicit hide
+    // wins until the next deliberate hover or keyboard visit.
+    li.addEventListener("mouseenter", () => li.classList.remove("concealed"));
+    who.addEventListener("focus", () => li.classList.remove("concealed"));
     who.addEventListener("click", () => {
       const shown = li.classList.toggle("shown");
+      li.classList.toggle("concealed", !shown);
+      who.setAttribute("aria-pressed", String(shown));
       who.title = shown ? "Hide this address" : "Show this address";
     });
     const when = document.createElement("span");

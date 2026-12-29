@@ -183,50 +183,65 @@ test("a restored partial price cannot silently replace a later save in another t
   expect(current).toContain('medium: "Oil on canvas"');
 });
 
-test("a lost edit reply cannot hide a later price and Sold reversal", async ({
-  page,
-}) => {
-  const path = "src/content/paintings/1943x1967.md";
-  let current = paintingFiles["1943x1967.md"]!;
-  let writes = 0;
-  await stubPreviewRenderer(page);
-  await page.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  await page.route("**/api/translate", (r) =>
-    r.fulfill({ json: { langs: {} } }),
-  );
-  await page.route("**/api/commit*", (r) => {
-    const req = r.request();
-    if (req.method() === "GET")
-      return r.fulfill({ json: { content: current } });
-    if (req.method() === "PUT") return r.fulfill({ json: { files: [] } });
-    current = committedText(req.postDataJSON(), path);
-    if (++writes === 1) return r.abort();
-    return r.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+for (const reload of [false, true]) {
+  test(`a lost edit reply preserves price and Sold reversals ${reload ? "after reload" : "in the same tab"}`, async ({
+    page,
+  }) => {
+    const path = "src/content/paintings/1943x1967.md";
+    let current = paintingFiles["1943x1967.md"]!;
+    let writes = 0;
+    await stubPreviewRenderer(page);
+    await page.addInitScript(() =>
+      sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+    );
+    await page.route("**/api/translate", (r) =>
+      r.fulfill({ json: { langs: {} } }),
+    );
+    await page.route("**/api/commit*", (r) => {
+      const req = r.request();
+      if (req.method() === "GET")
+        return r.fulfill({ json: { content: current } });
+      if (req.method() === "PUT") return r.fulfill({ json: { files: [] } });
+      current = committedText(req.postDataJSON(), path);
+      if (++writes === 1) return r.abort();
+      return r.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+    });
+    await page.goto("/admin/paintings/first-thaw");
+    const price = page.locator("#de-price");
+    const sold = page.locator("#de-sold");
+    await expect(page.locator("#de-share")).toBeVisible();
+    await price.fill("199");
+    await sold.press("Space");
+    if (!reload) {
+      await page
+        .locator("#de-detail-files")
+        .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+      await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+    }
+    await page.locator("#de-save").press("Enter");
+    await expect.poll(() => writes).toBe(1);
+    await expect(price).toBeEditable();
+    expect(current).toContain("price: 199.00");
+    expect(current).toContain("sold: true");
+    if (reload) {
+      await page.reload();
+      await expect(page.locator("#de-share")).toBeVisible();
+    } else {
+      expect(current).toContain("detailPhotos:");
+      await page.getByRole("button", { name: "Remove photo 1" }).click();
+      await expect(page.locator("#de-detail-count")).toHaveText("0 of 9");
+    }
+    await expect(price).toHaveValue("199");
+    await expect(sold).toBeChecked();
+    await price.fill("125");
+    await sold.press("Space");
+    await page.locator("#de-save").press("Enter");
+    await expect(page).toHaveURL(/\/admin\/?$/);
+    expect(current).toContain("price: 125.00");
+    expect(current).toContain("sold: false");
+    expect(current).not.toContain("detailPhotos:");
   });
-  await page.goto("/admin/paintings/first-thaw");
-  const price = page.locator("#de-price");
-  const sold = page.locator("#de-sold");
-  await expect(page.locator("#de-share")).toBeVisible();
-  await price.fill("199");
-  await sold.press("Space");
-  await page.locator("#de-save").press("Enter");
-  await expect.poll(() => writes).toBe(1);
-  await expect(price).toBeEditable();
-  expect(current).toContain("price: 199.00");
-  expect(current).toContain("sold: true");
-  await page.reload();
-  await expect(page.locator("#de-share")).toBeVisible();
-  await expect(price).toHaveValue("199");
-  await expect(sold).toBeChecked();
-  await price.fill("125");
-  await sold.press("Space");
-  await page.locator("#de-save").press("Enter");
-  await expect(page).toHaveURL(/\/admin\/?$/);
-  expect(current).toContain("price: 125.00");
-  expect(current).toContain("sold: false");
-});
+}
 
 test("edits matching an older build survive reload and can't follow a reused file", async ({
   page,
@@ -626,6 +641,51 @@ test("publishing saves detail photos and translations and queues a single announ
     "detailPhotos: " +
       JSON.stringify(extras.map((f) => f.path.split("/").pop()).join(", ")),
   );
+});
+
+test("a failed first upload warns before retrying with fewer close-ups", async ({
+  page,
+}) => {
+  const dir = "tests/fixtures/site/content/paintings/";
+  await page.route("**/api/translate", (route) =>
+    route.fulfill({ json: { langs: {} } }),
+  );
+  const writes = await prepareDraft(page, "Morning Sky");
+  let failed = false;
+  await page.route("**/api/commit*", (r) => {
+    if (r.request().method() === "GET")
+      return r.fulfill({ status: 404, json: {} });
+    if (r.request().method() === "POST" && !failed) {
+      failed = true;
+      return r.fulfill({ status: 503, json: { error: "Try later" } });
+    }
+    return r.fallback();
+  });
+  const add = page.locator("#de-detail-files");
+  const save = page.locator("#de-save-draft");
+  await add.setInputFiles(dir + "2122x2118.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  await save.click();
+  await expect(page.locator("#de-status")).toContainText("Try later");
+  await page.reload();
+  await expect(page.locator("#de-title")).toHaveValue("Morning Sky");
+  await page.locator("#de-photo").setInputFiles(dir + "1943x1967.jpg");
+  let warning = "";
+  page.once("dialog", (d) => {
+    warning = d.message();
+    return d.dismiss();
+  });
+  await save.click();
+  await expect.poll(() => warning).toContain("1 extra photo");
+  await expect(add).toBeEnabled();
+  expect(writes).toHaveLength(0);
+  await add.setInputFiles(dir + "2122x2118.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  await save.click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  expect(
+    committedText(writes[0], "src/content/paintings/morning-sky.md"),
+  ).toContain("detailPhotos:");
 });
 
 test("a lost upload response recovers the original draft without a second commit", async ({
@@ -1162,6 +1222,30 @@ test("an open crop cannot overwrite a replacement and sharing uses the saved JPE
   const download = other.waitForEvent("download");
   await other.locator("#de-share-photo").click();
   expect(readFileSync(await (await download).path()).equals(photo)).toBe(true);
+});
+
+test("the same photo can be chosen again after a temporary export failure", async ({
+  page,
+}) => {
+  await stubPreviewRenderer(page);
+  for (const [slug, picker, image] of [
+    ["new", "#de-photo", "#de-photo-preview"],
+    ["first-thaw", "#de-replace-file", "#photo-wrap img"],
+  ] as const) {
+    await page.goto("/admin/paintings/" + slug);
+    await page.evaluate(() => {
+      const original = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (callback) {
+        HTMLCanvasElement.prototype.toBlob = original;
+        callback(null);
+      };
+    });
+    const file = "tests/fixtures/site/content/paintings/2122x2118.jpg";
+    await page.locator(picker).setInputFiles(file);
+    await expect(page.locator("#de-status")).toContainText("Export failed");
+    await page.locator(picker).setInputFiles(file);
+    await expect(page.locator(image).first()).toHaveAttribute("src", /^blob:/);
+  }
 });
 
 test("edit room replace swaps the framed photo", async ({ page }) => {

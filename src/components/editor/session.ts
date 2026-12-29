@@ -1,6 +1,7 @@
 import { editDetails } from "../DetailPhotos";
 import { type PendingUpload, removeSavedBackup } from "../../lib/autosave";
 import { maybeButton } from "../../lib/dom";
+import type { ParsedPainting } from "../../lib/painting-edit";
 import { editorStatus as setStatus } from "../studio/common";
 import type { Photos } from "./photos";
 import type { PaintingForm } from "./form";
@@ -19,6 +20,16 @@ export function createSession(
   photos: Photos,
 ) {
   const details = editDetails((msg) => setStatus(msg, true));
+  let pendingEdit:
+    | {
+        before: string;
+        content: string;
+        acceptFields: () => void;
+        detailPhotos: string[] | undefined;
+        photo: number | undefined;
+      }
+    | undefined;
+  let savedPhoto: { generation: number; painting: ParsedPainting } | undefined;
   /** Shows a tap answered at once: the button reads "Saving…" with a slim
    * moving bar and ignores more taps until the work ends. */
   async function whileBusy(
@@ -75,6 +86,52 @@ export function createSession(
       details,
       get active() {
         return main.isConnected;
+      },
+      // The commit is atomic. Only an exact match on the next read can
+      // acknowledge our edits without bypassing another editor's changes.
+      rememberEdit(
+        before: string,
+        content: string,
+        detailPhotos: string[] | undefined,
+        replaced: boolean,
+      ) {
+        if (!main.isConnected)
+          throw new DOMException("The painting room closed.", "AbortError");
+        pendingEdit = {
+          before,
+          content,
+          acceptFields: form.captureEdit(),
+          detailPhotos,
+          photo: replaced ? photos.photoGen : undefined,
+        };
+      },
+      reconcileEdit(content: string, parsed: ParsedPainting) {
+        if (pendingEdit?.content === content) {
+          pendingEdit.acceptFields();
+          if (pendingEdit.detailPhotos)
+            details.acceptSaved(pendingEdit.detailPhotos);
+          if (pendingEdit.photo !== undefined)
+            savedPhoto = { generation: pendingEdit.photo, painting: parsed };
+          pendingEdit = undefined;
+        } else if (
+          pendingEdit &&
+          pendingEdit.before !== content &&
+          (form.revertedEdit ||
+            (pendingEdit.detailPhotos && !details.modified()))
+        ) {
+          // A third version landed. A reversal looks untouched against the
+          // original defaults, so a normal merge would silently discard it.
+          throw new Error(
+            "The painting changed again after the last save. Reopen it to check the saved details before trying again.",
+          );
+        }
+        return savedPhoto?.painting;
+      },
+      get photoReplaced() {
+        return (
+          photos.preparedBlob !== null &&
+          photos.photoGen !== savedPhoto?.generation
+        );
       },
       remember(upload: PendingUpload) {
         // A retry that stops before the commit must leave its backup intact.

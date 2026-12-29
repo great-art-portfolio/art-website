@@ -24,17 +24,16 @@ export function languagesLabel(n: number): string {
   return n === 1 ? "into 1 language" : `into ${n} languages`;
 }
 
-/** The translation file to commit with these words, or null when nothing
- * needs doing (or the translator is unavailable). `path` is the painting's
- * .md, or the banner's translation file. */
-/** A translation file to commit, and the `source` its file had when it
- * was read ("" when there was none), to tell if someone wrote it since. */
+/** Keep partial progress, but only mark complete files as caught up. */
 export interface TranslationFile {
   path: string;
   blob: string;
-  basis: string;
+  basis: string | null;
+  complete: boolean;
 }
 
+/** Null means nothing needs doing. A provider failure must reach the
+ * caller so the dashboard can retry, even if the editor saved in English. */
 export async function translationFor(
   kind: "painting" | "banner",
   path: string,
@@ -52,18 +51,17 @@ export async function translationFor(
   }
   const missing = missingLocales(existing, english, wanted);
   if (missing.length === 0) return null;
-  let got: Partial<Record<OtherLocale, PaintingWords>>;
-  try {
-    got = await api.translate({ kind, words: english, locales: missing });
-  } catch {
-    return null;
-  }
+  const got = await api.translate({ kind, words: english, locales: missing });
+  if (!missing.some((code) => got[code]))
+    throw new Error("No translations received.");
   const source = sourceHash(english);
   // Changed English starts over; otherwise the new languages join the old.
   const keep = existing.source === source ? existing.langs : {};
+  const updated = { source, langs: { ...keep, ...got } };
   return {
     path: file,
-    blob: formatTranslationFile({ source, langs: { ...keep, ...got } }),
-    basis: raw === null ? "" : existing.source,
+    blob: formatTranslationFile(updated),
+    basis: raw,
+    complete: missingLocales(updated, english, wanted).length === 0,
   };
 }

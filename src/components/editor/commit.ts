@@ -5,6 +5,7 @@ import {
   measurement,
   modelUpdate,
   patchPainting,
+  retiredModels,
   type AlertChoice,
   type PaintingEdits,
   type ParsedPainting,
@@ -211,15 +212,17 @@ export async function commitEdits(
   }
   const translation = await finishTranslation(save, translating);
   if (translation !== null) files.push(translation);
+  const md = files.find((file) => file.path === mdPath)?.blob;
+  if (typeof md !== "string") throw new Error("Missing painting details.");
   if (retry) {
-    const md = files.find((file) => file.path === mdPath)?.blob;
-    if (typeof md !== "string") throw new Error("Missing painting details.");
     save.remember({ ...retry, content: md, before: base.content });
+  } else {
+    save.rememberEdit(base.content, md, extra.edits.detailPhotos, replacePhoto);
   }
   await api.commitFiles(
     `Edit painting: ${edits.title}`,
     [...files, ...extra.files],
-    extra.deletes,
+    [...extra.deletes, ...retiredModels(mdPath, base.parsed, md)],
     { [mdPath]: base.content },
   );
   return previewNote;

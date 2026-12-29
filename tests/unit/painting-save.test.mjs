@@ -55,6 +55,10 @@ it("retries only its own upload and recognizes both sides of an interrupted corr
     ),
   };
   assert.equal(inspectUpload(detail, original, true).missingDetails, true);
+  assert.deepEqual(inspectUpload(detail, null, true), {
+    kind: "missing",
+    detailCount: 1,
+  });
   assert.equal(
     inspectUpload(detail, detail.content, true).missingDetails,
     false,

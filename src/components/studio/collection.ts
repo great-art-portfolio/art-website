@@ -415,6 +415,7 @@ async function persistOrder(
     if (slug !== null) slugs.push(slug);
   }
   if (!slugs.includes(moved)) return;
+  const list = rows.closest("#edit-list");
   const bySlug = new Map(lastRenderedRows.map((r) => [r.slug, r]));
   try {
     if (await useOverlayMode()) {
@@ -467,6 +468,7 @@ async function persistOrder(
       `Saving the ${kind.toLowerCase()} order… (live in a few minutes)`,
     );
     await api.commitFiles("Reorder gallery", files, [], expected);
+    if (!list?.isConnected) return;
     // Update rows locally. Re-reading from the API can briefly return the
     // old order.
     for (const [i, slug] of slugs.entries()) {
@@ -476,8 +478,13 @@ async function persistOrder(
     renderRows(lastRenderedRows);
     setStatus(`${kind} order saved — live in a few minutes.`);
   } catch (err) {
+    if (!list?.isConnected) return;
+    // Dragging moved the card without changing the render key. Restore
+    // the last confirmed order even if the follow-up read also fails.
+    lastRowsKey = null;
+    renderRows(lastRenderedRows);
     setStatus(errorMessage(err), true);
-    await refreshCollection().catch(() => undefined);
+    await refreshCollection(false).catch(() => undefined);
   }
 }
 

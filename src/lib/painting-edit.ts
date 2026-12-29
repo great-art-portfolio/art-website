@@ -47,6 +47,29 @@ export function paintingFilePaths(mdPath: string, p: ParsedPainting): string[] {
   return paths;
 }
 
+/** Discard a retired preview in the same commit that drops its references.
+ * A later purge can no longer discover it. Only the painting's own file
+ * stem is safe here, since older entries can borrow another work's models. */
+export function retiredModels(
+  mdPath: string,
+  before: ParsedPainting,
+  after: string,
+): string[] {
+  const next = parsePainting(after);
+  if (!next) return [];
+  const stem = mdPath.split("/").pop()?.replace(/\.md$/, "");
+  const removed: string[] = [];
+  for (const ext of ["glb", "usdz"]) {
+    const ref = `/models/${stem}.${ext}`;
+    if (
+      [before.modelGlb, before.modelUsdz].includes(ref) &&
+      ![next.modelGlb, next.modelUsdz].includes(ref)
+    )
+      removed.push("public" + ref);
+  }
+  return removed;
+}
+
 export interface PaintingEdits {
   detailPhotos?: string[];
   title: string;
