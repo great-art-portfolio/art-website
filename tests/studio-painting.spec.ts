@@ -2308,6 +2308,7 @@ test("a save keeps git's newer values for the fields she didn't touch", async ({
 test("reload a failed painting read without losing edits and lock the room while trashing", async ({
   page,
 }) => {
+  await stubPreviewRenderer(page);
   await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
@@ -2371,6 +2372,7 @@ test("reload a failed painting read without losing edits and lock the room while
   } finally {
     release();
   }
+  await expect(page.locator("#de-status")).toContainText("Changed elsewhere");
   await expect(price).toBeEditable();
   await expect(price).toHaveValue("299");
   await expect(page.locator("#de-del")).toBeEnabled();
