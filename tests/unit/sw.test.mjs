@@ -239,19 +239,27 @@ describe("public/sw.js", () => {
     );
   });
 
-  it("retries temporary errors and retains only a notice for a rejected inquiry", async () => {
-    const statuses = [408, 425, 429, 400, 201];
+  it("keeps uncertain deliveries, removes confirmed notes and strips rejected ones", async () => {
+    const replies = new Map([
+      [408, new Response(null, { status: 408 })],
+      [425, new Response(null, { status: 425 })],
+      [429, new Response(null, { status: 429 })],
+      [403, new Response(null, { status: 403 })],
+      [400, new Response(null, { status: 400 })],
+      [1, new Response("<html>Unavailable</html>")],
+      [2, new Response("broken", { status: 201 })],
+      [3, Response.json({ ok: false }, { status: 201 })],
+      [4, Response.json({ ok: true }, { status: 201 })],
+      [5, Response.json({ ok: true, repeat: true }, { status: 201 })],
+    ]);
     const { listeners, outboxRows } = loadSw({
-      outboxRows: statuses.map((id) => ({
+      outboxRows: [...replies.keys()].map((id) => ({
         id,
         path: "/api/inquiries",
-        body: "{}",
+        body: JSON.stringify({ id }),
         ts: Date.now(),
       })),
-      fetchImpl: async () => {
-        const status = statuses.shift();
-        return { status, ok: status === 201 };
-      },
+      fetchImpl: async (_, { body }) => replies.get(JSON.parse(body).id),
     });
     let done;
     listeners.get("sync")({
@@ -263,10 +271,12 @@ describe("public/sw.js", () => {
     await done;
     assert.deepEqual(
       outboxRows.map((row) => row.id),
-      [408, 425, 429, 400],
+      [408, 425, 429, 403, 400, 1, 2, 3],
     );
-    assert.equal(outboxRows.at(-1).notice, "rejected");
-    assert.equal(outboxRows.at(-1).body, "");
+    const rejected = outboxRows.find((row) => row.id === 400);
+    assert.equal(rejected.notice, "rejected");
+    assert.equal(rejected.body, "");
+    assert.equal(outboxRows.at(-1).body, '{"id":3}');
   });
 
   it("closes IndexedDB and drops non-/api/ or stale outbox entries on replay", async () => {

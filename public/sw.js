@@ -1,7 +1,7 @@
 /* Gallery service worker: offline shell, cached artwork, and outbox replay.
  * Bump the cache version whenever behavior changes.
  */
-const VERSION = "gallery-v9";
+const VERSION = "gallery-v10";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const CODE_CACHE = `${VERSION}-code`;
@@ -174,9 +174,17 @@ async function replayOutbox() {
         try {
           const res = await fetch(post.path, {
             method: "POST",
+            redirect: "error",
             headers: { "Content-Type": "application/json" },
             body: post.body,
           });
+          // Match delivered() in src/lib/queue.ts. Only the API's receipt
+          // lets us remove a saved inquiry, including a duplicate delivery.
+          if (res.ok && post.path === "/api/inquiries") {
+            if (res.status !== 201) continue;
+            const receipt = await res.json().catch(() => null);
+            if (receipt?.ok !== true) continue;
+          }
           sent = res.ok;
           // Like the page outbox, keep temporary refusals for another try.
           if ([408, 425, 429].includes(res.status)) continue;

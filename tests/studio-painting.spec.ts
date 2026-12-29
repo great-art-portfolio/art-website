@@ -1648,6 +1648,69 @@ test("writing helper offers titles and a description she picks from", async ({
   );
 });
 
+test("changing rooms while resizing a photo cancels the writing request", async ({
+  page,
+}) => {
+  await stubPreviewRenderer(page);
+  const requests: string[] = [];
+  await page.route("**/api/suggest", (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { enabled: true } });
+    requests.push(route.request().postDataJSON().title);
+    return route.fulfill({
+      json: { titles: ["Idea"], description: "Water", alt: "Teal lines" },
+    });
+  });
+  await page.goto("/admin/paintings/first-thaw");
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    Object.defineProperty(window, "createImageBitmap", {
+      configurable: true,
+      value: async (file: Blob) => {
+        const bitmap = await decode(file);
+        document.documentElement.dataset.resizing = "1";
+        await new Promise<void>((resolve) => {
+          window.addEventListener(
+            "resume-resize",
+            (event) => {
+              event.preventDefault();
+              resolve();
+            },
+            {
+              once: true,
+            },
+          );
+        });
+        Object.defineProperty(window, "createImageBitmap", { value: decode });
+        return bitmap;
+      },
+    });
+  });
+  await page.locator("#de-suggest-go").click();
+  await expect(page.locator("html")).toHaveAttribute("data-resizing", "1");
+  await page.locator(".crumbs a").first().click();
+  await expect(page.locator("#edit-list")).toBeAttached();
+  await page.locator('a.nav-cta[href="/admin/paintings/new"]').click();
+  await expect(page.locator("#main")).toHaveAttribute(
+    "data-studio-wired",
+    /^draft\|/,
+  );
+  await page.locator("#de-title").fill("New painting");
+  await page.locator("#de-suggest-notes").fill("For the new photo only");
+  // The old resize must still be in flight in this document.
+  expect(
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("resume-resize", { cancelable: true })),
+    ),
+  ).toBe(false);
+  await page
+    .locator("#de-photo")
+    .setInputFiles("tests/fixtures/site/content/paintings/2122x2118.jpg");
+  await page.locator("#de-suggest-go").click();
+  await expect(page.locator("#de-suggest-out")).toBeVisible();
+  expect(requests).toEqual(["New painting"]);
+});
+
 test("switching photos discards late suggestions and keeps hand-written alt text", async ({
   page,
 }) => {

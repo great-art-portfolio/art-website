@@ -74,8 +74,8 @@ function rejected(status: number): boolean {
   return status >= 400 && status < 500 && ![408, 425, 429].includes(status);
 }
 
-// A dropped request need not produce an offline/online event. Give a
-// saved inquiry three further chances in this page, even without SyncManager.
+// A dropped request, unverified reply or failed spam check need not
+// produce an online event. Give them three further chances on this page.
 let connectionRetries = 0;
 function retryPending(res?: Response): void {
   if (retryTimer !== undefined || (res && rejected(res.status))) return;
@@ -171,6 +171,15 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
  * for a resend with a fresh token instead of dropped like bad input. */
 const SPAM_CHECK = 403;
 
+/** Match public/sw.js. Fresh and duplicate deliveries both return 201
+ * with { ok: true }. A fallback page or an empty reply proves nothing. */
+async function delivered(path: string, res: Response): Promise<boolean> {
+  if (path !== "/api/inquiries") return res.ok;
+  if (res.status !== 201) return false;
+  const data: unknown = await res.json().catch(() => null);
+  return !!data && typeof data === "object" && "ok" in data && data.ok === true;
+}
+
 /** Swaps in a fresh spam-check token, since the saved one expires within
  * minutes. Bodies that aren't JSON objects pass through unchanged. */
 function withToken(body: string, token: string): string {
@@ -246,18 +255,24 @@ export async function flushOutbox(
             : post.body;
         const res = await fetch(post.path, {
           method: "POST",
+          redirect: "error",
           headers: { "Content-Type": "application/json" },
           body,
         });
-        if (res.status === SPAM_CHECK) continue; // Keep for a fresh token.
+        if (res.status === SPAM_CHECK) {
+          // If the site key or widget could not load, there may never be
+          // a late token callback to wake us. Retry with a fresh check.
+          if (post.path === "/api/inquiries") retryPending();
+          continue;
+        }
         if (rejected(res.status)) {
           // A permanent rejection must also update the visible message.
           await drop(post, false);
           continue;
         }
-        if (!res.ok) {
-          retryPending(res);
-          continue; // Server error. Keep it for a later retry.
+        if (!(await delivered(post.path, res))) {
+          retryPending(res.ok ? undefined : res);
+          continue;
         }
       } catch {
         // A failed view count can precede a queued inquiry.
@@ -287,11 +302,13 @@ export async function queuePost(
   try {
     const res = await fetch(path, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/json" },
       body,
     });
-    if (res.ok) return "sent";
-    retryPending(res);
+    if (await delivered(path, res)) return "sent";
+    if (res.ok) dropped = true;
+    else retryPending(res);
     // The spam check wasn't finished. Not queued: the visitor is here and
     // can finish it.
     if (res.status === SPAM_CHECK) return "check";

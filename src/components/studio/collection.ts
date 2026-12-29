@@ -93,6 +93,72 @@ function pageReady(row: LocalPainting, baked: BakedRow | undefined): boolean {
   );
 }
 
+function rowFor(mdPath: string, content: string | null): LocalPainting[] {
+  if (content === null) return [];
+  const p = parsePainting(content);
+  if (p === null || p.title === "") return [];
+  const slug = slugifyTitle(p.title);
+  const baked = builtPages?.get(mdPath);
+  return [
+    {
+      slug,
+      title: p.title,
+      price: Number(p.price),
+      sold: p.sold,
+      draft: p.draft,
+      publishOn: p.publishOn,
+      trash: p.trash,
+      trashedAt: p.trashedAt,
+      snapshot: content,
+      image:
+        baked?.uploadId === p.uploadId && baked.photoVersion === p.photoVersion
+          ? baked.image
+          : "",
+      alt: p.alt,
+      description: p.description,
+      widthIn: p.widthIn,
+      heightIn: p.heightIn,
+      depthIn: p.depthIn,
+      medium: p.medium,
+      mdPath,
+      uploadId: p.uploadId,
+      photoVersion: p.photoVersion,
+      views: viewsBySlug[slug] ?? 0,
+      order: p.order,
+    },
+  ];
+}
+
+/** A deployment can skip the version we were waiting for. Check just this
+ * file once when a different photo arrives. Never show a stale thumbnail
+ * or overwrite a newer refresh, reorder or edit. */
+async function checkDeployedPhoto(
+  row: LocalPainting,
+  ready: BakedRow,
+  active: () => boolean,
+): Promise<void> {
+  const before = row.snapshot;
+  try {
+    const content = await api.getPaintingFile(row.mdPath);
+    if (!active() || row.snapshot !== before) return;
+    const [fresh] = rowFor(row.mdPath, content);
+    const deployed = builtPages?.get(row.mdPath);
+    if (
+      fresh &&
+      !fresh.trash &&
+      pageReady(fresh, ready) &&
+      pageReady(fresh, deployed) &&
+      fresh.photoVersion === ready.photoVersion &&
+      fresh.image
+    ) {
+      Object.assign(row, fresh);
+      renderRows(lastRenderedRows);
+    }
+  } catch {
+    // The editor remains available and checks the saved photo on entry.
+  }
+}
+
 function waitForPages(
   list: HTMLElement,
   rows: LocalPainting[],
@@ -103,7 +169,7 @@ function waitForPages(
   const waiting = (row: LocalPainting) =>
     row.building || (!row.trash && row.snapshot && !row.image);
   if (!rows.some(waiting)) return;
-  // Re-read only the built page. No GitHub calls or publishing side effects.
+  // Poll only the built page. Never run collection cleanup or publishing.
   pageCheck = window.setTimeout(
     async () => {
       const active = () => list.isConnected && rows === lastRenderedRows;
@@ -124,21 +190,26 @@ function waitForPages(
             );
             if (!active()) return;
             if (baked) {
+              const previous = builtPages;
               builtPages = new Map(baked.map((row) => [row.mdPath, row]));
               let changed = false;
               for (const row of rows) {
                 const ready = builtPages.get(row.mdPath);
+                if (!waiting(row) || !ready || !pageReady(row, ready)) continue;
+                // The editor checks the latest photo itself. Its link only
+                // needs a matching file, upload, route and visibility.
+                const samePhoto = ready.photoVersion === row.photoVersion;
+                const image = samePhoto ? ready.image : "";
                 if (
-                  waiting(row) &&
-                  ready &&
-                  pageReady(row, ready) &&
-                  ready.photoVersion === row.photoVersion &&
-                  ready.image
-                ) {
-                  row.building = false;
-                  row.image = ready.image;
-                  changed = true;
-                }
+                  !samePhoto &&
+                  (row.building ||
+                    previous?.get(row.mdPath)?.photoVersion !==
+                      ready.photoVersion)
+                )
+                  void checkDeployedPhoto(row, ready, active);
+                if (row.building || row.image !== image) changed = true;
+                row.building = false;
+                row.image = image;
               }
               if (changed) return renderRows(rows);
             }
@@ -625,42 +696,6 @@ async function refreshCollection(cleanup = true): Promise<void> {
     return;
   }
   if (!active()) return;
-  function rowFor(mdPath: string, content: string | null): LocalPainting[] {
-    if (content === null) return [];
-    const p = parsePainting(content);
-    if (p === null || p.title === "") return [];
-    const slug = slugifyTitle(p.title);
-    const baked = builtPages?.get(mdPath);
-    return [
-      {
-        slug,
-        title: p.title,
-        price: Number(p.price),
-        sold: p.sold,
-        draft: p.draft,
-        publishOn: p.publishOn,
-        trash: p.trash,
-        trashedAt: p.trashedAt,
-        snapshot: content,
-        image:
-          baked?.uploadId === p.uploadId &&
-          baked.photoVersion === p.photoVersion
-            ? baked.image
-            : "",
-        alt: p.alt,
-        description: p.description,
-        widthIn: p.widthIn,
-        heightIn: p.heightIn,
-        depthIn: p.depthIn,
-        medium: p.medium,
-        mdPath,
-        uploadId: p.uploadId,
-        photoVersion: p.photoVersion,
-        views: viewsBySlug[slug] ?? 0,
-        order: p.order,
-      },
-    ];
-  }
   const rows = contents.flatMap(({ f, content }) =>
     rowFor(`src/content/paintings/${f}`, content),
   );

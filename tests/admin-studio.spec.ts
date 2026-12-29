@@ -138,6 +138,63 @@ test("a replaced photo refreshes on the dashboard when its build arrives", async
   );
 });
 
+test("a rename and a later photo can arrive in the same deployment", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  const file = "1943x1967.md";
+  const renamed = paintingFiles[file]!.replace("First Thaw", "First Melt");
+  const { files, commits } = await stubPaintingFiles(page, { [file]: renamed });
+  await page.clock.install();
+  await page.goto("/admin");
+  const row = page.locator(".row-card", { hasText: "First Melt" });
+  await expect(row).toContainText("Preparing the page");
+  const original = await page.evaluate(() =>
+    JSON.parse(
+      document.getElementById("local-collection")?.textContent ?? "[]",
+    ).find((r: { slug: string }) => r.slug === "first-thaw"),
+  );
+  // Another tab replaces the photo after this dashboard has read the file.
+  files[file] = renamed.replace(
+    "sold: false",
+    'sold: false\nphotoVersion: "second"',
+  );
+  const next = {
+    ...original,
+    slug: "first-melt",
+    title: "First Melt",
+    photoVersion: "second",
+    image: "/second.jpg",
+  };
+  let deployed = { ...next, uploadId: "different-work" };
+  await page.route("**/admin", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body:
+        '<script type="application/json" id="local-collection">' +
+        JSON.stringify([deployed]) +
+        "</script>",
+    }),
+  );
+  const poll = async () => {
+    const response = page.waitForResponse("**/admin");
+    await page.clock.fastForward(11000);
+    await (await response).finished();
+  };
+  await poll();
+  await expect(row.locator(".row-edit")).toHaveCount(0);
+  deployed = next;
+  await poll();
+  await expect(row.locator(".row-edit")).toHaveAttribute(
+    "href",
+    "/admin/paintings/first-melt",
+  );
+  await expect(row.locator("img.thumb")).toHaveAttribute("src", "/second.jpg");
+  expect(commits()).toHaveLength(0);
+});
+
 test("drafts wait for their editor and fold independently of sold paintings", async ({
   page,
 }) => {

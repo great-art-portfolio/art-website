@@ -48,8 +48,10 @@ test("the language menu goes to the same painting in another language", async ({
 });
 
 test("a French privacy question stays separate from the next inquiry with its English painting title", async ({
-  page,
+  browser,
 }) => {
+  // Keep WebKit on the mocked inquiry endpoint after the language reloads.
+  const page = await browser.newPage({ serviceWorkers: "block" });
   await page.setViewportSize({ width: 390, height: 844 });
   await stubPreviewRenderer(page);
   const notes: Record<string, unknown>[] = [];
@@ -115,6 +117,7 @@ test("a French privacy question stays separate from the next inquiry with its En
     priceCents: 65000,
   });
   expect(notes[1]?.["topic"]).not.toBe("privacy");
+  await page.close();
 });
 
 test.describe("a Spanish-speaking browser", () => {

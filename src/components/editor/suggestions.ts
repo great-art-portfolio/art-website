@@ -77,9 +77,13 @@ export function createSuggestions() {
         go.textContent = "Looking at the painting…";
         say("This takes about 15 seconds.");
         try {
+          const image = await smallJpegDataUrl(photo);
+          // Resizing can outlast the room or a photo replacement. Check
+          // before reading any fields from the current document or sending.
+          if (!current()) return;
           const { widthIn, heightIn } = readDims();
           const ideas = await api.suggest({
-            image: await smallJpegDataUrl(photo),
+            image,
             title: $("de-title").value.trim(),
             medium: $("de-medium").value.trim(),
             widthIn,

@@ -624,6 +624,82 @@ test("without background sync a late check wakes the homepage and a pending inqu
   await page.close();
 });
 
+test("an HTML reply keeps the note and a failed spam check retries on a new page", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const notes: {
+    submissionId: string;
+    turnstileToken: string;
+    message: string;
+  }[] = [];
+  await page.route("**/api/inquiries", (route) => {
+    notes.push(route.request().postDataJSON());
+    if (notes.length === 1)
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: "<html>Unavailable</html>",
+      });
+    if (notes.length === 2) return route.fulfill({ status: 403, json: {} });
+    if (notes.length === 3) return route.fulfill({ status: 201, json: {} });
+    return route.fulfill({ status: 201, json: { ok: true, repeat: true } });
+  });
+  await page.goto("/paintings/first-thaw");
+  await page.locator("#inquiry-reveal").click();
+  const form = page.locator("#inquiry-form");
+  await form.locator('[name="name"]').fill("Camille");
+  await form.locator('[name="email"]').fill("buyer@local.test");
+  await form.locator("textarea").fill("Is it available?");
+  await form.locator('[type="submit"]').click();
+  await expect(form.locator("#inquiry-status")).toContainText(
+    "Saved on this device",
+  );
+  await expect(form.locator("textarea")).toHaveValue("Is it available?");
+
+  // A fresh document has no retry timer from the original submission.
+  let checks = 0;
+  await page.route("**/api/status", (route) =>
+    ++checks === 1
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { turnstileSiteKey: "local" } }),
+  );
+  await page.route("https://challenges.cloudflare.com/**", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `window.turnstile = {
+        render(selector, options) {
+          this.send = options.callback;
+          this.send("fresh");
+          return "widget";
+        },
+        reset() { this.send("next"); }
+      }`,
+    }),
+  );
+  await page.clock.install();
+  await page.goto("/");
+  for (const count of [2, 3]) {
+    await expect.poll(() => notes.length).toBe(count);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("#outbox-pending")).toBeVisible();
+    await expect(page.locator("#outbox-result")).toBeHidden();
+    await page.clock.fastForward(62000);
+  }
+  await expect(page.locator("#outbox-result")).toContainText(
+    "sent to the artist",
+  );
+  expect(notes.map((note) => note.turnstileToken)).toEqual([
+    "",
+    "",
+    "fresh",
+    "next",
+  ]);
+  expect(new Set(notes.map((note) => note.submissionId)).size).toBe(1);
+  expect(notes[3]?.message).toBe("Is it available?");
+  await page.close();
+});
+
 test("a dropped inquiry retries while the browser stays online without background sync", async ({
   browser,
 }) => {
@@ -733,11 +809,7 @@ test("an offline inquiry survives an expired spam check and leaves the outbox on
         body: JSON.stringify({ error: "Spam check failed" }),
       });
     }
-    return route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: "{}",
-    });
+    return route.fulfill({ status: 201, json: { ok: true } });
   });
   await page.goto(`/paintings/${available[0]?.slug ?? ""}`);
   await page.locator("#inquiry-reveal").click();
@@ -800,7 +872,7 @@ test("expired and rejected inquiries stay visible after another note succeeds", 
           : message === "later" && !retryReady
             ? 503
             : 201,
-      json: {},
+      json: { ok: true },
     });
   });
   await page.goto("/");
