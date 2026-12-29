@@ -1,11 +1,6 @@
 import { api, ApiError } from "../lib/api";
 import { $, isLocalPreview } from "../lib/dom";
-import {
-  parseStatsSeed,
-  viewsSchema,
-  type SiteMetrics,
-  type StatsSeedRow,
-} from "../lib/schemas";
+import { metricsSchema, type SiteMetrics } from "../lib/schemas";
 import {
   bars,
   countryName,
@@ -33,28 +28,22 @@ const SVG = "http://www.w3.org/2000/svg";
  * nothing private sits on her device. */
 const CACHE_KEY = "studio-metrics-v1";
 
-function readCache(): {
-  views: Array<{ slug: string; views: number }>;
-  metrics: SiteMetrics | null;
-} | null {
+function readCache(): SiteMetrics | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (raw === null) return null;
-    const parsed = viewsSchema.safeParse(JSON.parse(raw));
-    return parsed.success
-      ? { views: parsed.data.views, metrics: parsed.data.metrics ?? null }
-      : null;
+    // The old cache also included a second copy of the painting counts.
+    const parsed = metricsSchema.safeParse(JSON.parse(raw)?.metrics);
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
-function writeCache(
-  views: Array<{ slug: string; views: number }>,
-  metrics: SiteMetrics,
-): void {
+function writeCache(metrics: SiteMetrics | null): void {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ views, metrics }));
+    if (metrics) localStorage.setItem(CACHE_KEY, JSON.stringify({ metrics }));
+    else localStorage.removeItem(CACHE_KEY);
   } catch {
     // Storage blocked: the page just waits for the live numbers.
   }
@@ -182,9 +171,12 @@ function renderList(
   );
 }
 
-function renderSite(m: SiteMetrics): void {
+function renderSite(m: SiteMetrics, cached = false): void {
   const total = $("stats-total");
   total.textContent = m.visits.toLocaleString();
+  $("stats-period").textContent =
+    (m.visits === 1 ? "visit" : "visits") +
+    (cached ? " last time you checked. Updating…" : " in the past 30 days");
   total.removeAttribute("data-loading");
   $("stats-trend").textContent = trendSentence(m.visits, m.visitsBefore);
   renderChart(m);
@@ -216,96 +208,103 @@ function renderSite(m: SiteMetrics): void {
   );
 }
 
-function render(seed: StatsSeedRow[], views: SiteMetrics["paintings"]): void {
-  const counts = paintingViewCounts(seed, views);
-  const esc = (s: string): string =>
-    s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const rows = seed
-    .map((r) => ({ ...r, views: counts.get(r.slug) ?? 0 }))
-    .sort(
-      (a, b) =>
-        b.views - a.views ||
-        Number(a.sold) - Number(b.sold) ||
-        a.title.localeCompare(b.title),
-    );
-  const top = Math.max(1, ...rows.map((r) => r.views));
-  $("stats-body").innerHTML = rows
-    .map((r) => {
-      const sold = r.sold ? `<span class="metric-sold"> · Sold</span>` : "";
-      const bar =
-        r.views > 0
-          ? `<span class="metric-bar" style="width:${Math.max(4, Math.round((r.views / top) * 100))}%"></span>`
-          : "";
-      return (
-        `<li class="metric-row">` +
-        `<img class="metric-thumb" src="${esc(r.image)}" alt="" loading="lazy" width="96" height="96">` +
-        `<a class="metric-title" href="/paintings/${esc(r.slug)}">${esc(r.title)}${sold}</a>` +
-        `<span class="metric-views">${r.views > 0 ? viewsLabel(r.views) : "—"}</span>` +
-        bar +
-        `</li>`
-      );
-    })
-    .join("");
-}
-
-function clearNumbers(seed: StatsSeedRow[]) {
-  const total = $("stats-total");
-  total.textContent = "—";
-  total.removeAttribute("data-loading");
-  $("stats-period").textContent = "visits in the past 30 days";
-  $("stats-trend").textContent = "";
-  $("stats-chart").hidden = true;
-  $("stats-breakdowns").hidden = true;
-  render(seed, []);
-}
-
-async function init(): Promise<void> {
-  const seedEl = document.getElementById("stats-seed");
-  if (!seedEl || seedEl.dataset.wired) return;
-  seedEl.dataset.wired = "1";
+function init(): void {
+  const list = document.getElementById("stats-body");
+  if (!list || list.dataset.wired) return;
+  list.dataset.wired = "1";
+  const retry = $("stats-retry");
   const note = $("stats-note");
-  const seed = parseStatsSeed(seedEl.textContent ?? "");
-  if (seed === null) {
-    clearNumbers([]);
-    note.textContent =
-      "Couldn't read the painting list — reload the page and try again.";
-    return;
-  }
-  const cached = readCache();
-  render(seed, cached?.views ?? []);
-  if (cached?.metrics) {
-    renderSite(cached.metrics);
-    $("stats-period").textContent = "visits last time you checked. Updating…";
-  }
-  try {
-    const { views, metrics, unconfigured } = await api.paintingViews();
-    if (!seedEl.isConnected) return;
-    if (unconfigured || !metrics) {
-      clearNumbers(seed);
-      note.textContent = isLocalPreview()
-        ? "View counts aren’t available in this preview."
-        : "View counts aren’t available right now.";
-      return;
-    }
+  const total = $("stats-total");
+  const rows = Array.from(
+    list.querySelectorAll<HTMLElement>(".metric-row"),
+    (row) => ({
+      row,
+      slug: row.dataset.slug ?? "",
+      slugHistory: row.dataset.history,
+    }),
+  );
+
+  // Keep Astro's links and thumbnails. Updating ranks can move a link while
+  // she's using the keyboard, so keep her on the same painting.
+  const rank = (views: SiteMetrics["paintings"]) => {
+    const counts = paintingViewCounts(rows, views);
+    const top = Math.max(1, ...counts.values());
+    const focus = list.querySelector<HTMLAnchorElement>("a:focus");
+    const ranked = rows
+      .map(({ row, slug }) => ({ row, count: counts.get(slug) ?? 0 }))
+      .sort((a, b) => b.count - a.count);
+    ranked.forEach(({ row, count }, index) => {
+      const label = row.querySelector(".metric-views");
+      const bar = row.querySelector<HTMLElement>(".metric-bar");
+      if (label) label.textContent = count > 0 ? viewsLabel(count) : "—";
+      if (bar) {
+        bar.hidden = count === 0;
+        bar.style.width = `${Math.max(4, Math.round((count / top) * 100))}%`;
+      }
+      const here = list.children.item(index);
+      if (here !== row) list.insertBefore(row, here);
+    });
+    focus?.focus({ preventScroll: true });
+  };
+
+  const clearNumbers = () => {
+    total.textContent = "—";
     $("stats-period").textContent = "visits in the past 30 days";
-    renderSite(metrics);
-    render(seed, views);
-    writeCache(views, metrics);
-    if (!metrics.visits && !metrics.views && !views.length)
-      note.textContent = "No visits in the past 30 days — yet.";
-  } catch (err) {
-    if (!seedEl.isConnected) return;
-    clearNumbers(seed);
-    if (err instanceof ApiError && err.status === 401) {
-      note.innerHTML =
-        `Your sign-in has run out. ` +
-        `<a href="/admin/metrics">Reload the page</a> to sign in again.`;
-      return;
+    total.removeAttribute("data-loading");
+    $("stats-trend").textContent = "";
+    $("stats-chart").hidden = true;
+    $("stats-breakdowns").hidden = true;
+    rank([]);
+  };
+
+  const refresh = async () => {
+    try {
+      const { metrics, unconfigured } = await api.paintingViews();
+      if (!list.isConnected) return;
+      if (unconfigured || !metrics) {
+        clearNumbers();
+        writeCache(null);
+        note.textContent = isLocalPreview()
+          ? "View counts aren’t available in this preview."
+          : "View counts aren’t available right now.";
+        return;
+      }
+      renderSite(metrics);
+      rank(metrics.paintings);
+      writeCache(metrics);
+      if (!metrics.visits && !metrics.views && !metrics.paintings.length)
+        note.textContent = "No visits in the past 30 days — yet.";
+    } catch (err) {
+      if (!list.isConnected) return;
+      clearNumbers();
+      if (err instanceof ApiError && err.status === 401) {
+        writeCache(null);
+        note.innerHTML =
+          'Your sign-in has run out. <a href="/admin/metrics" data-astro-reload>Reload the page</a> to sign in again.';
+      } else {
+        reportError("studio.metrics_failed", err);
+        note.textContent = "Couldn't load visits. Please try again.";
+        retry.hidden = false;
+      }
     }
-    reportError("studio.metrics_failed", err);
-    note.textContent = "Couldn't load views right now — reload to try again.";
+  };
+
+  const cached = readCache();
+  if (cached) {
+    renderSite(cached, true);
+    rank(cached.paintings);
   }
+  retry.addEventListener("click", () => {
+    if (retry.hidden) return;
+    retry.hidden = true;
+    note.textContent = "";
+    total.dataset.loading = "";
+    total.textContent = "…";
+    total.parentElement?.focus({ preventScroll: true });
+    void refresh();
+  });
+  void refresh();
 }
 
-void init();
-document.addEventListener("astro:page-load", () => void init());
+init();
+document.addEventListener("astro:page-load", init);

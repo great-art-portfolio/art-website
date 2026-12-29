@@ -8,6 +8,7 @@ it("view counts use singular, plural and compact units at each threshold", () =>
     [1, "1 view"],
     [999, "999 views"],
     [1000, "1k views"],
+    [1150, "1.15k views"],
     [1234, "1.23k views"],
     [12_345, "12.3k views"],
     [999_999, "999k views"],

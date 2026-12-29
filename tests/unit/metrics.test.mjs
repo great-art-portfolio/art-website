@@ -143,6 +143,12 @@ describe("buildMetrics", () => {
 describe("plain words", () => {
   it("knows the usual places people come from", () => {
     assert.equal(sourceName("mail.google.com", "barbart.ca"), "Email");
+    assert.equal(
+      sourceName("docs.google.com", "barbart.ca"),
+      "docs.google.com",
+    );
+    assert.equal(sourceName("www.google.co.uk", "barbart.ca"), "Google search");
+    assert.equal(sourceName("www.barbart.ca", "www.barbart.ca"), null);
     assert.equal(sourceName("m.facebook.com", "barbart.ca"), "Facebook");
     assert.equal(sourceName("www.pinterest.ca", "barbart.ca"), "Pinterest");
     assert.equal(sourceName("someblog.com", "barbart.ca"), "someblog.com");

@@ -15,9 +15,9 @@ export function formatCompact(n: number): string {
     if (n >= size) {
       const scaled = n / size;
       // Floor to at most three significant digits so 999.9k shows as 999k,
-      // not 1000k.
+      // not 1000k. Divide by an integer step so 1,150 keeps its last digit.
       const factor = scaled >= 100 ? 1 : scaled >= 10 ? 10 : 100;
-      return `${Math.floor(scaled * factor) / factor}${suffix}`;
+      return `${Math.floor(n / (size / factor)) / factor}${suffix}`;
     }
   }
   return String(n);

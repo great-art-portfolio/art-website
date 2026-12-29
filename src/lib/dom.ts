@@ -19,7 +19,7 @@ export interface ElementMap {
   "row-confirm-yes": HTMLButtonElement;
   "practice-reset": HTMLButtonElement;
   // Metrics page (admin/metrics.astro).
-  "stats-seed": HTMLElement;
+  "stats-retry": HTMLButtonElement;
   "stats-body": HTMLElement;
   "stats-note": HTMLElement;
   "stats-total": HTMLElement;

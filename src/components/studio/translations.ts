@@ -1,20 +1,12 @@
-import { parseAnnouncement } from "../../lib/banner";
+import { isExpired, parseAnnouncement } from "../../lib/banner";
 import { api, ApiError } from "../../lib/api";
 import { BANNER_PATH } from "../../lib/studio-settings";
 import { reportError } from "../../lib/report";
-import {
-  SITE_LANGUAGES,
-  translationFor,
-  type TranslationFile,
-} from "../../lib/translations";
-import { sourceHash, type PaintingWords } from "../../i18n/painting-text";
+import { translationFor, type TranslationFile } from "../../lib/translations";
+import type { PaintingWords } from "../../i18n/painting-text";
 import type { LocalPainting } from "./collection";
 
-/** Done this session, so a dashboard revisit before the rebuild lands
- * doesn't translate the same words again. */
-const CAUGHT_UP_KEY = "studio-translated-v2";
 type Pending = TranslationFile & {
-  key: string;
   source: string;
   snapshot: string;
 };
@@ -25,16 +17,15 @@ type Pending = TranslationFile & {
  * on), committing a few at a time. Runs quietly after the list loads;
  * leaving the page midway just leaves the rest for next time.
  */
-let catchingUp = false;
+const catchingUp = new WeakSet<HTMLElement>();
 
 export async function catchUpTranslations(
   rows: LocalPainting[],
 ): Promise<void> {
-  // One run at a time: the dashboard refreshes after every action, and the
-  // module lives across page changes.
-  if (catchingUp) return;
+  // One run per dashboard. A slow reply belongs to the page that asked.
   const el = document.getElementById("translations-behind");
-  if (el === null) return;
+  if (!el || catchingUp.has(el)) return;
+  const active = () => el.isConnected;
   let behind: { paintings: string[]; banner: boolean };
   try {
     const raw = JSON.parse(el.textContent ?? "{}") as {
@@ -50,31 +41,14 @@ export async function catchUpTranslations(
   } catch {
     return;
   }
-  const done = new Set<string>();
-  try {
-    for (const d of JSON.parse(
-      sessionStorage.getItem(CAUGHT_UP_KEY) ?? "[]",
-    ) as unknown[])
-      if (typeof d === "string") done.add(d);
-  } catch {
-    // Nothing remembered: everything listed is tried once.
-  }
-  const remember = (key: string): void => {
-    done.add(key);
-    try {
-      sessionStorage.setItem(CAUGHT_UP_KEY, JSON.stringify([...done]));
-    } catch {
-      // Storage blocked: a later visit may try it again.
-    }
-  };
-  catchingUp = true;
+  catchingUp.add(el);
   try {
     // A few at a time, so leaving the page keeps what's done.
     let batch: Pending[] = [];
     const flush = async (): Promise<void> => {
       const fresh = batch;
       batch = [];
-      if (fresh.length === 0) return;
+      if (!fresh.length || !active()) return;
       await api.commitFiles(
         fresh.length === 1
           ? "Translate for the other-language pages"
@@ -88,26 +62,26 @@ export async function catchUpTranslations(
           ]),
         ),
       );
-      for (const file of fresh) if (file.complete) remember(file.key);
     };
     const queue = async (
       path: string,
       snapshot: string,
       words: PaintingWords,
     ) => {
-      const key = [path, sourceHash(words), ...SITE_LANGUAGES].join("|");
-      if (done.has(key)) return;
+      // Check the actual file even if we've seen these words before.
+      // A rename and undo can leave only the newer title translated.
       const file = await translationFor(
         path ? "painting" : "banner",
         path,
         words,
-      ).catch(() => undefined);
-      if (file === undefined) return; // Retry on the next dashboard visit.
-      if (file === null) remember(key);
-      else batch.push({ ...file, key, source: path || BANNER_PATH, snapshot });
+        active,
+      ).catch(() => null);
+      if (!file) return;
+      batch.push({ ...file, source: path || BANNER_PATH, snapshot });
       if (batch.length >= 3) await flush();
     };
     for (const r of rows) {
+      if (!active()) return;
       if (r.trash || !r.snapshot || !behind.paintings.includes(r.mdPath))
         continue;
       await queue(r.mdPath, r.snapshot, {
@@ -117,10 +91,10 @@ export async function catchUpTranslations(
         medium: r.medium,
       });
     }
-    if (behind.banner) {
+    if (behind.banner && active()) {
       const raw = await api.getBanner().catch(() => "");
-      const title = parseAnnouncement(raw).text;
-      if (title)
+      const { text: title, expires } = parseAnnouncement(raw);
+      if (title && !isExpired(expires) && active())
         await queue("", raw, { title, description: "", alt: "", medium: "" });
     }
     await flush();
@@ -129,6 +103,6 @@ export async function catchUpTranslations(
     if (!(err instanceof ApiError && err.status === 409))
       reportError("studio.translation_catchup_failed", err);
   } finally {
-    catchingUp = false;
+    catchingUp.delete(el);
   }
 }

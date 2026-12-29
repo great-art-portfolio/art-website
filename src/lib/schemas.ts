@@ -62,27 +62,6 @@ export function parseBakedCollection(text: string): BakedRow[] | null {
   return parseRowList(text, bakedRowSchema);
 }
 
-/**
- * One `#stats-seed` row as views.astro bakes it. Counts load client-side from
- * the analytics API.
- */
-const statsSeedSchema = z.object({
-  slug: z.string().check(z.minLength(1)),
-  slugHistory: z.optional(z.string()),
-  title: z.string().check(z.minLength(1)),
-  sold: z.boolean(),
-  draft: z.boolean(),
-  /** Painting photo shown beside its stats. */
-  image: z.string(),
-});
-
-export type StatsSeedRow = z.infer<typeof statsSeedSchema>;
-
-/** Parses the stats seed baked by views.astro. */
-export function parseStatsSeed(text: string): StatsSeedRow[] | null {
-  return parseRowList(text, statsSeedSchema);
-}
-
 /** A painting in the dev practice overlay. Dimensions are display strings. */
 const practicePaintingSchema = z.object({
   slug: z.string().check(z.minLength(1)),

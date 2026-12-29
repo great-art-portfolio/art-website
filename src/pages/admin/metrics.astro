@@ -1,43 +1,43 @@
 ---
+import { Image } from "astro:assets";
 import Layout from "../../layouts/Layout.astro";
 import { getCollection } from "astro:content";
 import { slugifyTitle } from "../../lib/site";
 import "../../components/studio.css";
 
-// Baked in at build time so every painting has a row without the analytics
-// backend. Counts load client-side. Drafts and trashed paintings have no
-// buyer page, so they're excluded.
-const seed = (await getCollection("paintings"))
-  .filter((p) => p.data.trash !== true && p.data.draft !== true)
-  .map((p) => ({
-    slug: slugifyTitle(p.data.title),
-    slugHistory: p.data.slugHistory,
-    title: p.data.title,
-    sold: p.data.sold,
-    draft: p.data.draft === true,
-    image: p.data.image.src,
-  }))
-  .filter((r) => r.title !== "");
-const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
+// This order is the tie-breaker when counts arrive. The list is also
+// usable before the first request, including when analytics are unavailable.
+const paintings = (await getCollection("paintings"))
+  .map((p) => p.data)
+  .filter((p) => !p.trash && !p.draft && p.title)
+  .sort(
+    (a, b) =>
+      Number(a.sold) - Number(b.sold) || a.title.localeCompare(b.title, "en"),
+  );
 ---
 
 <Layout title="Admin - Metrics" wordmark="admin" backdrop="metrics">
   <main class="admin" id="main">
     <h1 class="sr-only">Metrics</h1>
     <section id="sec-views" class="prose">
-      <h2>Metrics</h2>
+      <h2>
+        Metrics
+        <button type="button" id="stats-retry" hidden>
+          Retry
+        </button>
+      </h2>
       <p>
         Visits to your public site over the past 30 days. Your own visits to the
-        studio aren't counted, and the numbers are estimates, rounded to tens.
+        studio aren't counted, and the numbers are estimates.
       </p>
-      <p class="metrics-total">
+      <p class="metrics-total" role="status" tabindex="-1">
         <strong id="stats-total" data-loading>
           …
         </strong>
         <span id="stats-period">visits in the past 30 days</span>
       </p>
       <p class="hint" id="stats-trend"></p>
-      <p class="hint" id="stats-note"></p>
+      <p class="hint" id="stats-note" role="status"></p>
       <figure id="stats-chart" hidden>
         <svg
           id="stats-bars"
@@ -65,7 +65,35 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
         </table>
       </figure>
       <h3>Most viewed paintings</h3>
-      <ul id="stats-body"></ul>
+      <ul id="stats-body">
+        {paintings.map((painting) => {
+          const slug = slugifyTitle(painting.title);
+          return (
+            <li
+              class="metric-row"
+              data-slug={slug}
+              data-history={painting.slugHistory}
+            >
+              <Image
+                src={painting.image}
+                width={144}
+                height={144}
+                fit="cover"
+                format="webp"
+                class="metric-thumb"
+                alt=""
+                loading="lazy"
+              />
+              <a class="metric-title" href={`/paintings/${slug}`}>
+                {painting.title}
+                {painting.sold && <span class="metric-sold"> · Sold</span>}
+              </a>
+              <span class="metric-views">—</span>
+              <span class="metric-bar" hidden></span>
+            </li>
+          );
+        })}
+      </ul>
       <div id="stats-breakdowns" class="breakdowns" hidden>
         <section aria-labelledby="stats-sources-title">
           <h3 id="stats-sources-title">Where visitors come from</h3>
@@ -95,12 +123,6 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
         </a>{" "}
         — free, with no cookies and nothing that follows people around.
       </p>
-      <script
-        is:inline
-        type="application/json"
-        id="stats-seed"
-        set:html={seedJson}
-      ></script>
     </section>
   </main>
 </Layout>
@@ -203,6 +225,9 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
     gap: 1rem;
     padding-bottom: 0.45rem;
   }
+  .breakdown :global(li > span:first-child) {
+    overflow-wrap: anywhere;
+  }
   .breakdown :global(.n) {
     font-variant-numeric: tabular-nums;
     font-weight: 600;
@@ -261,7 +286,7 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
     display: grid;
     gap: 1.25rem;
   }
-  :global(#stats-body .metric-row) {
+  #stats-body .metric-row {
     position: relative;
     display: grid;
     grid-template-columns: 3rem 1fr auto;
@@ -269,14 +294,14 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
     align-items: center;
     padding-bottom: 0.55rem;
   }
-  :global(#stats-body .metric-thumb) {
+  #stats-body :global(.metric-thumb) {
     width: 3rem;
     height: 3rem;
     object-fit: cover;
     border-radius: 0.5rem;
     grid-row: span 1;
   }
-  :global(#stats-body .metric-title) {
+  #stats-body .metric-title {
     font-weight: 600;
     color: var(--ink);
     min-width: 0;
@@ -287,18 +312,18 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
        empty space hoverable and clickable. Size it to its text. */
     justify-self: start;
   }
-  :global(#stats-body .metric-sold) {
+  #stats-body .metric-sold {
     font-weight: 400;
     color: var(--muted);
     font-size: 0.85em;
   }
-  :global(#stats-body .metric-views) {
+  #stats-body .metric-views {
     font-variant-numeric: tabular-nums;
     font-weight: 600;
     min-width: 2.5rem;
     text-align: right;
   }
-  :global(#stats-body .metric-bar) {
+  #stats-body .metric-bar {
     position: absolute;
     left: 0;
     bottom: 0;
@@ -307,7 +332,7 @@ const seedJson = JSON.stringify(seed).replace(/</g, "\\u003c");
     border-radius: 2px;
     opacity: 0.55;
   }
-  :global(#stats-body .metric-row a:hover) {
+  #stats-body .metric-row a:hover {
     text-decoration-color: currentColor;
   }
 </style>

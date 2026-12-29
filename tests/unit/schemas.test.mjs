@@ -4,7 +4,6 @@ import {
   parseBakedCollection,
   parseBannerPreview,
   parsePracticeOverlay,
-  parseStatsSeed,
 } from "../../src/lib/schemas.ts";
 
 const row = {
@@ -27,28 +26,15 @@ const row = {
   views: 0,
 };
 
-const seed = {
-  slug: "first-thaw",
-  title: "First Thaw",
-  sold: false,
-  draft: false,
-  image: "/img.jpg",
-};
-
-for (const [name, parse, valid] of [
-  ["collection", parseBakedCollection, row],
-  ["metrics", parseStatsSeed, seed],
-]) {
-  it(`${name} data keeps valid rows and rejects a malformed list`, () => {
-    const rows = parse(JSON.stringify([{ nope: true }, valid]));
-    assert.deepEqual(
-      rows?.map(({ slug, title }) => [slug, title]),
-      [[valid.slug, valid.title]],
-    );
-    assert.equal(parse("{}"), null);
-    assert.equal(parse("nope"), null);
-  });
-}
+it("collection data keeps valid rows and rejects a malformed list", () => {
+  const rows = parseBakedCollection(JSON.stringify([{ nope: true }, row]));
+  assert.deepEqual(
+    rows?.map(({ slug, title }) => [slug, title]),
+    [[row.slug, row.title]],
+  );
+  assert.equal(parseBakedCollection("{}"), null);
+  assert.equal(parseBakedCollection("nope"), null);
+});
 
 describe("parsePracticeOverlay", () => {
   it("accepts a practiced painting", () => {

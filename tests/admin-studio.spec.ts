@@ -403,7 +403,7 @@ test("failed and partial translations retry the missing languages next visit", a
   await page.addInitScript(() =>
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
-  const { commits } = await stubPaintingFiles(page, {
+  const { files, commits } = await stubPaintingFiles(page, {
     "hidden-study.md": paintingFiles["hidden-study.md"]!,
   });
   const requests: string[][] = [];
@@ -433,6 +433,17 @@ test("failed and partial translations retry the missing languages next visit", a
   await expect.poll(() => commits().length).toBe(2);
   expect(requests[0]?.length).toBeGreaterThan(1);
   expect(requests).toEqual([requests[0], requests[0], requests[0]?.slice(1)]);
+
+  // Undoing a rename needs the old title again. The repository now
+  // contains only the newer title, even though both were seen this visit.
+  const initial = paintingFiles["hidden-study.md"]!;
+  files["hidden-study.md"] = initial.replace("Hidden Study", "New Study");
+  await page.reload();
+  await expect.poll(() => commits().length).toBe(3);
+  files["hidden-study.md"] = initial;
+  await page.reload();
+  await expect.poll(() => commits().length).toBe(4);
+  expect(commits().at(-1)?.blobs[0]).toContain("Hidden Study");
 });
 
 for (const group of ["available", "sold"]) {
@@ -904,6 +915,8 @@ test("language choices stay in sync with the save in progress", async ({
   await expect(french).toBeDisabled();
   const initial = JSON.stringify({ languages: ["fr", "es"] });
   await reads[0]?.fulfill({ json: { content: initial } });
+  await expect(french).toBeEnabled();
+  await expect(page.locator("#lang-save")).toBeDisabled();
   await french.uncheck();
   await page.locator("#lang-save").click();
   await expect.poll(() => saves.length).toBe(1);
@@ -920,6 +933,7 @@ test("language choices stay in sync with the save in progress", async ({
   await saves[0]?.fulfill({ status: 201, json: { ok: true, commit: "test" } });
   await expect(page.locator("#admin-status")).toContainText("Saved");
   await expect(spanish).toBeEnabled();
+  await expect(page.locator("#lang-save")).toBeDisabled();
   const saved = Buffer.from(file.contentBase64, "base64").toString();
   await page.reload();
   await expect.poll(() => reads.length).toBe(2);
@@ -941,11 +955,20 @@ test("language choices stay in sync with the save in progress", async ({
   });
   await expect(page.locator("#admin-status")).toContainText("Reload");
   await expect(spanish).not.toBeChecked();
-  await page.reload();
+  const reload = page.getByRole("button", { name: "Reload languages" });
+  await reload.click();
   await expect.poll(() => reads.length).toBe(3);
   await reads[2]?.fulfill({ status: 503, json: { error: "Unavailable" } });
-  await expect(page.locator("#lang-save")).toBeDisabled();
+  await expect(spanish).toBeDisabled();
   await expect(page.locator("#admin-status")).toContainText("Reload");
+  await reload.click();
+  await expect.poll(() => reads.length).toBe(4);
+  await reads[3]?.fulfill({ json: { content: saved } });
+  await expect(spanish).toBeChecked();
+  await expect(spanish).toBeEnabled();
+  await expect(french).not.toBeChecked();
+  await expect(page.locator("#lang-save")).toBeDisabled();
+  expect(saves).toHaveLength(2);
 });
 
 test("the collection works before counts arrive and updates without replacing photos", async ({
@@ -1064,16 +1087,29 @@ test("metrics rank paintings and show visits by day and source", async ({
       { kind: "computer", visits: 25 },
     ],
   };
-  await page.route("**/api/analytics*", (route) =>
-    route.fulfill({ json: { views: metrics.paintings, metrics } }),
-  );
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/analytics*", async (route) => {
+    await pending;
+    await route.fulfill({ json: { views: metrics.paintings, metrics } });
+  });
   await page.goto("/admin/metrics");
+  // The list works while loading. Moving up the ranking keeps her place.
+  const link = page.locator('.metric-title[href="/paintings/prairie-moon"]');
+  await link.focus();
+  release();
   // The most viewed painting ranks first.
   const rows = page.locator("#stats-body .metric-row");
   await expect(rows.first()).toContainText("First Thaw");
   await expect(rows.first()).toContainText("10 views");
   await expect(rows.nth(1)).toContainText("Prairie Moon");
-  await expect(rows.first().locator(".metric-thumb")).toBeVisible();
+  await expect(link).toBeFocused();
+  await expect(rows.first().locator(".metric-thumb")).toHaveJSProperty(
+    "naturalWidth",
+    144,
+  );
   await expect(rows).toHaveCount(paintings.length);
   await expect(page.locator("#stats-total")).toHaveText("100");
   await expect(page.locator("#stats-trend")).toHaveText(
@@ -1695,7 +1731,23 @@ test("each published painting gets a QR card and printing selects only its card"
 test("qr codes page prints the artist plaque and downloads a 5x7 PDF with optional Instagram", async ({
   page,
 }) => {
+  // A browser can retry the original request. Only the button adds a fresh URL.
+  await page.route("**/artist-plaque-qr*.webp", (r) =>
+    r.fulfill({ status: 503 }),
+  );
   await page.goto("/admin/qr-codes");
+  const printPlaque = page.locator("#plaque-print");
+  await expect(printPlaque).toHaveText("Retry plaque code");
+  await expect(page.locator("#plaque-code-error")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".plaque-sheet")).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await expect(page.locator("#plaque-pdf")).toBeDisabled();
+  await expect(page.locator("#qr-print")).toBeEnabled();
+  await printPlaque.click();
+  await expect(printPlaque).toHaveText("Print plaque");
+  await expect(page.locator("#plaque-pdf")).toBeEnabled();
+  await page.unroute("**/artist-plaque-qr*.webp");
   const secPlaque = page.locator("#sec-plaque");
   const sheet = secPlaque.locator(".plaque-sheet");
   const igAdd = page.locator("#plaque-ig-add");
@@ -1922,7 +1974,15 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
     return route.continue();
   });
 
+  await page.route("**/api/commit*", (r) => r.fulfill({ status: 503 }), {
+    times: 1,
+  });
   await page.goto("/admin/qr-codes");
+  await expect(page.locator("#plaque-print")).toHaveText(
+    "Retry loading plaque",
+  );
+  await expect(page.locator("#plaque-pdf")).toBeDisabled();
+  await page.locator("#plaque-print").click();
   await expect(page.locator("#plaque-print")).toBeDisabled();
   await expect(page.locator("#plaque-pdf")).toBeDisabled();
   finishLoad();
@@ -2462,6 +2522,20 @@ test.describe("metrics on a touch screen", () => {
       "130 visits",
     );
     await expect(page.locator("#stats-bars .bar.on")).toHaveCount(1);
+    // Retry one failed read in place without losing the list.
+    await page.route(
+      "**/api/analytics*",
+      (route) => route.fulfill({ status: 503, json: {} }),
+      { times: 1 },
+    );
+    await page.reload();
+    await expect(page.locator("#stats-note")).toContainText("Couldn't load");
+    await expect(page.locator("#stats-body")).toContainText("First Thaw");
+    answer = metrics(140);
+    await page.locator("#stats-retry").tap();
+    await expect(page.locator("#stats-total")).toHaveText("140");
+    await expect(page.locator("#stats-retry")).toBeHidden();
+    await expect(page.locator("#stats-note")).toBeEmpty();
     // A failed refresh must clear saved numbers and the loading indicator.
     for (const status of [401, 200]) {
       await page.route(
@@ -2478,5 +2552,11 @@ test.describe("metrics on a touch screen", () => {
       await expect(page.locator("#stats-chart")).toBeHidden();
       await expect(page.locator("#stats-sources")).toBeHidden();
     }
+    // An expired sign-in must not show the last visit again on reload.
+    hold = new Promise((r) => (release = r));
+    await page.reload();
+    await expect(page.locator("#stats-total")).toHaveText("…");
+    release();
+    await expect(page.locator("#stats-total")).toHaveText("140");
   });
 });

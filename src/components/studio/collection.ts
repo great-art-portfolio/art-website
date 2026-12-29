@@ -610,11 +610,8 @@ async function refreshCollection(cleanup = true): Promise<void> {
     await showCollectionLoadError(err, list, active);
     return;
   }
-  if (files.length === 0) {
-    renderRows([]);
-    return;
-  }
   // Fetch all files in parallel. Sequential fetches took seconds per visit.
+  // Even an empty gallery can have a banner awaiting translation.
   let contents: Array<{ f: string; content: string | null }>;
   try {
     contents = await Promise.all(

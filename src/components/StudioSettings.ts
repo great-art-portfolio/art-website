@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { reportError } from "../lib/report";
 import {
@@ -70,59 +70,81 @@ export function wireLanguageChoices(): void {
   const choices = [
     ...box.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
   ];
-  const busy = (on: boolean) => {
-    box.disabled = save.disabled = on;
+  const label = save.textContent;
+  let setting: OpenSetting | undefined;
+  const sync = () => {
+    save.disabled = choices.every((c) => c.checked === c.defaultChecked);
   };
-  // Firefox can restore the previous page's enabled buttons on reload.
-  busy(true);
-  const init = async () => {
-    const setting = await openSetting(LANGUAGES_PATH);
-    if (!save.isConnected) return;
-    if (setting.mode === "repo") {
-      const codes = languages(setting.text);
-      for (const choice of choices)
-        choice.checked = codes.includes(choice.value);
-    }
-    busy(false);
-    box.addEventListener("change", () => setStatus(""));
-    save.addEventListener("click", async () => {
-      if (save.disabled) return;
-      if (setting.mode === "practice") {
-        setStatus("Practice mode: languages only save on the live site.");
-        return;
-      }
-      const codes = choices.filter((c) => c.checked).map((c) => c.value);
-      const n = codes.length;
-      busy(true);
-      setStatus("Saving languages…");
-      try {
-        await setting.save(
-          n === 0
-            ? "Site languages: English only"
-            : `Site languages: English and ${n} more`,
-          JSON.stringify({ languages: codes }, null, 2) + "\n",
-        );
-        if (save.isConnected)
-          setStatus(
-            n === 0
-              ? "Saved — the site goes back to English only in a few minutes."
-              : "Saved — the language pages update in a few minutes. Open the Collection page afterwards and any new language gets its translations.",
-          );
-      } catch (err) {
-        if (save.isConnected) setStatus(errorMessage(err), true);
-      } finally {
-        busy(false);
-      }
-    });
+  const retry = () => {
+    setting = undefined;
+    box.disabled = true;
+    save.disabled = false;
+    save.textContent = "Reload languages";
   };
-  void init().catch((err: unknown) => {
-    reportError("studio.language_load_failed", err);
-    if (save.isConnected) {
-      save.textContent = "Reload to edit languages";
+  const load = async () => {
+    // A failed read never enables edits to the build's stale choices.
+    box.disabled = save.disabled = true;
+    try {
+      setting = await openSetting(LANGUAGES_PATH);
+      if (!save.isConnected) return;
+      if (setting.mode === "repo") {
+        const codes = languages(setting.text);
+        for (const c of choices)
+          c.defaultChecked = c.checked = codes.includes(c.value);
+      }
+      save.textContent = label;
+      box.disabled = false;
+      sync();
+    } catch (err) {
+      reportError("studio.language_load_failed", err);
+      if (!save.isConnected) return;
+      retry();
       setStatus(
-        "Couldn't load the saved languages. Reload the page to try again.",
+        "Couldn’t check the saved languages. Tap Reload languages to try again.",
         true,
       );
     }
+  };
+  box.addEventListener("change", () => {
+    setStatus("");
+    sync();
   });
+  save.addEventListener("click", async () => {
+    if (save.disabled) return;
+    if (!setting) {
+      setStatus("");
+      await load();
+      return;
+    }
+    if (setting.mode === "practice") {
+      setStatus("Practice mode: languages only save on the live site.");
+      return;
+    }
+    const codes = choices.filter((c) => c.checked).map((c) => c.value);
+    const n = codes.length;
+    box.disabled = save.disabled = true;
+    setStatus("Saving languages…");
+    try {
+      await setting.save(
+        n === 0
+          ? "Site languages: English only"
+          : `Site languages: English and ${n} more`,
+        JSON.stringify({ languages: codes }, null, 2) + "\n",
+      );
+      if (!save.isConnected) return;
+      for (const c of choices) c.defaultChecked = c.checked;
+      setStatus(
+        n === 0
+          ? "Saved — the site goes back to English only in a few minutes."
+          : "Saved — the language pages update in a few minutes. Open the Collection page afterwards and any new language gets its translations.",
+      );
+    } catch (err) {
+      if (!save.isConnected) return;
+      setStatus(errorMessage(err), true);
+      if (err instanceof ApiError && err.status === 409) return retry();
+    }
+    box.disabled = false;
+    sync();
+  });
+  void load();
 }

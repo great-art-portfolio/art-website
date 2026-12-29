@@ -24,12 +24,12 @@ export function languagesLabel(n: number): string {
   return n === 1 ? "into 1 language" : `into ${n} languages`;
 }
 
-/** Keep partial progress, but only mark complete files as caught up. */
+/** Preserve the file read before translation so a catch-up cannot
+ * overwrite someone else's more recent translation. */
 export interface TranslationFile {
   path: string;
   blob: string;
   basis: string | null;
-  complete: boolean;
 }
 
 /** Null means nothing needs doing. A provider failure must reach the
@@ -38,9 +38,9 @@ export async function translationFor(
   kind: "painting" | "banner",
   path: string,
   english: PaintingWords,
-  wanted: readonly OtherLocale[] = SITE_LANGUAGES,
+  active: () => boolean = () => true,
 ): Promise<TranslationFile | null> {
-  if (wanted.length === 0 || english.title.trim() === "") return null;
+  if (SITE_LANGUAGES.length === 0 || english.title.trim() === "") return null;
   const file = kind === "banner" ? BANNER_TRANSLATIONS : translationPath(path);
   const raw = await api.getPaintingFile(file);
   let existing = parseTranslationFile(null);
@@ -49,8 +49,8 @@ export async function translationFor(
   } catch {
     // An unreadable file is rewritten from scratch.
   }
-  const missing = missingLocales(existing, english, wanted);
-  if (missing.length === 0) return null;
+  const missing = missingLocales(existing, english, SITE_LANGUAGES);
+  if (missing.length === 0 || !active()) return null;
   const got = await api.translate({ kind, words: english, locales: missing });
   if (!missing.some((code) => got[code]))
     throw new Error("No translations received.");
@@ -62,6 +62,5 @@ export async function translationFor(
     path: file,
     blob: formatTranslationFile(updated),
     basis: raw,
-    complete: missingLocales(updated, english, wanted).length === 0,
   };
 }

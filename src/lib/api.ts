@@ -356,6 +356,9 @@ export const api = {
   }): Promise<Partial<Record<OtherLocale, PaintingWords>>> {
     const data = await request("/api/translate", translationSchema, {
       method: "POST",
+      // The provider has 50 seconds. A lost reply mustn't block an
+      // English save or the next dashboard visit indefinitely.
+      signal: AbortSignal.timeout(60_000),
       headers: { "Content-Type": "application/json", ...adminHeaders() },
       body: JSON.stringify(input),
     });
@@ -383,6 +386,8 @@ export const api = {
   }> {
     try {
       const data = await request("/api/analytics", viewsSchema, {
+        // Leave time for the server’s 15-second Cloudflare timeout.
+        signal: AbortSignal.timeout(20_000),
         headers: adminHeaders(),
       });
       return {

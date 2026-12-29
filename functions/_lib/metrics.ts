@@ -46,13 +46,14 @@ export interface Metrics {
 const FILTER = `siteTag: $site, requestHost: $host, requestPath_notlike: "/admin%"`;
 
 /** One request for the whole page. Visits are sessions; views are page
- * loads. */
+ * loads. Fetch enough paths to count translated pages and old titles
+ * before grouping them by painting. */
 export const METRICS_QUERY = `query Metrics($account: String!, $site: String!, $host: String!, $from: Time!, $to: Time!, $before: Time!) {
   viewer {
     accounts(filter: { accountTag: $account }) {
       days: rumPageloadEventsAdaptiveGroups(limit: 40, filter: { datetime_geq: $from, datetime_leq: $to, ${FILTER} }, orderBy: [date_ASC]) { count dimensions { date } sum { visits } }
       before: rumPageloadEventsAdaptiveGroups(limit: 1, filter: { datetime_geq: $before, datetime_lt: $from, ${FILTER} }) { count sum { visits } }
-      pages: rumPageloadEventsAdaptiveGroups(limit: 100, filter: { datetime_geq: $from, datetime_leq: $to, ${FILTER}, requestPath_like: "%/paintings/%" }, orderBy: [count_DESC]) { count dimensions { requestPath } }
+      pages: rumPageloadEventsAdaptiveGroups(limit: 1000, filter: { datetime_geq: $from, datetime_leq: $to, ${FILTER}, requestPath_like: "%/paintings/%" }, orderBy: [count_DESC]) { count dimensions { requestPath } }
       sources: rumPageloadEventsAdaptiveGroups(limit: 50, filter: { datetime_geq: $from, datetime_leq: $to, ${FILTER} }, orderBy: [sum_visits_DESC]) { dimensions { refererHost } sum { visits } }
       places: rumPageloadEventsAdaptiveGroups(limit: 10, filter: { datetime_geq: $from, datetime_leq: $to, ${FILTER} }, orderBy: [sum_visits_DESC]) { dimensions { countryName } sum { visits } }
       devices: rumPageloadEventsAdaptiveGroups(limit: 5, filter: { datetime_geq: $from, datetime_leq: $to, ${FILTER} }, orderBy: [sum_visits_DESC]) { dimensions { deviceType } sum { visits } }
@@ -65,16 +66,22 @@ export const METRICS_QUERY = `query Metrics($account: String!, $site: String!, $
  * email or app (apps hide where a visitor came from). */
 export function sourceName(host: string, ownHost: string): string | null {
   const h = host.toLowerCase().replace(/^www\./, "");
-  if (h === ownHost || h === "127.0.0.1" || h === "localhost") return null;
+  if (
+    h === ownHost.toLowerCase().replace(/^www\./, "") ||
+    h === "127.0.0.1" ||
+    h === "localhost"
+  )
+    return null;
   if (h === "") return "Direct";
   const known: Array<[RegExp, string]> = [
     [/(^|\.)(mail\.google\.com|outlook\.live\.com|mail\.yahoo\.com)$/, "Email"],
-    [/(^|\.)google\./, "Google search"],
+    // A link in a shared Google document isn't a search.
+    [/^google\.(?:com|(?:co\.|com\.)?[a-z]{2})$/, "Google search"],
     [/(^|\.)bing\.com$/, "Bing search"],
     [/(^|\.)duckduckgo\.com$/, "DuckDuckGo search"],
     [/(^|\.)instagram\.com$/, "Instagram"],
     [/(^|\.)(facebook\.com|fb\.com|fb\.me)$/, "Facebook"],
-    [/(^|\.)pinterest\./, "Pinterest"],
+    [/(^|\.)pinterest\.(?:com|(?:co\.|com\.)?[a-z]{2})$/, "Pinterest"],
     [/(^|\.)(t\.co|twitter\.com|x\.com)$/, "X (Twitter)"],
     [/(^|\.)threads\.net$/, "Threads"],
     [/(^|\.)reddit\.com$/, "Reddit"],
