@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import sharp from "sharp";
 import { dryBrushQr } from "../../src/lib/painting-qr.ts";
-import { paintedQrSvg, paintingPageUrl, qrSvg } from "../../src/lib/qr.ts";
+import {
+  paintedQrSvg,
+  paintingPageUrl,
+  qrMatrix,
+  qrSvg,
+} from "../../src/lib/qr.ts";
 import {
   favouriteKey,
   paintingLabelPath,
@@ -75,6 +80,25 @@ it("keeps the painting's colours on their own sides of a scannable dry-brush lab
       else coolRight -= delta;
     }
     assert.ok(Math.min(warmLeft, coolRight) > info.width * info.height * 3);
+    // Check all four centres separately. A flat black alignment dot would
+    // otherwise pass both the overall colour test and the scan checks.
+    const n = qrMatrix(url).getModuleCount();
+    const unit = info.width / (n + 8);
+    for (const [x, y] of [
+      [3, 3],
+      [n - 4, 3],
+      [3, n - 4],
+      [n - 7, n - 7],
+    ]) {
+      const px = Math.floor((x + 4.5) * unit);
+      const py = Math.floor((y + 4.5) * unit);
+      const i = (py * info.width + px) * info.channels;
+      const warmth = data[i] - data[i + 2];
+      assert.ok(
+        x < n / 2 ? warmth > 15 : warmth < -15,
+        `${format} marker at ${x},${y}`,
+      );
+    }
     for (const px of format === "print" ? [240, 960, info.width] : [112]) {
       assert.equal(await scanCode(code, px), url, `${format} at ${px}px`);
     }

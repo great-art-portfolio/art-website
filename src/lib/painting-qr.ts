@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import sharp from "sharp";
 import { parsePainting } from "./painting-edit";
+import { paintMarker, unit, type Colour } from "./painting-qr-markers";
 import { qrMatrix, qrRandom } from "./qr";
 
 type Output = "print" | "screen";
@@ -20,8 +21,6 @@ export async function paintingQrSrc(
   return `data:image/webp;base64,${bytes.toString("base64")}`;
 }
 
-type Colour = readonly [number, number, number];
-
 /** Build time only. Paint at 32 samples per module, including a four-module border. */
 export async function dryBrushQr(
   url: string,
@@ -30,8 +29,7 @@ export async function dryBrushQr(
 ) {
   const code = qrMatrix(url);
   const n = code.getModuleCount();
-  const unit = 32,
-    side = (n + 8) * unit;
+  const side = (n + 8) * unit;
 
   const random = qrRandom(url);
   const jitter = (scale: number) => (random() - 0.5) * scale * 2;
@@ -148,20 +146,30 @@ export async function dryBrushQr(
     }
   }
 
-  // Keep all three position squares solid under the paint.
-  for (const [ox, oy] of [
-    [0, 0],
-    [n - 7, 0],
-    [0, n - 7],
-  ] as const) {
-    const c = sample(ox + 3, oy + 3);
-    for (let j = 0; j < 7; j++)
-      for (let i = 0; i < 7; i++) used.add((oy + j) * n + ox + i);
-    for (const inset of [0, 2]) {
+  // Version 3 label URLs have three finders and one alignment target.
+  // Reserve them and lay down the raised edges before the other strokes,
+  // so their shadows and the seeded layout of the rest of the code stay put.
+  const ax = n - 9;
+  const markers = [
+    [0, 0, 7],
+    [n - 7, 0, 7],
+    [0, n - 7, 7],
+    [ax, ax, 5],
+  ] as const;
+  for (const [ox, oy, span] of markers) {
+    const middle = Math.floor(span / 2);
+    const c = sample(ox + middle, oy + middle);
+    for (let j = 0; j < span; j++)
+      for (let i = 0; i < span; i++) used.add((oy + j) * n + ox + i);
+    for (let inset = 0; inset <= 2; inset += 2) {
       const x = ox + inset,
         y = oy + inset,
-        z = 7 - inset * 2;
-      if (inset === 2) stroke(x, y + 1, false, 3, false, c);
+        z = span - inset * 2;
+      if (z === 1) {
+        stroke(x, y, true, 1, false, c);
+        continue;
+      }
+      if (z === 3) stroke(x, y + 1, false, 3, false, c);
       stroke(x, y, false, z, false, c);
       stroke(x + z - 1, y, true, z, false, c);
       stroke(x, y + z - 1, false, z, false, c);
@@ -169,17 +177,6 @@ export async function dryBrushQr(
     }
   }
 
-  // Permanent label URLs, including their translations, use version 3.
-  // Its single alignment target sits seven modules from the far corner.
-  const ax = n - 9,
-    frame = sample(ax + 2, ax + 2);
-  for (let j = 0; j < 5; j++)
-    for (let i = 0; i < 5; i++) used.add((ax + j) * n + ax + i);
-  stroke(ax, ax, false, 5, false, frame);
-  stroke(ax + 4, ax, true, 5, false, frame);
-  stroke(ax, ax + 4, false, 5, false, frame);
-  stroke(ax, ax, true, 4, false, frame);
-  stroke(ax + 2, ax + 2, true, 1, false, frame);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
       if (!open(x, y)) continue;
@@ -217,7 +214,11 @@ export async function dryBrushQr(
         (mx >= n - 7 && my < 7) ||
         (mx < 7 && my >= n - 7) ||
         (mx >= ax && mx < ax + 5 && my >= ax && my < ax + 5);
-      const safe = marker || delta < 0.362;
+      if (marker) {
+        pigment.set(linen, index * 3);
+        continue;
+      }
+      const safe = delta < 0.362;
       const ix = x % unit,
         iy = y % unit;
       // Bridge interior seams only. Leave the bristle tips free at the edges.
@@ -231,63 +232,48 @@ export async function dryBrushQr(
             ix < unit - 7 &&
             ((iy < 7 && my > 0 && code.isDark(my - 1, mx)) ||
               (iy >= unit - 7 && my < n - 1 && code.isDark(my + 1, mx)))));
-      // Rounding the alignment dot avoids a ragged last scanline after resizing.
-      const center = mx === ax + 2 && my === ax + 2;
-      const ink = center
-        ? Math.hypot(
-            Math.max(0, Math.abs(ix + 0.5 - unit / 2) - 11),
-            Math.max(0, Math.abs(iy + 0.5 - unit / 2) - 11),
-          ) <= 5
-        : safe || !inside
-          ? dark
-          : joined || h > 0;
+      const ink = safe || !inside ? dark : joined || h > 0;
       const left = height[index - 1] ?? 0,
         top = height[index - side] ?? 0;
       if (ink) {
         const slope = (h - left) * 0.65 + (h - top) * 0.85;
         const glint = Math.max(0, slope - 0.18);
-        const shine = (slope * 42 + glint * 226) * (marker ? 0.54 : 1);
+        const shine = slope * 42 + glint * 226;
         // Change brightness while retaining differences between the original
         // channels. Only the outside bristles can pick up a lighter highlight.
         const lum =
           (pigment[3 * index] ?? 0) * 0.213 +
           (pigment[3 * index + 1] ?? 0) * 0.715 +
           (pigment[3 * index + 2] ?? 0) * 0.072;
-        const guide = marker && mx >= ax && my >= ax;
         const target = h
-          ? marker
-            ? 37 + Math.max(-5, Math.min(5, shine))
-            : Math.min(87, 16 + lum * 0.42) + Math.max(-9, Math.min(9, shine))
+          ? Math.min(87, 16 + lum * 0.42) + Math.max(-9, Math.min(9, shine))
           : 38;
         for (let c = 0; c < 3; c++) {
           const tint = (pigment[index * 3 + c] ?? 0) - lum;
-          const paint = target + tint * (marker ? 0.5 : 0.97);
+          const paint = target + tint * 0.97;
           const highlight =
-            marker || delta < 0.32
-              ? 0
-              : Math.min(1, Math.max(0, (shine + 1) * 0.07));
+            delta < 0.32 ? 0 : Math.min(1, Math.max(0, (shine + 1) * 0.07));
           const bristle = 0.48;
-          pigment[index * 3 + c] = guide
-            ? 28
-            : paint + Math.max(0, lum - target) * bristle * highlight;
+          pigment[index * 3 + c] =
+            paint + Math.max(0, lum - target) * bristle * highlight;
         }
       } else {
-        const shadow = marker
-          ? 0
-          : left || top
+        const shadow =
+          left || top
             ? 15
             : height[index - side * 2 - 2]
               ? 10
               : height[index - side * 3 - 3]
                 ? 5
                 : 0;
-        const texture = marker
-          ? 0
-          : jitter(2) + (x % 3 === 0 ? 1 : -1) * (y % 3 === 0 ? 3 : -2);
+        const texture =
+          jitter(2) + (x % 3 === 0 ? 1 : -1) * (y % 3 === 0 ? 3 : -2);
         for (let c = 0; c < 3; c++)
           pigment[index * 3 + c] = (linen[c] ?? 240) + texture - shadow;
       }
     }
+  for (const marker of markers)
+    paintMarker({ pigment, side, sample, random }, marker);
   return sharp(Buffer.from(pigment.buffer), {
     raw: { width: side, height: side, channels: 3 },
   })
