@@ -1162,9 +1162,15 @@ test("a phone tap closes the fitted fullscreen painting", async ({
 });
 
 test("slow navigation shows progress and Back resumes at the keyboard's card", async ({
-  page,
+  browser,
 }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  // A controlling worker can answer the navigation without passing
+  // through Playwright's deliberately held network request.
+  const page = await browser.newPage({
+    serviceWorkers: "block",
+    reducedMotion: "reduce",
+  });
+  await stubPreviewRenderer(page);
   await page.goto("/");
   const card = page.locator("#gallery-static a.card").nth(2);
   const href = await card.getAttribute("href");
@@ -1181,7 +1187,7 @@ test("slow navigation shows progress and Back resumes at the keyboard's card", a
   await card.focus();
   const top = await page.evaluate(() => scrollY);
   try {
-    await page.keyboard.press("Enter");
+    await Promise.all([page.waitForRequest("**" + href), card.press("Enter")]);
     await expect(progress).toHaveText("Loading…");
   } finally {
     release();
@@ -1193,4 +1199,5 @@ test("slow navigation shows progress and Back resumes at the keyboard's card", a
   await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(top, 0);
   await page.keyboard.press("Tab");
   await expect(page.locator("#gallery-static .heart").nth(2)).toBeFocused();
+  await page.close();
 });

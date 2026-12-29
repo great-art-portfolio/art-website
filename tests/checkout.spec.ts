@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { stubPreviewRenderer } from "./painting-fixtures";
 
 /**
  * Buy box on painting pages. /api/status and /api/checkout are routed, so
@@ -126,6 +127,9 @@ test("buy sends the page's painting and opens Stripe", async ({ page }) => {
 test("a late checkout cannot redirect the next painting, which can still report a refusal", async ({
   page,
 }) => {
+  // Moving to the neighbouring painting can scroll the 3D preview into
+  // view. Keep the GPU out of the checkout response race.
+  await stubPreviewRenderer(page);
   await stripeStatus(page, true);
   let release = () => {};
   const held = new Promise<void>((resolve) => {
@@ -154,7 +158,12 @@ test("a late checkout cannot redirect the next painting, which can still report 
     release();
   }
   await (await response).finished();
-  await page.locator("#buy-now").click();
+  const [refusal] = await Promise.all([
+    page.waitForResponse("**/api/checkout"),
+    page.locator("#buy-now").click(),
+  ]);
+  expect(refusal.status()).toBe(409);
+  expect(refusal.request().postDataJSON().slug).toBe("indigo-tide");
   await expect(page.locator("#buy-status")).toHaveText(
     "Sorry, this painting has just sold.",
   );
@@ -165,6 +174,7 @@ test("a late checkout cannot redirect the next painting, which can still report 
 test("a stalled check releases Send and a failed note follows only its painting", async ({
   page,
 }) => {
+  await stubPreviewRenderer(page);
   await page.clock.install();
   await page.route("**/api/status", (route) =>
     route.fulfill({ json: { turnstileSiteKey: "local" } }),
@@ -211,9 +221,13 @@ test("a stalled check releases Send and a failed note follows only its painting"
   }
   await send.click();
   await expect.poll(() => requests).toBe(2);
-  await page.locator('.crumbs a[href="/"]').click();
-  await expect(page.locator("#gallery-static")).toBeVisible();
-  answer();
+  try {
+    await page.locator('.crumbs a[href="/"]').click();
+    await page.waitForURL("/");
+    await expect(page.locator("#gallery-static")).toBeVisible();
+  } finally {
+    answer();
+  }
   await expect(page.locator("#outbox-result")).toContainText(
     "couldn’t be sent",
   );
