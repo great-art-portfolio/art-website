@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { SHOW_PRICES } from "../src/lib/site";
+import { VENDOR_HASHES } from "../src/lib/vendor-hashes";
 import { drafts, published, stubPreviewRenderer } from "./painting-fixtures";
 
 const available = published.filter((p) => !p.sold);
@@ -353,7 +354,9 @@ test("3D model waits for the visitor to scroll to it", async ({ page }) => {
     { timeout: 15_000 },
   );
   expect(requests.filter((path) => path === target.modelGlb)).toHaveLength(2);
-  expect(requests).toContain("/js/model-viewer.js");
+  expect(requests).toContain(
+    `/js/${VENDOR_HASHES["model-viewer.js"]}/model-viewer.js`,
+  );
 });
 
 test("install option stays hidden until the browser offers it", async ({

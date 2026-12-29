@@ -1335,9 +1335,12 @@ test("a late 3D viewer cannot replace a newer photo's failed preview", async ({
 }) => {
   // Hold the model tools, then the viewer, to test both independent waits.
   const held: Route[] = [];
-  await page.route(/\/js\/(ar-tooling|model-viewer)\.js/, (route) => {
-    held.push(route);
-  });
+  await page.route(
+    /\/js\/[a-f0-9]+\/(ar-tooling|model-viewer)\.js$/,
+    (route) => {
+      held.push(route);
+    },
+  );
   await page.route("**/api/suggest", (route) =>
     route.fulfill({
       json:

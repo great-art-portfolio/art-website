@@ -6,8 +6,11 @@ import { reportError } from "./report";
 import { VENDOR_HASHES } from "./vendor-hashes";
 import type { WallArWords } from "./wall-ar";
 
-export const MODEL_VIEWER_URL = `/js/model-viewer.js?v=${VENDOR_HASHES["model-viewer.js"]}`;
-export const AR_TOOLING_URL = `/js/ar-tooling.js?v=${VENDOR_HASHES["ar-tooling.js"]}`;
+function bundleUrl(file: keyof typeof VENDOR_HASHES) {
+  return `/js/${VENDOR_HASHES[file]}/${file}`;
+}
+export const MODEL_VIEWER_URL = bundleUrl("model-viewer.js");
+export const AR_TOOLING_URL = bundleUrl("ar-tooling.js");
 
 /** The ar-tooling entry points used by the admin flows. */
 export type ArTooling = Pick<

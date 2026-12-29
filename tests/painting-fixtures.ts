@@ -43,7 +43,7 @@ export const drafts = paintings.filter((p) => p.draft);
 // Scrolling to a form can bring the preview into view. Keep WebGL off the
 // critical path for form tests. Uploads still build the real model files.
 export async function stubPreviewRenderer(target: Page | BrowserContext) {
-  await target.route("**/js/model-viewer.js*", (route) =>
+  await target.route("**/js/*/model-viewer.js", (route) =>
     route.fulfill({
       contentType: "application/javascript",
       body: 'customElements.define("model-viewer", class extends HTMLElement {});',

@@ -82,9 +82,7 @@ execFileSync(
   { stdio: "inherit" },
 );
 
-// The files keep stable names, so pages load them as /js/<file>?v=<hash>:
-// a rebuilt bundle reaches phones at once instead of after the day-long
-// cache (public/_headers).
+// Astro serves /js/<hash>/<file> so each version has its own cache entry.
 const hashes = Object.fromEntries(
   ["model-viewer.js", "ar-tooling.js"].map((file) => [
     file,
