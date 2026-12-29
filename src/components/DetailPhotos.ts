@@ -49,7 +49,7 @@ export function editDetails(report: (msg: string) => void) {
     { once: true },
   );
 
-  const render = () => {
+  const render = (focus?: Photo) => {
     count.textContent = preparing
       ? "Getting photos ready…"
       : photos.length + " of " + limit;
@@ -69,19 +69,24 @@ export function editDetails(report: (msg: string) => void) {
         button.setAttribute("aria-label", label + " photo " + (i + 1));
         button.disabled = preparing;
         button.addEventListener("click", async () => {
+          const focused = document.activeElement === button;
           action();
           preparing = true;
           render();
           await changed?.();
           preparing = false;
           if (!list.isConnected) return;
-          render();
-          add.focus();
+          // Don't take focus back if she started typing during the backup.
+          const refocus = focused && document.activeElement === document.body;
+          render(refocus ? photo : undefined);
+          if (refocus && !photos.includes(photo)) add.focus();
         });
         row.appendChild(button);
+        return button;
       };
+      let move;
       if (i > 0)
-        control("Move up", () => {
+        move = control("Move up", () => {
           photos.splice(i, 1);
           photos.splice(i - 1, 0, photo);
         });
@@ -90,6 +95,12 @@ export function editDetails(report: (msg: string) => void) {
         release(photo);
       });
       list.appendChild(row);
+      // Another Enter moves the same photo again. At the top, park focus
+      // on the photo itself so a repeated key can't remove it.
+      if (photo === focus) {
+        thumbnail.tabIndex = -1;
+        (move ?? thumbnail).focus();
+      }
     });
   };
   render();
@@ -218,7 +229,11 @@ export function editDetails(report: (msg: string) => void) {
     // Only the missing thumbnails need a repo read. Install the new list
     // and its comparison baseline together, before allowing any edits.
     async refresh(saved: string[]) {
-      if (original.join() === saved.join()) return true;
+      if (original.join() === saved.join()) {
+        render();
+        return true;
+      }
+      count.textContent = "Loading saved photos…";
       const sources = await Promise.all(
         saved.map(async (name) => {
           const built = photos.find((photo) => photo.name === name);
@@ -227,9 +242,8 @@ export function editDetails(report: (msg: string) => void) {
       );
       if (!list.isConnected) return false;
       if (sources.includes(null)) {
-        report(
-          "The latest extra photos couldn’t load. Reopen the painting before changing them.",
-        );
+        count.textContent = "The saved photos couldn’t load.";
+        report("The latest extra photos couldn’t load. Please try again.");
         return false;
       }
       const updated: Photo[] = [];

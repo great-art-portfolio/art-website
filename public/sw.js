@@ -1,7 +1,9 @@
 /* Gallery service worker: offline shell, cached artwork, and outbox replay.
  * Bump the cache version whenever behavior changes.
  */
-const VERSION = "gallery-v11";
+const VERSION = "gallery-v12";
+// Filled in from the built homepage by astro.config.mjs.
+const GALLERY_CODE = [];
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const CODE_CACHE = `${VERSION}-code`;
@@ -34,10 +36,10 @@ async function offlineLabel(cache, path) {
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(STATIC_CACHE)
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting()),
+    Promise.all([
+      caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE)),
+      caches.open(CODE_CACHE).then((cache) => cache.addAll(GALLERY_CODE)),
+    ]).then(() => self.skipWaiting()),
   );
 });
 

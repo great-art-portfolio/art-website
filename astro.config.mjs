@@ -3,11 +3,43 @@ import { defineConfig } from "astro/config";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { URL } from "node:url";
 
+// A first visit may be a QR scan. Cache the homepage's styles and static
+// script dependencies with its HTML, without preloading every painting.
+/** @type {Map<string, string[]>} */
+const imports = new Map();
+
 // https://astro.build/config
 export default defineConfig({
   // Production origin, used for absolute share and sitemap URLs.
   site: "https://barbart.ca",
   integrations: [
+    {
+      name: "offline-gallery",
+      hooks: {
+        "astro:build:done": ({ dir }) => {
+          const html = readFileSync(new URL("index.html", dir), "utf8");
+          const files = new Set();
+          for (const [, file] of html.matchAll(
+            /(?:href|src)="(\/_astro\/[\w.-]+\.(?:css|js))"/g,
+          )) {
+            if (file) files.add(file);
+          }
+          // Set iteration also visits newly added dependencies.
+          for (const file of files) {
+            for (const dep of imports.get(file) ?? []) files.add(dep);
+          }
+          const worker = new URL("sw.js", dir);
+          const code = readFileSync(worker, "utf8");
+          writeFileSync(
+            worker,
+            code.replace(
+              "const GALLERY_CODE = [];",
+              "const GALLERY_CODE = " + JSON.stringify([...files].sort()) + ";",
+            ),
+          );
+        },
+      },
+    },
     {
       name: "gallery-legacy-links",
       hooks: {
@@ -62,6 +94,26 @@ export default defineConfig({
     service: { entrypoint: "./src/lib/image-service.ts" },
   },
   vite: {
+    plugins: [
+      {
+        name: "gallery-imports",
+        generateBundle(_, bundle) {
+          for (const chunk of Object.values(bundle)) {
+            if (
+              chunk.type === "chunk" &&
+              chunk.fileName.startsWith("_astro/")
+            ) {
+              imports.set(
+                "/" + chunk.fileName,
+                chunk.imports
+                  .filter((dep) => dep.startsWith("_astro/"))
+                  .map((dep) => "/" + dep),
+              );
+            }
+          }
+        },
+      },
+    ],
     optimizeDeps: {
       // qrcode-generator's ESM build makes the dev pre-bundler return 504s.
       // Serve it unbundled in dev. The production build is unaffected.

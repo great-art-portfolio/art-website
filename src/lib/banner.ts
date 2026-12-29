@@ -32,8 +32,11 @@ export function formatAnnouncement(
   expires: string | null,
   starts = "",
 ): string {
-  const body = text.trim().slice(0, 280);
+  let body = text.trim().slice(0, 280);
   if (body === "") return "";
+  // A blank line stops the parser from treating her first line as a date
+  // header. Ordinary notes keep the original plain-text file format.
+  if (/^(starts|expires):/.test(body)) body = "\n" + body;
   return [starts && `starts: ${starts}`, expires && `expires: ${expires}`, body]
     .filter(Boolean)
     .join("\n");

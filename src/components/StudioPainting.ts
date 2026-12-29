@@ -48,8 +48,8 @@ function initStudio(): void {
       )
     : [];
   for (const control of photoControls) control.inert = true;
-  async function recoverPhotos(ready = true) {
-    await form.restorePhotos(ready);
+  async function recoverPhotos() {
+    await form.restorePhotos();
     for (const control of photoControls) control.inert = false;
   }
   if (mode === "draft") {
@@ -115,19 +115,48 @@ function initStudio(): void {
     return image === "" ? null : `src/content/paintings/${image}`;
   });
   const loadStatus = $("de-load-status");
+  // The legend's retry stays available while the fieldset is disabled.
+  const retryPhotos = $("de-retry-photos");
+  function offerRetry(message: string) {
+    loadStatus.textContent = message;
+    retryLoad = true;
+    saveButton.textContent = "Retry loading";
+    saveButton.disabled = false;
+  }
   const loadRoom = async () => {
     loadStatus.textContent = "Checking the saved painting…";
     const baseRes = await basePromise;
     if (!main.isConnected) return;
     if (baseRes.ok) {
-      initSavedAr(main, baseRes.parsed);
-      form.refreshSavedFields(baseRes.parsed);
-      const refreshed = details.refresh(baseRes.parsed.detailPhotos ?? []);
-      if (form.hasSavedPhotos) await recoverPhotos(await refreshed);
-      if (!main.isConnected) return;
-      void refreshed.then((ready) => {
+      const loadDetails = async () => {
+        retryPhotos.hidden = true;
+        const ready = await details.refresh(baseRes.parsed.detailPhotos ?? []);
+        if (!main.isConnected) return false;
         if (ready && detailsBox instanceof HTMLFieldSetElement)
           detailsBox.disabled = false;
+        else if (!ready && !form.hasSavedPhotos) retryPhotos.hidden = false;
+        return ready;
+      };
+      const refreshed = loadDetails();
+      // Restoring against an incomplete list would discard her unfinished
+      // close-ups. Keep their backup intact until the saved list is ready.
+      // A room without a backup can still save text during a photo outage.
+      if (form.hasSavedPhotos) {
+        const ready = await refreshed;
+        if (!main.isConnected) return;
+        if (!ready) {
+          offerRetry(
+            "Retry loading to recover your extra photos before saving.",
+          );
+          return;
+        }
+      }
+      initSavedAr(main, baseRes.parsed);
+      form.refreshSavedFields(baseRes.parsed);
+      if (form.hasSavedPhotos) await recoverPhotos();
+      if (!main.isConnected) return;
+      retryPhotos.addEventListener("click", () => {
+        if (!retryPhotos.hidden) void loadDetails();
       });
       loadStatus.textContent = "";
       saveButton.disabled = visibility.disabled = false;
@@ -193,11 +222,9 @@ function initStudio(): void {
           : "Couldn't load this painting's file.",
       true,
     );
-    loadStatus.textContent =
-      "Couldn’t check the saved painting. Retry loading to save your changes.";
-    retryLoad = true;
-    saveButton.textContent = "Retry loading";
-    saveButton.disabled = false;
+    offerRetry(
+      "Couldn’t check the saved painting. Retry loading to save your changes.",
+    );
   };
   void loadRoom();
   saveButton.addEventListener("click", () => {

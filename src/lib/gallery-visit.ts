@@ -1,3 +1,5 @@
+import { watchPhoto } from "./photo-source";
+
 const key = "barbart.favourites";
 let saved = new Set<string>();
 
@@ -28,14 +30,19 @@ function paintSaved() {
   if (count) count.textContent = String(cards.length);
   const toggle = document.getElementById("favourites-toggle");
   if (!list || !panel || !toggle) return;
+  // A storage update from another tab mustn't drop keyboard focus.
+  const focused = list.querySelector<HTMLAnchorElement>("a:focus");
   toggle.hidden = cards.length === 0;
   if (toggle.hidden) {
+    if (focused || document.activeElement === toggle)
+      document.querySelector<HTMLAnchorElement>(".collection a.card")?.focus();
     panel.hidden = true;
     toggle.setAttribute("aria-expanded", "false");
     list.replaceChildren();
   }
   if (panel.hidden) return;
   list.replaceChildren();
+  let resume = toggle;
   for (const card of cards) {
     const item = document.createElement("li");
     const link = document.createElement("a");
@@ -47,6 +54,13 @@ function paintSaved() {
       thumbnail.alt = "";
       thumbnail.loading = "lazy";
       thumbnail.fetchPriority = "low";
+      thumbnail.addEventListener(
+        "error",
+        () => {
+          thumbnail.src = card.dataset.thumb || image.src;
+        },
+        { once: true },
+      );
       thumbnail.src = image.currentSrc || card.dataset.thumb || image.src;
       link.appendChild(thumbnail);
     }
@@ -57,7 +71,9 @@ function paintSaved() {
     );
     item.appendChild(link);
     list.appendChild(item);
+    if (focused?.href === link.href) resume = link;
   }
+  if (focused) resume.focus({ preventScroll: true });
 }
 
 function showSaved(open: boolean) {
@@ -288,6 +304,10 @@ function wireComparison() {
 }
 
 function initVisit() {
+  for (const image of document.querySelectorAll<HTMLImageElement>(
+    "a.card picture img",
+  ))
+    watchPhoto(image);
   paintSaved();
   // The saved list is rebuilt during page-load. Focus the final link.
   if (restoreFocus) {

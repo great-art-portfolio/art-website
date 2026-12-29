@@ -146,6 +146,18 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   const room = page.locator("#room-view");
   const photo = page.locator("#photo-wrap");
   const toggle = page.locator("#room-toggle");
+  // The fixed gallery predates close-ups. Add a scoped strip where the
+  // painting template renders it, immediately after the retry notice.
+  await page.locator("#photo-error").evaluate((notice) => {
+    const strip = notice.cloneNode(false);
+    if (!(strip instanceof HTMLElement)) throw new Error("No photo notice");
+    strip.id = "detail-strip";
+    strip.hidden = false;
+    strip.textContent = "Close-up";
+    notice.insertAdjacentElement("afterend", strip);
+  });
+  const strip = page.locator("#detail-strip");
+  await expect(strip).toBeVisible();
   // The painting first; the room is one tap away, on the size line.
   await expect(room).toBeHidden();
   await expect(toggle).toHaveText("See it in a room");
@@ -201,6 +213,7 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
     "/paintings/prairie-moon",
   );
   await expect(page.locator("#compare-title")).toHaveText("Prairie Moon");
+  await expect(strip).toBeHidden();
   await expect(page.locator("#inquiry-reveal")).toBeHidden();
   await page.locator("#compare-back").click();
   await expect(art).toHaveAttribute("alt", /Night Reeds/);
@@ -212,6 +225,7 @@ test("a painting hangs at true size in the room view", async ({ page }) => {
   await waitForRoomFade(room);
   await expect(room).toBeHidden();
   await expect(photo).not.toHaveClass(/in-room/);
+  await expect(strip).toBeVisible();
   await expect(photo).toBeFocused();
 });
 

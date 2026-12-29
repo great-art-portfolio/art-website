@@ -22,6 +22,10 @@ function keepFirstVisit() {
     return;
   const urls = new Set<string>();
   if (url.pathname !== "/") urls.add(url.pathname);
+  // The worker pins the English home. Keep the gallery the printed
+  // label's visitor will actually return to, in their language.
+  const home = document.querySelector<HTMLAnchorElement>("#signature");
+  if (home && /^\/[a-z]{2}$/.test(home.pathname)) urls.add(home.pathname);
   for (const entry of performance.getEntriesByType("resource")) {
     const file = new URL(entry.name);
     if (

@@ -38,21 +38,18 @@ function refreshCapabilities(): void {
 }
 
 async function refreshFlags(): Promise<void> {
+  // Stay with the Guide that started this read, even after a page swap.
+  const flagEmail = $("flag-email");
+  const flagPush = $("flag-push");
+  const flagSocial = $("flag-social");
   try {
     const s = await api.status();
-    const flagEmail = maybe("flag-email");
-    const flagPush = maybe("flag-push");
-    const flagSocial = maybe("flag-social");
-    if (flagEmail !== null) flagEmail.textContent = s.email ? "on" : "off";
-    if (flagPush !== null) flagPush.textContent = s.push ? "on" : "off";
-    if (flagSocial !== null)
-      flagSocial.textContent = s.socialPost ? "on (auto)" : "off";
+    flagEmail.textContent = s.email ? "on" : "off";
+    flagPush.textContent = s.push ? "on" : "off";
+    flagSocial.textContent = s.socialPost ? "on (auto)" : "off";
   } catch {
-    // No API here, such as under astro dev. Say so instead of leaving "…".
-    for (const id of ["flag-email", "flag-push", "flag-social"]) {
-      const el = maybe(id);
-      if (el !== null) el.textContent = "unavailable in this preview";
-    }
+    for (const flag of [flagEmail, flagPush, flagSocial])
+      flag.textContent = "unavailable";
   }
 }
 
@@ -63,9 +60,23 @@ onStudioPage("admin-token", () => {
   const tokenInput = $("admin-token");
   tokenInput.value = getApiToken();
   tokenInput.addEventListener("change", () => {
-    setApiToken(tokenInput.value.trim());
-    setStatus("Token saved on this device.");
-    void refreshFlags();
+    const token = tokenInput.value.trim();
+    const stored = setApiToken(token);
+    if (!stored) {
+      setStatus(
+        "This browser couldn’t update the token. Check its storage settings.",
+        true,
+      );
+      return;
+    }
+    tokenInput.value = token;
+    setStatus(
+      !token
+        ? "Token cleared."
+        : stored === "tab"
+          ? "Token kept only in this tab."
+          : "Token saved on this device.",
+    );
   });
   void refreshFlags();
   refreshCapabilities();

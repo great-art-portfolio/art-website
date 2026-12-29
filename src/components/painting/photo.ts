@@ -1,7 +1,6 @@
-import { replacePhoto, retryUrl } from "../../lib/photo-source";
+import { replacePhoto, retryUrl, watchPhoto } from "../../lib/photo-source";
 
-/** A failed AVIF request does not make <picture> try its WebP fallback.
- * Only replace the responsive sources on failure, never a studio preview. */
+/** Offer a manual retry if the fallback image also failed. */
 export function initPhoto() {
   const image = document.querySelector<HTMLImageElement>(
     "#photo-wrap picture img",
@@ -9,18 +8,11 @@ export function initPhoto() {
   const error = document.getElementById("photo-error");
   const retry = error?.querySelector("button");
   if (!image || !error || !retry || image.dataset.recovery) return;
-  image.dataset.recovery = "1";
   const webp = image.src;
-  const failed = () => {
-    if (!image.isConnected || image.src.startsWith("blob:")) return;
-    if (image.srcset && image.currentSrc !== webp) {
-      replacePhoto(image, webp);
-      return;
-    }
+  watchPhoto(image, () => {
     error.hidden = false;
     retry.disabled = false;
-  };
-  image.addEventListener("error", failed);
+  });
   image.addEventListener("load", () => {
     error.hidden = true;
     retry.disabled = false;
@@ -29,5 +21,4 @@ export function initPhoto() {
     retry.disabled = true;
     replacePhoto(image, retryUrl(webp));
   });
-  if (image.complete && !image.naturalWidth) failed();
 }

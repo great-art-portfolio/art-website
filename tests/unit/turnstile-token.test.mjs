@@ -90,6 +90,38 @@ describe("takeTurnstileToken", () => {
     assert.equal(await takeTurnstileToken("#m", 20), "t3");
   });
 
+  it("keeps a new page’s check when the previous widget responds late", async () => {
+    stubBrowser("pk");
+    ensureTurnstile("#m");
+    await tick();
+    const previous = rendered;
+    const next = new FakeElement();
+    globalThis.document.querySelector = () => next;
+    ensureTurnstile("#m");
+    await tick();
+    rendered.callback("current");
+    previous["expired-callback"]();
+    previous.callback("stale");
+    assert.equal(await takeTurnstileToken("#m", 50), "current");
+  });
+
+  it("retries a failed widget render instead of waiting for a missing callback", async () => {
+    stubBrowser("pk");
+    const api = globalThis.window.turnstile;
+    const render = api.render;
+    api.render = () => {
+      throw new Error("render failed");
+    };
+    ensureTurnstile("#m");
+    await tick();
+    assert.equal(await takeTurnstileToken("#m", 1000), "");
+    api.render = render;
+    ensureTurnstile("#m");
+    await tick();
+    rendered.callback("recovered");
+    assert.equal(await takeTurnstileToken("#m", 50), "recovered");
+  });
+
   it("doesn't wait when the widget script is blocked", async () => {
     stubBrowser("pk");
     globalThis.window = {};

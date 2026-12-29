@@ -147,6 +147,7 @@ export const api = {
   /** Reads the banner text from the repo. */
   async getBanner(): Promise<string> {
     const data = await request("/api/commit", announcementSchema, {
+      signal: AbortSignal.timeout(30_000),
       headers: adminHeaders(),
       cache: "no-store",
     });
@@ -312,6 +313,7 @@ export const api = {
     push: boolean;
   }> {
     return await request("/api/status", statusSchema, {
+      signal: AbortSignal.timeout(15_000),
       headers: adminHeaders(),
     });
   },

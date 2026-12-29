@@ -22,6 +22,20 @@ describe("announcement files", () => {
         { text, expires, starts },
       );
     }
+    for (const note of ["starts: 2027-05-21", "expires: 2027-06-30"]) {
+      assert.deepEqual(parseAnnouncement(formatAnnouncement(note, null)), {
+        text: note,
+        expires: null,
+      });
+      assert.deepEqual(
+        parseAnnouncement(formatAnnouncement(note, null, "2027-05-01")),
+        {
+          text: note,
+          starts: "2027-05-01",
+          expires: null,
+        },
+      );
+    }
     assert.deepEqual(parseAnnouncement("expires: soon\nHi"), {
       text: "expires: soon\nHi",
       expires: null,

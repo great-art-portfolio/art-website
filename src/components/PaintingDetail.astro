@@ -495,7 +495,14 @@ const comparisons = room
       )}
       {studio && (
         <fieldset id="de-details">
-          <legend>More photos</legend>
+          <legend>
+            More photos
+            {mode === "edit" && (
+              <button type="button" id="de-retry-photos" hidden>
+                Retry loading photos
+              </button>
+            )}
+          </legend>
           <p class="hint">
             Add close-ups, texture or a side view. The first photo above stays
             on the gallery and the wall.

@@ -88,6 +88,20 @@
   font-size: 1.15rem;
   padding: 0;
 }
+#de-retry-photos {
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+  color: var(--accent);
+  background: none;
+  border: none;
+  min-height: 2.75rem;
+  text-decoration: underline;
+}
+#de-retry-photos:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 #de-detail-list :global(.tile-row) {
   margin: 0.5rem 0;
   align-items: center;

@@ -106,6 +106,40 @@ test("hover prefetches a card without moving it under reduced motion, then a cli
   await expect(page.locator(".info h1")).toHaveText(available[0]?.title ?? "");
 });
 
+test("favourites stay usable when AVIF fails and another tab updates the list", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  const page = await context.newPage();
+  await page.route("**/*.avif", (route) => route.abort());
+  await page.goto("/");
+  for (const section of [".feature", "#gallery-static", "#sold"]) {
+    const image = page.locator(section + " a.card img").first();
+    await image.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        image.evaluate(
+          (img: HTMLImageElement) => img.naturalWidth && img.currentSrc,
+        ),
+      )
+      .toMatch(/\.webp$/);
+  }
+  await page.locator("#sold .heart").first().click();
+  const toggle = page.locator("#favourites-toggle");
+  await toggle.click();
+  const saved = page.locator("#favourites a");
+  await saved.focus();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.locator(".feature .heart").click();
+  await expect(saved).toHaveCount(2);
+  await expect(saved.last()).toBeFocused();
+  await other.locator("#sold .heart").first().click();
+  await expect(saved).toHaveCount(1);
+  await expect(toggle).toBeFocused();
+  await context.close();
+});
+
 test("a saved painting stays saved through a swipe and returns to the same gallery spot", async ({
   browser,
 }) => {
@@ -532,7 +566,9 @@ test("a first visit by QR keeps the localized painting and its photo available o
     .poll(() =>
       page.evaluate(
         async ([path, src]) =>
-          !!(await caches.match(path)) && !!(await caches.match(src)),
+          !!(await caches.match(path)) &&
+          !!(await caches.match(src)) &&
+          !!(await caches.match("/fr")),
         [path, src] as const,
       ),
     )
@@ -544,6 +580,13 @@ test("a first visit by QR keeps the localized painting and its photo available o
   await expect
     .poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
+  // A first-time visitor has never opened the gallery. Its HTML, design
+  // and interactions should still be available in the scanned language.
+  await page.locator('.crumbs a[href="/fr"]').click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await expect(page.locator("#gallery-static")).toHaveCSS("display", "grid");
+  await page.locator("#gallery-static .heart").first().click();
+  await expect(page.locator("#favourite-count")).toHaveText("1");
 });
 
 test("offline gallery keeps the last price seen online and never caches admin", async ({

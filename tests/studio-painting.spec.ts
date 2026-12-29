@@ -393,7 +393,16 @@ test("a close-up saved since the last build can be viewed and edited immediately
     }),
   );
   const writes = await captureDraft(page);
+  await page.route("**/api/photo?*", (r) => r.fulfill({ status: 503 }), {
+    times: 1,
+  });
   await page.goto("/admin/paintings/first-thaw");
+  // Without an unfinished photo edit, a thumbnail outage needn't
+  // disable text edits or force a reload to try the photos again.
+  await expect(page.locator("#de-retry-photos")).toBeVisible();
+  await expect(page.locator("#de-save")).toBeEnabled();
+  await page.locator("#de-retry-photos").click();
+  await expect(page.locator("#de-retry-photos")).toBeHidden();
   await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
   await expect(page.locator("#de-detail-list img")).toHaveJSProperty(
     "naturalWidth",
@@ -403,9 +412,21 @@ test("a close-up saved since the last build can be viewed and edited immediately
     .locator("#de-detail-files")
     .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
   await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
-  await page.getByRole("button", { name: "Move up photo 2" }).click();
+  await page.getByRole("button", { name: "Move up photo 2" }).press("Enter");
+  await expect(page.locator("#de-detail-list img").first()).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
+  // A failed thumbnail read must not retire the unsaved photo or its order.
+  await page.route("**/api/photo?*", (r) => r.fulfill({ status: 503 }), {
+    times: 1,
+  });
   await page.reload();
+  await expect(page.locator("#de-save")).toHaveText("Retry loading");
+  await expect(page.locator("#de-visibility")).toBeDisabled();
+  await page.locator("#de-price").fill("190");
+  await page.locator("#de-save").click();
+  await expect(page.locator("#de-price")).toHaveValue("190");
+  expect(writes).toHaveLength(0);
   await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
   await expect(page.locator("#de-detail-list img").first()).toHaveJSProperty(
     "naturalWidth",
@@ -414,6 +435,7 @@ test("a close-up saved since the last build can be viewed and edited immediately
   await page.locator("#de-save").click();
   await expect(page).toHaveURL(/\/admin\/?$/);
   expect(committedText(writes[0], path)).toContain(", " + name);
+  expect(committedText(writes[0], path)).toContain("price: 190.00");
   expect(writes[0]?.files.filter((f) => f.path.endsWith(".jpg"))).toHaveLength(
     1,
   );

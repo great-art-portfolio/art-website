@@ -25,6 +25,8 @@ const RESERVED_PATHS = new Set([
   "accounts",
   "direct",
   "stories",
+  "share",
+  "s",
   "highlights",
   "about",
   "legal",
@@ -67,7 +69,7 @@ export function parseInstagram(raw: string): InstagramParseResult {
         error: "Add your username after instagram.com/ — e.g. @barbarastraka.",
       };
     }
-    const lower = first.toLowerCase();
+    const lower = first.replace(/^@+/, "").toLowerCase();
     const second = (segments[1] ?? "").replace(/^@+/, "");
     if (
       lower === "stories" &&

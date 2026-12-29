@@ -836,6 +836,47 @@ test("an older dashboard response cannot move a sold painting back to Available"
   ).toHaveCount(0);
 });
 
+test("the Guide distinguishes a tab-only token from blocked storage", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError");
+      },
+    });
+  });
+  await page.route("**/api/commit*", (route) =>
+    route.fulfill({ json: { content: '{"languages":[]}' } }),
+  );
+  await page.goto("/admin/guide");
+  const token = page.locator("#admin-token");
+  const status = page.locator("#admin-status");
+  await page.locator("#sec-info summary").click();
+  await token.fill("test");
+  await token.blur();
+  await expect(status).toContainText("only in this tab");
+  await page.reload();
+  await expect(token).toHaveValue("test");
+  await page.locator("#sec-info summary").click();
+  await token.fill("");
+  await token.blur();
+  await expect(status).toContainText("cleared");
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("ADMIN_API_TOKEN")),
+  ).toBeNull();
+  await page.evaluate(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError");
+      },
+    });
+  });
+  await token.fill("different");
+  await token.blur();
+  await expect(status).toContainText("couldn’t update");
+});
+
 test("language choices stay in sync with the save in progress", async ({
   page,
 }) => {
@@ -1912,7 +1953,13 @@ test("qr codes page commits Instagram to repo when publishing is enabled", async
   // Only Remove can clear a saved account. A partial URL must not
   // silently become a different username on Save or on the printed card.
   await page.locator("#plaque-ig-edit").click();
-  for (const partial of ["@", "", "https", "www"]) {
+  for (const partial of [
+    "@",
+    "",
+    "https",
+    "www",
+    "https://www.instagram.com/share/reel/XYZ987/",
+  ]) {
     await page.locator("#plaque-ig-input").fill(partial);
     await page.locator("#plaque-ig-save").click();
     await expect(page.locator("#plaque-ig-error")).toBeVisible();

@@ -127,7 +127,7 @@ export function ensureTurnstile(mountSelector: string): void {
       mount.dataset.turnstileWired = "1";
       // A View Transitions swap brings a fresh mount; forget the old one.
       const stale = widgets.get(mountSelector);
-      widgets.set(mountSelector, {
+      const widget: Widget = {
         id: "",
         mount,
         token: "",
@@ -135,21 +135,26 @@ export function ensureTurnstile(mountSelector: string): void {
           ...(stale?.waiters ?? []),
           ...(early.get(mountSelector) ?? []),
         ],
-      });
+      };
+      widgets.set(mountSelector, widget);
       early.delete(mountSelector);
       try {
         const id = api.render(mountSelector, {
           sitekey: key,
-          callback: (token) => deliver(mountSelector, token),
+          // A late callback from the previous page must not replace or
+          // expire the check on the new form with the same selector.
+          callback: (token) => {
+            if (widgets.get(mountSelector) === widget)
+              deliver(mountSelector, token);
+          },
           "expired-callback": () => {
-            const w = widgets.get(mountSelector);
-            if (w !== undefined) w.token = "";
+            widget.token = "";
           },
         });
-        const widget = widgets.get(mountSelector);
-        if (widget !== undefined) widget.id = typeof id === "string" ? id : "";
+        widget.id = typeof id === "string" ? id : "";
       } catch {
         mount.dataset.turnstileWired = "";
+        for (const settle of widget.waiters.splice(0)) settle("");
       }
     });
   });
@@ -192,6 +197,8 @@ export async function takeTurnstileToken(
   ) {
     return "";
   }
+  // A failed render has no callback. The next submit tries rendering again.
+  if (widget && widget.mount.dataset.turnstileWired !== "1") return "";
   let token: string;
   if (widget !== undefined && widget.token !== "") {
     token = widget.token;

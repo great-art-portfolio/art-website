@@ -587,7 +587,7 @@ export function createForm(
     });
   }
 
-  async function restorePhotos(detailsReady = true) {
+  async function restorePhotos() {
     const key = roomKey(main);
     const pending = pendingMedia;
     if (!key || !pending?.media) return;
@@ -595,8 +595,7 @@ export function createForm(
       const data = await readPhotos(key, pending.media);
       if (!main.isConnected) return;
       if (!data) throw new Error("Missing photos");
-      const extras =
-        !data.details || (detailsReady && details.restore(data.details));
+      const extras = !data.details || details.restore(data.details);
       const image =
         !data.main ||
         ((version === data.version ||

@@ -63,7 +63,7 @@
 #detail-strip button:is(:hover, :focus-visible) {
   outline: 2px solid var(--accent);
 }
-.in-room + #detail-strip {
+.in-room ~ #detail-strip {
   display: none;
 }
 .info {
