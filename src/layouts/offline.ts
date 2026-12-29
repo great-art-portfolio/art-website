@@ -1,10 +1,9 @@
 import { armOutboxFlush } from "../lib/queue";
+import { ensureTurnstile, takeTurnstileToken } from "../lib/turnstile-widget";
 
 // A buyer may return to the gallery without reopening the painting.
 // Load the spam check only when there is a saved inquiry to send.
-armOutboxFlush(async (retry) => {
-  const { ensureTurnstile, takeTurnstileToken } =
-    await import("../lib/turnstile-widget");
+armOutboxFlush((retry) => {
   ensureTurnstile("#outbox-turnstile");
   return takeTurnstileToken("#outbox-turnstile", undefined, retry);
 });

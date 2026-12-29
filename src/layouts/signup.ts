@@ -1,6 +1,7 @@
 import type { Strings } from "../i18n/en";
 import { pageMessage } from "../lib/page-data";
 import { readReceipt } from "../lib/receipt";
+import { ensureTurnstile, takeTurnstileToken } from "../lib/turnstile-widget";
 
 function notifyMsg(key: keyof Strings["notifyClient"]) {
   return pageMessage("notify-email-form", key);
@@ -8,20 +9,17 @@ function notifyMsg(key: keyof Strings["notifyClient"]) {
 // View Transitions keep this script alive across navigations, so
 // elements are looked up on each use. Wiring runs immediately and on
 // astro:page-load, guarded against wiring the same DOM twice.
-// Spam check, shared with the inquiry form via lib/turnstile-widget.
-// Tokens are single-use, so Join and Leave each take their own.
+// Keep the small loader with the form. WebKit remembers a failed dynamic
+// import if the dialog first opens offline. The external check still waits
+// until the dialog opens.
 function loadNotifyTurnstile() {
-  void import("../lib/turnstile-widget").then(({ ensureTurnstile }) =>
-    ensureTurnstile("#notify-turnstile-mount"),
-  );
+  ensureTurnstile("#notify-turnstile-mount");
 }
 
-async function notifyToken() {
-  const { ensureTurnstile, takeTurnstileToken } =
-    await import("../lib/turnstile-widget");
+function notifyToken() {
   // The dialog may have opened offline. Retry the mount on either action.
-  ensureTurnstile("#notify-turnstile-mount");
-  return await takeTurnstileToken("#notify-turnstile-mount");
+  loadNotifyTurnstile();
+  return takeTurnstileToken("#notify-turnstile-mount");
 }
 
 function checkMessage() {

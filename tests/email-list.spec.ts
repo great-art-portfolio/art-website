@@ -127,8 +127,11 @@ test("a failed email action offers a retry without claiming success", async ({
 
 test("a signup dialog opened offline can join or leave after reconnecting", async ({
   page,
+  context,
 }) => {
   const tokens: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   await page.route("https://challenges.cloudflare.com/**", (route) =>
     route.fulfill({
       contentType: "application/javascript",
@@ -146,26 +149,32 @@ test("a signup dialog opened offline can join or leave after reconnecting", asyn
     "#notify-email-form button[type=submit]",
     "#notify-email-leave",
   ]) {
-    await page.route("**/api/status", (route) =>
-      route.fulfill({ json: { turnstileSiteKey: "local" } }),
-    );
-    await page.route(
-      "**/api/status",
-      (route) => route.abort("internetdisconnected"),
-      { times: 1 },
-    );
     await page.goto("/");
-    const interrupted = page.waitForEvent("requestfailed", (r) =>
-      r.url().endsWith("/api/status"),
+    await expect(page.locator("#notify-dialog")).toHaveAttribute(
+      "data-ready",
+      "",
+    );
+    // Disconnect the whole page. A first-time visitor doesn't have any
+    // lazy modules cached either, and WebKit remembers a failed import.
+    await context.setOffline(true);
+    const interrupted = page.waitForEvent(
+      "requestfailed",
+      (r) => r.url().endsWith("/api/status") || r.resourceType() === "script",
     );
     await page.locator("#notify-nav").click();
     await interrupted;
     await page.locator("#notify-email").fill("visitor@local.test");
+    await page.route("**/api/status", (route) =>
+      route.fulfill({ json: { turnstileSiteKey: "local" } }),
+    );
+    await context.setOffline(false);
     await page.locator(button).click();
     await expect(page.locator("#notify-status")).toContainText(
       /Check your inbox|off the list/,
     );
+    await page.unroute("**/api/status");
   }
+  expect(errors).toEqual([]);
   expect(tokens).toEqual(["fresh", "fresh"]);
 });
 
