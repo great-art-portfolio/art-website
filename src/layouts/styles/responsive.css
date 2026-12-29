@@ -143,6 +143,9 @@
 .footer-lang {
   margin-top: 0.75rem;
 }
+.site-footer:has(~ #lang-offer:not([hidden])) {
+  padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+}
 /* "Lire ce site en français": offered once to a visitor whose browser
    prefers another of her languages. A quiet card at the foot of the
    screen that fades in. */

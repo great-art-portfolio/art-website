@@ -5,6 +5,8 @@
  * `online` and on page load.
  */
 
+import { readReceipt } from "./receipt";
+
 const DB_NAME = "gallery-outbox";
 const STORE = "posts";
 const SYNC_TAG = "gallery-outbox";
@@ -176,8 +178,7 @@ const SPAM_CHECK = 403;
 async function delivered(path: string, res: Response): Promise<boolean> {
   if (path !== "/api/inquiries") return res.ok;
   if (res.status !== 201) return false;
-  const data: unknown = await res.json().catch(() => null);
-  return !!data && typeof data === "object" && "ok" in data && data.ok === true;
+  return (await readReceipt(res)) !== null;
 }
 
 /** Swaps in a fresh spam-check token, since the saved one expires within
@@ -254,6 +255,7 @@ export async function flushOutbox(
             ? withToken(post.body, await freshToken())
             : post.body;
         const res = await fetch(post.path, {
+          signal: AbortSignal.timeout(30000),
           method: "POST",
           redirect: "error",
           headers: { "Content-Type": "application/json" },
@@ -301,6 +303,7 @@ export async function queuePost(
   let dropped = false;
   try {
     const res = await fetch(path, {
+      signal: AbortSignal.timeout(30000),
       method: "POST",
       redirect: "error",
       headers: { "Content-Type": "application/json" },
@@ -330,6 +333,21 @@ export async function queuePost(
     return "queued";
   } catch {
     return "failed";
+  }
+}
+
+/** The original form went away during an Astro navigation. Use the same
+ * site-wide feedback as a background delivery, without displaying names. */
+export function showInquiryResult(
+  id: string,
+  result: Awaited<ReturnType<typeof queuePost>>,
+) {
+  if (result === "queued") {
+    pendingIds.add(id);
+    const pending = document.getElementById("outbox-pending");
+    if (pending) pending.hidden = false;
+  } else {
+    receipt({ id, sent: result === "sent" }, true);
   }
 }
 

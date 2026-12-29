@@ -152,6 +152,8 @@ export const de: Strings = {
       "Eine Nachricht ist nach 30 Tagen abgelaufen, ohne gesendet zu werden. Bitte sende sie erneut.",
     savedOffline:
       "Auf diesem Gerät gespeichert. Sobald Sie online sind, versuchen wir es automatisch erneut.",
+    checkUnavailable:
+      "Die Spamprüfung konnte nicht geladen werden. Prüfe deine Verbindung oder deinen Inhaltsblocker und versuche es erneut.",
     finishCheck:
       "Noch ein Schritt — schließen Sie die kurze Prüfung oben ab und tippen Sie dann erneut auf „Anfrage senden“.",
     failed:

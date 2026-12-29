@@ -156,3 +156,67 @@ test("a late checkout cannot redirect the next painting, which can still report 
   await expect(page.locator("#buy-now")).toBeEnabled();
   await expect(page).toHaveURL(/\/paintings\/indigo-tide$/);
 });
+
+test("a stalled check releases Send and a failed note follows only its painting", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.route("**/api/status", (route) =>
+    route.fulfill({ json: { turnstileSiteKey: "local" } }),
+  );
+  let release = () => {};
+  const hold = new Promise<void>((r) => {
+    release = r;
+  });
+  await page.route("https://challenges.cloudflare.com/**", async (route) => {
+    await hold;
+    await route.abort();
+  });
+  let requests = 0;
+  let answer = () => {};
+  const waiting = new Promise<void>((r) => {
+    answer = r;
+  });
+  await page.route("**/api/inquiries", async (route) => {
+    requests++;
+    if (requests === 2) await waiting;
+    return route.fulfill(
+      requests < 3
+        ? { status: 403, json: { error: "Spam check failed" } }
+        : { status: 201, json: { ok: true } },
+    );
+  });
+  await page.goto("/paintings/first-thaw");
+  await page.locator("#inquiry-reveal").click();
+  const form = page.locator("#inquiry-form");
+  const message = form.locator("textarea");
+  const send = form.locator("button[type=submit]");
+  const status = page.locator("#inquiry-status");
+  await form.locator("[name=name]").fill("Buyer");
+  await form.locator("[name=email]").fill("buyer@local.test");
+  await message.fill("Can I see this painting?");
+  await send.click();
+  try {
+    await expect(page.locator("#turnstile-script")).toBeAttached();
+    await page.clock.fastForward(13000);
+    await expect(status).toContainText("spam check didn’t load");
+    await expect(send).toBeEnabled();
+  } finally {
+    release();
+  }
+  await send.click();
+  await expect.poll(() => requests).toBe(2);
+  await page.locator('.crumbs a[href="/"]').click();
+  await expect(page.locator("#gallery-static")).toBeVisible();
+  answer();
+  await expect(page.locator("#outbox-result")).toContainText(
+    "couldn’t be sent",
+  );
+  await page.goBack();
+  await expect(message).toBeVisible();
+  await expect(message).toHaveValue("Can I see this painting?");
+  await expect(form.locator("[name=email]")).toHaveValue("buyer@local.test");
+  await send.click();
+  await expect(status).toContainText("sent to the artist");
+  await expect(message).toHaveValue("");
+});

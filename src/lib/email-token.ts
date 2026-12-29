@@ -1,4 +1,5 @@
 import { pageMessage } from "./page-data";
+import { readReceipt } from "./receipt";
 
 type EmailAction = "confirm" | "unsubscribe";
 
@@ -20,11 +21,7 @@ async function settleToken(
       }),
     });
     if (res.status === 400) return "invalid";
-    if (!res.ok) return "retry";
-    const data: unknown = await res.json();
-    return data && typeof data === "object" && "ok" in data && data.ok === true
-      ? "ok"
-      : "retry";
+    return (await readReceipt(res)) ? "ok" : "retry";
   } catch {
     return "retry";
   }

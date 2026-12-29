@@ -147,6 +147,8 @@ export const pt: Strings = {
       "Uma mensagem expirou após 30 dias sem ser enviada. Envie-a novamente.",
     savedOffline:
       "Mensagem salva neste dispositivo. Tentaremos enviá-la novamente quando você estiver on-line.",
+    checkUnavailable:
+      "A verificação de spam não carregou. Verifique a conexão ou o bloqueador de conteúdo e tente novamente.",
     finishCheck:
       "Falta só um passo — conclua a verificação rápida acima e toque em “Enviar mensagem” de novo.",
     failed: "Não foi possível enviar — confira seu e-mail e tente de novo.",

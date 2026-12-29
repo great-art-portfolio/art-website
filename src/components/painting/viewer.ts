@@ -1,4 +1,5 @@
 import { pageMsg, readPageData } from "./data";
+import { mountViewer } from "../../lib/painting-viewer";
 
 /** "View on your wall" AR viewer, rendered only when models exist. */
 export function initAr() {
@@ -13,18 +14,16 @@ export function initAr() {
   const build = () => {
     if (!stage.isConnected || stage.dataset.state === "loading") return;
     stage.dataset.state = "loading";
-    void import("../../lib/painting-viewer")
-      .then(({ mountViewer }) =>
-        mountViewer(mount, stage, glb, usdz, alt, title, pageMsg),
-      )
-      .catch((err) => {
+    void mountViewer(mount, stage, glb, usdz, alt, title, pageMsg).catch(
+      (err) => {
         if (!stage.isConnected) return;
         stage.dataset.state = "error";
         if (!retry) mount.hidden = true;
         void import("../../lib/report")
           .then(({ reportError }) => reportError("ar.preview", err, { glb }))
           .catch(() => {});
-      });
+      },
+    );
   };
   retry?.addEventListener("click", build);
   // Wait until the middle of the painting comes into view. On short

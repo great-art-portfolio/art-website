@@ -3,11 +3,34 @@ import { messageLength } from "../../lib/inquiry";
 
 // Keep the outbox and the small widget loader available even if the
 // connection disappears before the buyer opens the form.
-import { queuePost } from "../../lib/queue";
+import { queuePost, showInquiryResult } from "../../lib/queue";
 import {
   ensureTurnstile,
   takeTurnstileToken,
 } from "../../lib/turnstile-widget";
+
+type Delivery = Awaited<ReturnType<typeof queuePost>>;
+type Attempt = {
+  id: ReturnType<typeof crypto.randomUUID>;
+  data: FormData;
+  result?: Delivery;
+  show?: (result: Delivery) => boolean;
+};
+
+// An Astro swap removes the form but keeps its request alive. Keep failed
+// notes only in this tab's memory, separate by work and from privacy mail.
+const attempts = new Map<string, Attempt>();
+
+function warnOnExit(event: BeforeUnloadEvent) {
+  event.preventDefault();
+}
+
+function checkFeedback() {
+  const mount = document.getElementById("turnstile-mount");
+  return pageMsg(
+    mount?.dataset.turnstileWired === "1" ? "finishCheck" : "checkUnavailable",
+  );
+}
 
 /** Turnstile spam check, shared with the collector modal. Each send
  * takes its own single-use token. */
@@ -53,10 +76,13 @@ export function initInquiry() {
     const fields = form.querySelectorAll(
       'input[name="name"],input[name="email"],textarea[name="message"]',
     );
+    const { slug, title, priceCents, mdPath, labelPath } = readPageData();
+    const key = privacy ? "privacy" : labelPath || mdPath;
     // A queued copy keeps the words and contact details from submission.
     // A receipt for it must never confirm later edits to the form.
     for (const field of fields) {
       field.addEventListener("input", () => {
+        attempts.delete(key);
         if (status.dataset.edited) return;
         if (status.dataset.queued) {
           status.dataset.edited = pageMsg("earlierSent");
@@ -69,6 +95,54 @@ export function initInquiry() {
     const submitEl = form.querySelector('button[type="submit"]');
     const submitBtn = submitEl instanceof HTMLButtonElement ? submitEl : null;
     if (submitBtn) submitBtn.disabled = false;
+    const busy = (value: boolean) => {
+      sending = value;
+      for (const field of fields) field.toggleAttribute("readonly", value);
+      if (submitBtn) submitBtn.disabled = value;
+    };
+    function follow(attempt: Attempt) {
+      const show = (result: Delivery) => {
+        if (!form?.isConnected || !status) return false;
+        busy(false);
+        if (result === "queued") status.dataset.queued = attempt.id;
+        say(
+          status,
+          result === "sent"
+            ? pageMsg("sent")
+            : result === "queued"
+              ? pageMsg("savedOffline")
+              : result === "check"
+                ? checkFeedback()
+                : pageMsg("failed"),
+        );
+        if (result === "sent") {
+          status.dataset.delivered = "1";
+          form.reset();
+          checkLength();
+        }
+        return true;
+      };
+      if (attempt.result) show(attempt.result);
+      else {
+        attempt.show = show;
+        busy(true);
+        if (status) say(status, pageMsg("sending"));
+      }
+    }
+    const previous = attempts.get(key);
+    if (previous) {
+      for (const field of fields) {
+        if (
+          field instanceof HTMLInputElement ||
+          field instanceof HTMLTextAreaElement
+        )
+          field.value = String(previous.data.get(field.name) ?? "");
+      }
+      checkLength();
+      follow(previous);
+      const reveal = document.getElementById("inquiry-reveal");
+      if (reveal) reveal.dataset.pending = "1";
+    }
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (sending) return;
@@ -76,18 +150,13 @@ export function initInquiry() {
       if (!form.reportValidity()) return;
       const data = new FormData(form);
       if ((data.get("website") ?? "") !== "") return; // honeypot
-      sending = true;
-      const queueId = crypto.randomUUID();
+      const attempt: Attempt = { id: crypto.randomUUID(), data };
+      attempts.set(key, attempt);
+      follow(attempt);
+      window.addEventListener("beforeunload", warnOnExit);
       delete status.dataset.queued;
       delete status.dataset.edited;
       delete status.dataset.delivered;
-      // Hold the exact words and contact details the buyer submitted.
-      for (const field of fields) field.setAttribute("readonly", "");
-      if (submitBtn !== null) submitBtn.disabled = true;
-      say(status, pageMsg("sending"));
-      // The file stays with the work even when another painting takes
-      // its old title before a queued inquiry gets through.
-      const { slug, title, priceCents, mdPath, labelPath } = readPageData();
       const subject = privacy
         ? { topic: "privacy" }
         : {
@@ -104,7 +173,7 @@ export function initInquiry() {
             "/api/inquiries",
             {
               ...subject,
-              submissionId: queueId,
+              submissionId: attempt.id,
               name: String(data.get("name") ?? ""),
               email: String(data.get("email") ?? ""),
               message: String(data.get("message") ?? ""),
@@ -113,39 +182,22 @@ export function initInquiry() {
               // So she knows which language they read the page in.
               locale,
             },
-            queueId,
-          ).then((result) => {
-            if (result === "queued") status.dataset.queued = queueId;
-            say(
-              status,
-              result === "sent"
-                ? pageMsg("sent")
-                : result === "queued"
-                  ? pageMsg("savedOffline")
-                  : result === "check"
-                    ? pageMsg("finishCheck")
-                    : pageMsg("failed"),
-            );
-            if (result === "sent") {
-              status.dataset.delivered = "1";
-              form.reset();
-              checkLength();
-            }
-          }),
+            attempt.id,
+          ),
         )
         .catch((err) => {
-          // A broken spam check mustn't leave "Sending…" up forever.
-          say(status, pageMsg("failed"));
           void import("../../lib/report").then((m) =>
             m.reportError("inquiry.submit_failed", err),
           );
+          return "failed" as const;
         })
-        .finally(() => {
-          sending = false;
-          for (const field of fields) field.removeAttribute("readonly");
-          if (submitBtn !== null && submitBtn.isConnected) {
-            submitBtn.disabled = false;
-          }
+        .then((result) => {
+          attempt.result = result;
+          if (result === "sent" || result === "queued") attempts.delete(key);
+          if (![...attempts.values()].some((item) => !item.result))
+            window.removeEventListener("beforeunload", warnOnExit);
+          if (!attempt.show?.(result)) showInquiryResult(attempt.id, result);
+          delete attempt.show;
         });
     });
   }

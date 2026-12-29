@@ -97,7 +97,10 @@ test("signup status can be selected and copied without dismissing the dialog", a
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.route("**/api/collectors", (route) =>
-    route.fulfill({ json: { devConfirmUrl: "/confirm" } }),
+    route.fulfill({
+      status: 201,
+      json: { ok: true, emailed: true, devConfirmUrl: "/confirm" },
+    }),
   );
   await page.goto("/");
   await page.locator("#notify-nav").click();

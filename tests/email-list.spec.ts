@@ -187,9 +187,20 @@ test("the list answers for the address submitted, including when leaving", async
     await email.fill("visitor@local.test");
     await expect(hint).toBeEmpty();
     await page.locator(button).click();
-    await expect.poll(() => pending.length).toBe(i + 1);
+    await expect.poll(() => pending.length).toBe(1);
     await expect(email).not.toBeEditable();
-    await pending[i]?.fulfill({ json: { ok: true, emailed: true } });
+    await pending
+      .shift()
+      ?.fulfill(
+        i === 0
+          ? { json: { ok: false } }
+          : { contentType: "text/html", body: "<html>Sign in</html>" },
+      );
+    await expect(hint).toContainText("didn't work");
+    await expect(email).toHaveValue("visitor@local.test");
+    await page.locator(button).click();
+    await expect.poll(() => pending.length).toBe(1);
+    await pending.shift()?.fulfill({ json: { ok: true, emailed: true } });
     await expect(hint).toContainText(
       i === 0 ? "Check your inbox" : "off the list",
     );

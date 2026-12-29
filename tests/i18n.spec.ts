@@ -133,6 +133,13 @@ test.describe("a Spanish-speaking browser", () => {
       "Leer este sitio en español →",
     );
     await expect(page.locator("#lang-offer-go")).toHaveAttribute("href", "/es");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".footer-lang summary").click();
+    await expect(page.locator(".footer-lang details")).toHaveAttribute(
+      "open",
+      "",
+    );
+    await page.keyboard.press("Escape");
     await page.locator("#lang-offer-no").click();
     await expect(offer).toBeHidden();
     await page.reload();

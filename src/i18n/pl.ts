@@ -157,6 +157,8 @@ export const pl: Strings = {
       "Wiadomość wygasła po 30 dniach bez wysłania. Wyślij ją ponownie.",
     savedOffline:
       "Wiadomość zapisana na tym urządzeniu. Gdy połączysz się z siecią, automatycznie ponowimy próbę wysłania.",
+    checkUnavailable:
+      "Nie udało się wczytać ochrony przed spamem. Sprawdź połączenie lub blokadę treści i spróbuj ponownie.",
     finishCheck:
       "Jeszcze jeden krok — dokończ krótką weryfikację powyżej i ponownie dotknij Wyślij zapytanie.",
     failed: "Nie udało się wysłać — sprawdź adres e-mail i spróbuj ponownie.",

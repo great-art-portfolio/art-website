@@ -66,8 +66,11 @@ export function wireZoom(box: HTMLDialogElement, photo: HTMLImageElement) {
 
   const points = new Map<number, PointerEvent>();
   let dragged = false;
+  let touch = false;
   photo.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || points.size >= 2) return;
+    // WebKit can report the click following a touch as a mouse click.
+    touch = e.pointerType === "touch";
     dragged = points.size > 0;
     points.set(e.pointerId, e);
     photo.setPointerCapture(e.pointerId);
@@ -100,7 +103,10 @@ export function wireZoom(box: HTMLDialogElement, photo: HTMLImageElement) {
       return;
     }
     // An ordinary phone tap still closes the fitted photo.
-    if (zoom === 1 && e instanceof PointerEvent && e.pointerType === "touch")
+    if (
+      zoom === 1 &&
+      (touch || (e instanceof PointerEvent && e.pointerType === "touch"))
+    )
       return;
     e.stopPropagation();
     move(
@@ -160,6 +166,7 @@ export function wireZoom(box: HTMLDialogElement, photo: HTMLImageElement) {
     // A quick Space after Escape can reopen the dialog before its queued
     // close event. Reset the crop but leave that new preview in place.
     points.clear();
+    touch = false;
     requested = false;
     zoom = 1;
     x = y = 0;

@@ -209,11 +209,15 @@ function wireComparison() {
     return;
   choices.dataset.wired = "1";
   const home = choices.value;
+  let homeSrc = image.src;
   let shown = home;
   let generation = 0;
   const compare = async () => {
     const option = choices.selectedOptions[0];
-    const src = option?.dataset.src;
+    // The room may have recovered a failed preload with a fresh URL.
+    // Remember the image that actually opened before replacing it.
+    if (shown === home) homeSrc = image.currentSrc || image.src;
+    const src = option?.value === home ? homeSrc : option?.dataset.src;
     if (!option || !src) return;
     const current = ++generation;
     error.hidden = true;

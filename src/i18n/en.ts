@@ -154,6 +154,8 @@ export const en = {
       "A message expired after 30 days without being sent. Please send it again.",
     savedOffline:
       "Saved on this device. We’ll retry automatically when you’re online.",
+    checkUnavailable:
+      "The spam check didn’t load. Check your connection or content blocker, then try again.",
     finishCheck:
       "One more step — finish the quick check above, then tap Send inquiry again.",
     failed: "That didn't go through — check your email address and try again.",

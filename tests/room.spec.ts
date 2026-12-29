@@ -60,18 +60,25 @@ test("a broken room preload retries and a persistent outage keeps the painting v
   const art = room.locator(".room-painting");
   const src = await art.evaluate((img: HTMLImageElement) => img.src);
   const toggle = page.locator("#room-toggle");
-  await page.route(src, (route) => route.abort(), { times: 1 });
+  await page.route(src, (route) => route.abort());
   await page.reload();
   await toggle.click();
   await expect(room).toBeVisible();
   await expect(art).toHaveJSProperty("naturalWidth", 800);
   const choices = page.locator("#room-select");
-  const alt = choices.locator('option[value="/paintings/prairie-moon"]');
+  const recovered = await art.getAttribute("src");
+  await choices.selectOption("/paintings/prairie-moon");
+  await expect(page.locator("#comparison")).toBeVisible();
+  await page.locator("#compare-back").click();
+  await expect(art).toHaveAttribute("src", recovered!);
+  await expect(art).toHaveJSProperty("naturalWidth", 800);
+  await page.unroute(src);
+  const alt = choices.locator('option[value="/paintings/first-thaw"]');
   const other = await alt.evaluate(
     (o) => new URL(o.getAttribute("data-src") ?? "", location.href).href,
   );
   await page.route(other, (r) => r.abort(), { times: 1 });
-  await choices.selectOption("/paintings/prairie-moon");
+  await choices.selectOption("/paintings/first-thaw");
   const error = page.locator("#room-options [role=status]");
   await expect(error).toBeVisible();
   await page.locator("#room-close").click();

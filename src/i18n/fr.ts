@@ -150,6 +150,8 @@ export const fr: Strings = {
       "Un message a expiré au bout de 30 jours sans avoir été envoyé. Veuillez le renvoyer.",
     savedOffline:
       "Message enregistré sur cet appareil. L’envoi sera retenté automatiquement lorsque vous serez en ligne.",
+    checkUnavailable:
+      "La vérification antispam n’a pas pu se charger. Vérifiez votre connexion ou votre bloqueur de contenu, puis réessayez.",
     finishCheck:
       "Encore une étape — terminez la vérification rapide ci-dessus, puis touchez de nouveau « Envoyer la demande ».",
     failed:

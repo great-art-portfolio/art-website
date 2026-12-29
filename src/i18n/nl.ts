@@ -148,6 +148,8 @@ export const nl: Strings = {
       "Een bericht is na 30 dagen verlopen zonder te zijn verzonden. Verstuur het opnieuw.",
     savedOffline:
       "Opgeslagen op dit apparaat. We proberen het automatisch opnieuw zodra je online bent.",
+    checkUnavailable:
+      "De spamcontrole is niet geladen. Controleer je verbinding of inhoudsblokker en probeer het opnieuw.",
     finishCheck:
       "Nog één stap — rond de korte controle hierboven af en tik dan opnieuw op Vraag versturen.",
     failed:

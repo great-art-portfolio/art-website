@@ -405,7 +405,19 @@ test("fullscreen reuses the photo until keyboard zoom needs the original", async
     "naturalWidth",
     Number(await full.getAttribute("data-pixels")),
   );
-  expect(requests.filter((url) => url === original)).toHaveLength(1);
+  expect(requests).toContain(original);
+  // WebKit also reports the service worker's cache hit when the decoded
+  // image replaces the preview. Only the initial request may transfer data.
+  const transfers = await full.evaluate((el) =>
+    el instanceof HTMLImageElement
+      ? performance
+          .getEntriesByName(el.currentSrc, "resource")
+          .filter((entry) => entry instanceof PerformanceResourceTiming)
+          .map((entry) => entry.transferSize)
+      : [],
+  );
+  expect(transfers.length).toBeGreaterThan(0);
+  expect(transfers.slice(1).every((bytes) => bytes === 0)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(box).toBeHidden();
   // Focus comes back to the photo, then Space opens it too.
@@ -1007,4 +1019,22 @@ test("gallery cards hold their size and horizontal captions before lazy photos l
   );
   expect(await measure()).toEqual(before);
   await context.close();
+});
+
+test("a phone tap closes the fitted fullscreen painting", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    isMobile: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+    serviceWorkers: "block",
+  });
+  await page.goto("/paintings/night-reeds");
+  await page.locator("#photo-wrap").tap();
+  const photo = page.locator("#lightbox-img");
+  await expect(photo).toHaveAttribute("data-zoom", "fit");
+  await photo.tap();
+  await expect(page.locator("#lightbox")).toBeHidden();
+  await page.close();
 });

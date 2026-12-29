@@ -147,6 +147,8 @@ export const it: Strings = {
       "Un messaggio è scaduto dopo 30 giorni senza essere stato inviato. Invialo di nuovo.",
     savedOffline:
       "Messaggio salvato su questo dispositivo. Riproveremo automaticamente quando sarai online.",
+    checkUnavailable:
+      "Il controllo antispam non si è caricato. Controlla la connessione o il blocco dei contenuti e riprova.",
     finishCheck:
       "Ancora un passo — completa il breve controllo qui sopra, poi tocca di nuovo Invia la richiesta.",
     failed:

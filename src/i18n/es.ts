@@ -146,6 +146,8 @@ export const es: Strings = {
       "Un mensaje caducó a los 30 días sin haberse enviado. Vuelve a enviarlo.",
     savedOffline:
       "Mensaje guardado en este dispositivo. Volveremos a intentar enviarlo automáticamente cuando tengas conexión.",
+    checkUnavailable:
+      "No se cargó la verificación antispam. Revisa tu conexión o el bloqueador de contenido y vuelve a intentarlo.",
     finishCheck:
       "Falta un paso — complete la verificación rápida de arriba y toque “Enviar consulta” otra vez.",
     failed:

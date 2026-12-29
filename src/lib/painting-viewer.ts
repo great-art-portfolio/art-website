@@ -1,5 +1,5 @@
 import type { Strings } from "../i18n/en";
-// This module is fetched only after the visitor reaches the 3D stage.
+// Only load the vendor renderer when the visitor reaches the 3D stage.
 import { arModes, loadModelViewer, wireWallAr } from "./vendor-loader";
 import { reportError } from "./report";
 

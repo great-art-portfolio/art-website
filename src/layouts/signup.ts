@@ -1,5 +1,6 @@
 import type { Strings } from "../i18n/en";
 import { pageMessage } from "../lib/page-data";
+import { readReceipt } from "../lib/receipt";
 
 function notifyMsg(key: keyof Strings["notifyClient"]) {
   return pageMessage("notify-email-form", key);
@@ -107,6 +108,8 @@ function wireNotifyEmail() {
     notifyToken()
       .then((turnstileToken) =>
         fetch("/api/collectors", {
+          signal: AbortSignal.timeout(30000),
+          redirect: "error",
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -119,12 +122,8 @@ function wireNotifyEmail() {
       )
       .then(async (res) => {
         if (res.ok) {
-          const d = await res.json();
-          if (
-            !d ||
-            typeof d !== "object" ||
-            ("emailed" in d && d.emailed === false)
-          ) {
+          const d = await readReceipt(res);
+          if (!d || !("emailed" in d) || d.emailed !== true) {
             notifySay(hint, notifyMsg("failed"));
             return;
           }
@@ -183,6 +182,8 @@ function wireNotifyEmail() {
       notifyToken()
         .then((turnstileToken) =>
           fetch("/api/collectors", {
+            signal: AbortSignal.timeout(30000),
+            redirect: "error",
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -193,8 +194,8 @@ function wireNotifyEmail() {
             }),
           }),
         )
-        .then((res) => {
-          if (res.ok) {
+        .then(async (res) => {
+          if (await readReceipt(res)) {
             notifySay(hint, notifyMsg("left"));
             input.value = "";
           } else if (res.status === 403) {

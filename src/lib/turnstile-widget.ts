@@ -24,7 +24,7 @@ export function extractSiteKey(data: unknown): string {
 
 export function getTurnstileSiteKey(): Promise<string> {
   if (siteKeyPromise === null) {
-    siteKeyPromise = fetch("/api/status")
+    siteKeyPromise = fetch("/api/status", { signal: AbortSignal.timeout(8000) })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: unknown) => {
         const key = extractSiteKey(data);
@@ -57,14 +57,22 @@ function loadTurnstileScript(): Promise<void> {
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     script.async = true;
     script.defer = true;
-    script.onload = () => resolve();
-    // Turnstile failed to load: remove the broken tag and forget the promise
-    // so a later try after reconnecting can load it.
-    script.onerror = () => {
+    // Bound the download itself. The token timer only starts after this
+    // promise settles. Ignore a late event from an abandoned script.
+    const fail = () => {
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
       script.remove();
       scriptPromise = null;
       resolve();
     };
+    const timer = setTimeout(fail, 12000);
+    script.onload = () => {
+      if (!window.turnstile) return fail();
+      clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = fail;
     document.head.appendChild(script);
   });
   return scriptPromise;
