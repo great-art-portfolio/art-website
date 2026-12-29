@@ -57,22 +57,19 @@ form[hidden] {
   color: var(--muted);
   margin: 0.5rem 0 0;
 }
-#inquiry-form {
-  scroll-margin-top: var(--header-h, 4.5rem);
-}
 /* Fade in when "Interested?" reveals the form. */
 #inquiry-form.revealed {
   animation: form-in 0.3s ease;
 }
 @media (prefers-reduced-motion: reduce) {
   #inquiry-form.revealed {
-    animation: none;
+    --form-lift: 0px;
   }
 }
 @keyframes form-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(var(--form-lift, 8px));
   }
 }
 form h2 {

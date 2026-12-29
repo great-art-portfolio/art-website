@@ -1,5 +1,5 @@
 /** Typed client for the Pages Functions API. */
-import { z } from "zod";
+import { z } from "zod/mini";
 import { getApiToken } from "./studio-token";
 export { getApiToken, setApiToken } from "./studio-token";
 import {
@@ -73,7 +73,7 @@ export class ApiError extends Error {
  * renamed in Functions fails loudly instead of arriving as `undefined`. */
 async function request<T>(
   path: string,
-  schema: z.ZodType<T>,
+  schema: z.ZodMiniType<T>,
   init?: RequestInit,
 ): Promise<T> {
   const notJson = (status: number): ApiError =>
@@ -159,7 +159,11 @@ export const api = {
       const data = await request(
         `/api/commit?path=${encodeURIComponent(path)}`,
         paintingFileSchema,
-        { headers: adminHeaders(), cache: "no-store" },
+        {
+          headers: adminHeaders(),
+          cache: "no-store",
+          signal: AbortSignal.timeout(30_000),
+        },
       );
       return data.content;
     } catch (err) {
@@ -175,6 +179,7 @@ export const api = {
       const res = await fetch(`/api/photo?path=${encodeURIComponent(path)}`, {
         headers: adminHeaders(),
         cache: "no-store",
+        signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) return null;
       return await res.blob();

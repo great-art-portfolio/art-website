@@ -28,6 +28,7 @@
 }
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h, 4.5rem) + 0.75rem);
 }
 /* Reserve the scrollbar gutter so the centered header and footer don't
    shift between pages that scroll and pages that don't. */

@@ -315,3 +315,40 @@ h1 {
 #pv-desc:empty {
   display: none;
 }
+
+/* Keep the mat and the painting's shape on failure. The retry is a
+   sibling of the fullscreen control so both remain keyboard accessible. */
+.photo-group:has(> #photo-error:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.photo-group > .frame,
+#photo-error {
+  grid-area: 1 / 1;
+}
+.frame:has(+ #photo-error:not([hidden])) > :global(picture) > img {
+  opacity: 0;
+}
+.frame.in-room + #photo-error {
+  display: none;
+}
+#photo-error {
+  position: relative;
+  place-self: center;
+  text-align: center;
+  max-width: 32rem;
+  padding: 2rem 1.5rem;
+}
+#photo-error p {
+  color: var(--muted);
+  margin: 0 0 0.5rem;
+}
+#photo-error button {
+  font: inherit;
+  cursor: pointer;
+  color: var(--accent);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  min-height: 2.75rem;
+}

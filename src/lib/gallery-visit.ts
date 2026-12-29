@@ -26,7 +26,15 @@ function paintSaved() {
     if (active && link) cards.push(link);
   }
   if (count) count.textContent = String(cards.length);
-  if (!list || !panel || panel.hidden) return;
+  const toggle = document.getElementById("favourites-toggle");
+  if (!list || !panel || !toggle) return;
+  toggle.hidden = cards.length === 0;
+  if (toggle.hidden) {
+    panel.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    list.replaceChildren();
+  }
+  if (panel.hidden) return;
   list.replaceChildren();
   for (const card of cards) {
     const item = document.createElement("li");
@@ -83,7 +91,13 @@ document.addEventListener("click", (event) => {
 
 // Store the return point on this history entry. A direct link to another
 // painting must never inherit an unrelated gallery visit.
-type Visit = { home: string; top: number; open: boolean };
+type Visit = {
+  home: string;
+  top: number;
+  open: boolean;
+  focus: { href: string; saved: boolean } | null;
+};
+let restoreFocus: Visit["focus"] = null;
 let visit: Visit | undefined = history.state?.galleryVisit;
 let returning = false;
 document.addEventListener("astro:before-preparation", (event) => {
@@ -98,6 +112,10 @@ document.addEventListener("astro:before-preparation", (event) => {
     visit = {
       home: event.from.pathname,
       top: window.scrollY,
+      focus:
+        link instanceof HTMLAnchorElement && link.matches(":focus-visible")
+          ? { href: link.href, saved: !!link.closest("#favourites") }
+          : null,
       open: document.getElementById("favourites")?.hidden === false,
     };
   } else if (!returning && !link?.matches("[data-neighbour], #compare-link")) {
@@ -107,6 +125,7 @@ document.addEventListener("astro:before-preparation", (event) => {
 document.addEventListener("astro:after-swap", () => {
   if (returning && visit) {
     showSaved(visit.open);
+    restoreFocus = visit.focus;
     window.scrollTo({ top: visit.top, behavior: "instant" });
     visit = undefined;
   } else if (visit) {
@@ -270,6 +289,19 @@ function wireComparison() {
 
 function initVisit() {
   paintSaved();
+  // The saved list is rebuilt during page-load. Focus the final link.
+  if (restoreFocus) {
+    const { href, saved } = restoreFocus;
+    restoreFocus = null;
+    const links = document.querySelectorAll<HTMLAnchorElement>(
+      saved ? "#favourites a" : "a.card",
+    );
+    for (const link of links) {
+      if (link.href !== href) continue;
+      link.focus({ preventScroll: true });
+      break;
+    }
+  }
   wireSwipe();
   wireComparison();
 }

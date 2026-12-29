@@ -10,14 +10,19 @@ export function initAdmin() {
   bar.hidden = false;
 }
 
+const pending = new WeakMap<HTMLButtonElement, object>();
 let buyPageshowWired = false;
 function wireBuyPageshow() {
   if (buyPageshowWired) return;
   buyPageshowWired = true;
-  window.addEventListener("pageshow", () => {
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
     const btnEl = document.getElementById("buy-now");
     const status = document.getElementById("buy-status");
-    if (btnEl instanceof HTMLButtonElement) btnEl.disabled = false;
+    if (btnEl instanceof HTMLButtonElement) {
+      pending.delete(btnEl);
+      btnEl.disabled = false;
+    }
     if (status !== null) say(status, "");
   });
 }
@@ -46,6 +51,9 @@ export function initBuy() {
         // button still disabled.
         wireBuyPageshow();
         btn.addEventListener("click", () => {
+          if (btn.disabled || pending.has(btn)) return;
+          const attempt = {};
+          pending.set(btn, attempt);
           const live = readPageData();
           const locale = document.getElementById("main")?.dataset.locale ?? "";
           btn.disabled = true;
@@ -59,7 +67,8 @@ export function initBuy() {
             fallbackError: pageMsg("checkoutUnavailable"),
           }).then((result) => {
             // A later painting has its own checkout, even on the same URL.
-            if (!btn.isConnected) return;
+            if (!btn.isConnected || pending.get(btn) !== attempt) return;
+            pending.delete(btn);
             if ("url" in result) {
               window.location.assign(result.url);
               return;

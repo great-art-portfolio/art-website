@@ -172,6 +172,7 @@ function initNotify() {
   dialog.addEventListener("notify:open", () => ensureTurnstile(mount));
   if (dialog.open) ensureTurnstile(mount);
   setBusy(false);
+  form.querySelector(".form-start")?.remove();
   dialog.setAttribute("data-ready", "");
 }
 

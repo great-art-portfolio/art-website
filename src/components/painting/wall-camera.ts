@@ -4,6 +4,7 @@ import {
   canSharePreview,
   savePreview,
 } from "./wall-share";
+import { retryUrl } from "../../lib/photo-source";
 import { $ } from "../../lib/dom";
 
 /** Manual wall preview. Keep the picture inside the visible part of the
@@ -77,6 +78,7 @@ function positionArt(
     fingers.delete(e.pointerId),
   );
   view.addEventListener("keydown", (e) => {
+    if (art.hidden) return;
     if (e.key === "ArrowLeft") x -= 0.02;
     else if (e.key === "ArrowRight") x += 0.02;
     else if (e.key === "ArrowUp") y -= 0.02;
@@ -120,6 +122,9 @@ export function initWallCamera() {
   const view = $("wall-view");
   const placement = positionArt(view, art, still, size);
   const share = $("wall-share");
+  const retry = $("wall-retry");
+  let candidates: string[] = [];
+  let fallback = "";
   const shareLabel = share.textContent;
   let native = canSharePreview();
   let generation = 0;
@@ -132,7 +137,9 @@ export function initWallCamera() {
     video.srcObject = null;
     video.hidden = still.hidden = art.hidden = true;
     size.disabled = true;
-    share.hidden = true;
+    share.hidden = retry.hidden = true;
+    art.onload = art.onerror = null;
+    art.removeAttribute("src");
     still.removeAttribute("src");
     if (photo) URL.revokeObjectURL(photo);
     photo = undefined;
@@ -140,7 +147,6 @@ export function initWallCamera() {
   }
   function close() {
     release();
-    art.removeAttribute("src");
     if (dialog.open) dialog.close();
   }
   function open() {
@@ -149,18 +155,43 @@ export function initWallCamera() {
       "#photo-wrap picture img, #de-photo-preview",
     );
     if (!(original instanceof HTMLImageElement)) return;
-    art.src = original.currentSrc || original.src;
+    fallback = original.src;
+    const selected = original.currentSrc;
+    candidates =
+      selected && selected !== fallback ? [selected, fallback] : [fallback];
     art.alt = original.alt;
     delete dialog.dataset.error;
-    message.textContent = hint;
+    message.textContent = dialog.dataset.loading ?? "";
     if (!dialog.open) dialog.showModal();
     return generation;
   }
-  function ready() {
+  // The background is ready. Keep it while retrying just the painting.
+  async function place(current: number, retrying = false) {
+    retry.hidden = true;
+    message.textContent = dialog.dataset.loading ?? "";
+    // Firefox can decode the old failed request immediately after src
+    // changes. Wait for the new image's own load event instead.
+    let loaded = false;
+    for (const src of retrying ? [retryUrl(fallback)] : candidates) {
+      loaded = await new Promise<boolean>((resolve) => {
+        art.onload = () => resolve(true);
+        art.onerror = () => resolve(false);
+        art.src = src;
+      });
+      if (current !== generation || !dialog.open) return;
+      art.onload = art.onerror = null;
+      if (loaded) break;
+    }
+    if (!loaded) {
+      message.textContent = dialog.dataset.failed ?? "";
+      retry.hidden = false;
+      return;
+    }
+    message.textContent = hint;
     art.hidden = size.disabled = false;
     placement.start();
     share.textContent = native ? shareLabel : (share.dataset.save ?? "");
-    share.disabled = !art.naturalWidth;
+    share.disabled = false;
     share.hidden = false;
   }
   function unavailable(reason: "blocked" | "invalid") {
@@ -169,9 +200,7 @@ export function initWallCamera() {
     message.textContent = dialog.dataset[reason] ?? "";
   }
 
-  art.addEventListener("load", () => {
-    if (!art.hidden) share.disabled = false;
-  });
+  retry.addEventListener("click", () => void place(generation, true));
   share.addEventListener("click", async () => {
     const current = generation;
     share.disabled = true;
@@ -227,7 +256,7 @@ export function initWallCamera() {
       video.hidden = false;
       video.srcObject = feed;
       await video.play();
-      if (current === generation) ready();
+      if (current === generation) void place(current);
     } catch {
       // Camera permission is optional. A wall photo works without it.
       if (current === generation) unavailable("blocked");
@@ -252,7 +281,7 @@ export function initWallCamera() {
       await still.decode();
       if (current !== generation) return;
       still.hidden = false;
-      ready();
+      void place(current);
     } catch {
       if (current === generation) unavailable("invalid");
     }

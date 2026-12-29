@@ -1,33 +1,33 @@
 /** Runtime schemas for JSON boundaries. Parsers return null or skip bad rows
  * instead of throwing. Types come from `z.infer` so they match the checks. */
-import { z } from "zod";
+import { z } from "zod/mini";
 
 /**
  * One `#local-collection` row as admin.astro bakes it. Dimensions are numbers
  * or null, not the display strings the dashboard edits.
  */
 const bakedRowSchema = z.object({
-  slug: z.string().min(1),
-  slugHistory: z.string().optional(),
-  title: z.string().min(1),
-  medium: z.string().default(""),
+  slug: z.string().check(z.minLength(1)),
+  slugHistory: z.optional(z.string()),
+  title: z.string().check(z.minLength(1)),
+  medium: z._default(z.string(), ""),
   price: z.number(),
   sold: z.boolean(),
   alt: z.string(),
   description: z.string(),
-  widthIn: z.number().nullable(),
-  heightIn: z.number().nullable(),
-  depthIn: z.number().nullable(),
+  widthIn: z.nullable(z.number()),
+  heightIn: z.nullable(z.number()),
+  depthIn: z.nullable(z.number()),
   draft: z.boolean(),
   /** Scheduled publish date ("YYYY-MM-DD", "" when none). */
   publishOn: z.string(),
   trash: z.boolean(),
   trashedAt: z.string(),
   image: z.string(),
-  order: z.number().int().nullable(),
-  mdPath: z.string().min(1),
-  uploadId: z.string().default(""),
-  photoVersion: z.string().default(""),
+  order: z.nullable(z.int()),
+  mdPath: z.string().check(z.minLength(1)),
+  uploadId: z._default(z.string(), ""),
+  photoVersion: z._default(z.string(), ""),
   views: z.number(),
 });
 
@@ -38,7 +38,10 @@ export type BakedRow = z.infer<typeof bakedRowSchema>;
  * are dropped so one bad painting doesn't blank the page. Returns null only
  * when the payload isn't a list, so callers reach their error branches.
  */
-function parseRowList<T>(text: string, rowSchema: z.ZodType<T>): T[] | null {
+function parseRowList<T>(
+  text: string,
+  rowSchema: z.ZodMiniType<T>,
+): T[] | null {
   let raw: unknown;
   try {
     raw = JSON.parse(text) as unknown;
@@ -64,9 +67,9 @@ export function parseBakedCollection(text: string): BakedRow[] | null {
  * the analytics API.
  */
 const statsSeedSchema = z.object({
-  slug: z.string().min(1),
-  slugHistory: z.string().optional(),
-  title: z.string().min(1),
+  slug: z.string().check(z.minLength(1)),
+  slugHistory: z.optional(z.string()),
+  title: z.string().check(z.minLength(1)),
   sold: z.boolean(),
   draft: z.boolean(),
   /** Painting photo shown beside its stats. */
@@ -82,7 +85,7 @@ export function parseStatsSeed(text: string): StatsSeedRow[] | null {
 
 /** A painting in the dev practice overlay. Dimensions are display strings. */
 const practicePaintingSchema = z.object({
-  slug: z.string().min(1),
+  slug: z.string().check(z.minLength(1)),
   title: z.string(),
   price: z.number(),
   sold: z.boolean(),
@@ -95,13 +98,9 @@ const practicePaintingSchema = z.object({
   draft: z.boolean(),
   /** Scheduled publish date. Overlays saved before this field existed omit
    * it. */
-  publishOn: z.string().optional().default(""),
-  order: z
-    .number()
-    .int()
-    .nullable()
-    .optional()
-    .describe("Gallery position while practicing; absent means unordered."),
+  publishOn: z._default(z.optional(z.string()), ""),
+  /** Gallery position while practicing; absent means unordered. */
+  order: z.optional(z.nullable(z.int())),
 });
 
 export type PracticePainting = z.infer<typeof practicePaintingSchema>;
@@ -121,9 +120,9 @@ export function parsePracticeOverlay(raw: unknown): PracticeOverlay | null {
 
 /** Dev banner preview kept in this browser. */
 const bannerPreviewSchema = z.object({
-  text: z.string().min(1).max(280),
-  starts: z.string().optional(),
-  expires: z.string().nullable().optional(),
+  text: z.string().check(z.minLength(1), z.maxLength(280)),
+  starts: z.optional(z.string()),
+  expires: z.optional(z.nullable(z.string())),
 });
 
 export type BannerPreview = z.infer<typeof bannerPreviewSchema>;
@@ -149,7 +148,7 @@ export const paintingFileSchema = z.object({ content: z.string() });
 export const paintingFilesSchema = z.object({
   files: z.array(z.string()),
   /** The site's GitHub key's last day, "YYYY-MM-DD", when it expires. */
-  keyExpires: z.string().nullable().optional(),
+  keyExpires: z.optional(z.nullable(z.string())),
 });
 
 export const statusSchema = z.object({
@@ -158,7 +157,7 @@ export const statusSchema = z.object({
   socialPost: z.boolean(),
   email: z.boolean(),
   push: z.boolean(),
-  turnstileSiteKey: z.string().optional(),
+  turnstileSiteKey: z.optional(z.string()),
 });
 
 /** The Metrics page: visits over time and where they come from. */
@@ -183,16 +182,16 @@ export type SiteMetrics = z.infer<typeof metricsSchema>;
 
 export const viewsSchema = z.object({
   views: z.array(z.object({ slug: z.string(), views: z.number() })),
-  metrics: metricsSchema.optional(),
-  unconfigured: z.boolean().optional(),
+  metrics: z.optional(metricsSchema),
+  unconfigured: z.optional(z.boolean()),
 });
 
 export const notifySchema = z.object({
   emailed: z.boolean(),
   emailTotal: z.number(),
-  repeat: z.boolean().optional(),
+  repeat: z.optional(z.boolean()),
   /** The send was tried and didn't go out. */
-  failed: z.boolean().default(false),
+  failed: z._default(z.boolean(), false),
 });
 
 /** Admin: everyone on the email list, for the studio's list page. */
@@ -213,9 +212,9 @@ export const okSchema = z.object({ ok: z.boolean() });
 /** Admin: the list page's invite answer. */
 export const inviteSchema = z.object({
   ok: z.boolean(),
-  emailed: z.boolean().optional(),
-  already: z.boolean().optional(),
-  devConfirmUrl: z.string().optional(),
+  emailed: z.optional(z.boolean()),
+  already: z.optional(z.boolean()),
+  devConfirmUrl: z.optional(z.string()),
 });
 
 /** Admin: how many people are on the email list. */
@@ -236,7 +235,7 @@ export const suggestionSchema = z.object({
   alt: z.string(),
 });
 
-export const localBackendSchema = z.object({ local: z.unknown().optional() });
+export const localBackendSchema = z.object({ local: z.optional(z.unknown()) });
 
 /** Commit POST response, the same from Pages and the local content API. */
 export const commitSchema = z.object({

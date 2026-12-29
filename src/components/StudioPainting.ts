@@ -114,7 +114,9 @@ function initStudio(): void {
     const image = res.parsed.image;
     return image === "" ? null : `src/content/paintings/${image}`;
   });
+  const loadStatus = $("de-load-status");
   const loadRoom = async () => {
+    loadStatus.textContent = "Checking the saved painting…";
     const baseRes = await basePromise;
     if (!main.isConnected) return;
     if (baseRes.ok) {
@@ -127,6 +129,7 @@ function initStudio(): void {
         if (ready && detailsBox instanceof HTMLFieldSetElement)
           detailsBox.disabled = false;
       });
+      loadStatus.textContent = "";
       saveButton.disabled = visibility.disabled = false;
       if (!baseRes.parsed.trash && baseRes.parsed.draft === draft) {
         deleteButton.disabled = false;
@@ -168,6 +171,7 @@ function initStudio(): void {
       if (form.hasSavedPhotos) await recoverPhotos();
       if (!main.isConnected) return;
       initSavedAr(main, "practice");
+      loadStatus.textContent = "";
       saveButton.disabled = visibility.disabled = deleteButton.disabled = false;
       wireDelete("de-del", saved?.title ?? main.dataset.title ?? "", () =>
         whileBusy("de-del", "Moving…", practiceTrash),
@@ -182,11 +186,15 @@ function initStudio(): void {
       reportError("studio.edit_load_failed", baseRes.err);
     }
     setStatus(
-      baseRes.err !== null
-        ? errorMessage(baseRes.err)
-        : "Couldn't load this painting's file.",
+      baseRes.err instanceof DOMException && baseRes.err.name === "TimeoutError"
+        ? "The saved painting took too long to load. Please try again."
+        : baseRes.err !== null
+          ? errorMessage(baseRes.err)
+          : "Couldn't load this painting's file.",
       true,
     );
+    loadStatus.textContent =
+      "Couldn’t check the saved painting. Retry loading to save your changes.";
     retryLoad = true;
     saveButton.textContent = "Retry loading";
     saveButton.disabled = false;

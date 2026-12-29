@@ -57,3 +57,27 @@ if (
   document.addEventListener("astro:page-load", setup);
   window.addEventListener("scroll", syncScrollBar, { passive: true });
 }
+
+// Delay feedback so fast swaps don't flash. An aborted loader can finish
+// after a newer one has already started on the same page.
+document.addEventListener("astro:before-preparation", (event) => {
+  const status = document.getElementById("page-progress");
+  if (!status) return;
+  const load = event.loader;
+  event.loader = async () => {
+    const timer = window.setTimeout(() => {
+      status.textContent = status.dataset.label ?? "";
+    }, 220);
+    const clear = () => {
+      clearTimeout(timer);
+      status.textContent = "";
+    };
+    event.signal.addEventListener("abort", clear, { once: true });
+    try {
+      await load();
+    } finally {
+      event.signal.removeEventListener("abort", clear);
+      if (!event.signal.aborted) clear();
+    }
+  };
+});

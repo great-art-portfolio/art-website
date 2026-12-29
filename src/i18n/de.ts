@@ -8,6 +8,11 @@ export const de: Strings = {
       "Originale Natur- und abstrakte Gemälde, direkt aus dem Atelier der Künstlerin.",
   },
   layout: {
+    retry: "Erneut versuchen",
+    loading: "Wird geladen…",
+    photoFailed: "Das Bild konnte nicht geladen werden.",
+    formFailed: "Das Formular wurde nicht geladen. Es wurde nichts gesendet.",
+    copyBeforeReload: "Kopieren Sie Ihren Text, bevor Sie die Seite neu laden.",
     skip: "Zum Inhalt springen",
     home: "Startseite — zurück zur Galerie",
     nav: "Hauptmenü",
@@ -142,7 +147,6 @@ export const de: Strings = {
     dragToRotate: "Zum Drehen am Bild ziehen.",
     loading3D: "3D-Ansicht wird geladen…",
     failed3D: "Die 3D-Ansicht konnte nicht geladen werden.",
-    retry3D: "Erneut versuchen",
     frontView: "Vorderansicht",
     resetView: "Zurücksetzen",
     machineNote:

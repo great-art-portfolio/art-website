@@ -4,7 +4,7 @@ import Layout from "../layouts/Layout.astro";
 import Gallery from "../components/Gallery.astro";
 import { ARTIST_LOCATION, ARTIST_NAME, TAGLINE } from "../lib/site";
 import { isExpired, parseAnnouncement } from "../lib/banner";
-import { todayKey } from "../lib/painting-edit";
+import { todayKey } from "../lib/studio-date";
 import { publicPaintings } from "../lib/collection";
 import bannerRaw from "../content/announcement.txt?raw";
 import { t } from "../i18n";
@@ -128,7 +128,7 @@ const share =
 </Layout>
 
 <script>
-  import { todayKey } from "../lib/painting-edit";
+  import { todayKey } from "../lib/studio-date";
   let dayCheck = 0;
   function checkDates() {
     window.clearTimeout(dayCheck);
@@ -456,7 +456,6 @@ const share =
     max-width: 76rem;
     margin: 1rem auto 0;
     padding: 0 1.5rem 3rem;
-    scroll-margin-top: 5rem;
   }
   .about-inner {
     background: var(--card);

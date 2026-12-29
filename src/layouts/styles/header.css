@@ -229,3 +229,25 @@
 #admin-status:empty {
   display: none;
 }
+
+#page-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  height: 3px;
+  overflow: hidden;
+  text-indent: -200vw;
+  pointer-events: none;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+#page-progress:not(:empty) {
+  opacity: 1;
+  animation: loading-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes loading-pulse {
+  to {
+    opacity: 0.45;
+  }
+}

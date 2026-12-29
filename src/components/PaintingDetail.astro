@@ -7,6 +7,7 @@ import { MESSAGE_LIMIT } from "../lib/inquiry";
 import { modelUrl } from "../lib/model-files";
 import { favouriteKey } from "../lib/painting-label";
 import WallCamera from "./WallCamera.astro";
+import FormRecovery from "./FormRecovery.astro";
 import Favourite from "./Favourite.astro";
 import { publicPaintings } from "../lib/collection";
 import { parseSlugHistory } from "../lib/painting-edit";
@@ -350,10 +351,10 @@ const comparisons = room
               Rotate ↺
             </button>
           </div>
-          <p class="hint" id="de-photo-meta" />
+          <p class="hint" id="de-photo-meta" role="status" />
         </div>
       ) : (
-        <div>
+        <div class="photo-group">
           <div
             class="frame"
             id="photo-wrap"
@@ -444,6 +445,11 @@ const comparisons = room
               </div>
             )}
           </div>
+          <div id="photo-error" role="status" hidden>
+            <p>{data.alt}</p>
+            {s.layout.photoFailed}{" "}
+            <button type="button">{s.layout.retry}</button>
+          </div>
           {!studio && details.length > 0 && (
             <div id="detail-strip">
               {details.map(({ thumbnail, view, original }, i) => (
@@ -467,6 +473,7 @@ const comparisons = room
               ))}
             </div>
           )}
+          {studio && <p class="hint" id="de-photo-meta" role="status" />}
           {studio && (
             <div class="tile-row">
               <button type="button" id="de-replace">
@@ -917,7 +924,8 @@ const comparisons = room
               </>
             ) : (
               <>
-                <button type="button" id="de-save" class="btn-primary">
+                <span id="de-load-status" class="hint" role="status"></span>
+                <button type="button" id="de-save" class="btn-primary" disabled>
                   Save changes
                 </button>
                 <button type="button" id="de-visibility">
@@ -1094,6 +1102,7 @@ const comparisons = room
             <button type="submit" class="btn-primary" disabled>
               {s.painting.send}
             </button>
+            <FormRecovery {locale} />
             <p id="inquiry-status" role="status" />
           </form>
         </>
@@ -1112,7 +1121,7 @@ const comparisons = room
                 <span class="ar-error">{s.painting.failed3D}</span>
               </span>
               <button type="button" id="ar-retry">
-                {s.painting.retry3D}
+                {s.layout.retry}
               </button>
             </div>
           </div>

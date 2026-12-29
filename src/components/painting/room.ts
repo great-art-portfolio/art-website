@@ -1,3 +1,5 @@
+import { retryUrl } from "../../lib/photo-source";
+
 /** "See it in a room" on the size line swaps the photo for the
  * painting in the room render, and back. */
 export function initRoom() {
@@ -45,12 +47,10 @@ export function initRoom() {
               // WebKit can reuse the failed request even after reconnecting.
               // Retry the candidate it picked, with a fresh URL only on failure.
               if (!active || !img.isConnected) return;
-              const retry = new URL(img.currentSrc || img.src);
-              retry.searchParams.set("retry", String(Date.now()));
               // Firefox can still decode the failed request on this element
               // immediately after changing src. Decode the retry separately.
               const replacement = new Image();
-              replacement.src = retry.href;
+              replacement.src = retryUrl(img.currentSrc || img.src);
               await replacement.decode();
               if (!active || !img.isConnected) return;
               img.removeAttribute("srcset");

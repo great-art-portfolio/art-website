@@ -19,12 +19,6 @@
   visibility: visible;
   transition: opacity 0.45s ease;
 }
-@media (prefers-reduced-motion: reduce) {
-  .room-layer,
-  .in-room .room-layer {
-    transition: none;
-  }
-}
 #room-close {
   position: absolute;
   top: 0.45rem;
@@ -133,7 +127,6 @@
   mix-blend-mode: multiply;
 }
 #ar-mount {
-  scroll-margin-top: var(--header-h, 4.5rem);
   margin-top: 1.25rem;
   padding-top: 1.25rem;
   border-top: 1px solid var(--line);

@@ -61,6 +61,7 @@ export function initInquiry() {
   const privacy = location.hash === "#inquiry-form";
   if (form !== null && form.dataset.wired !== "1") {
     form.dataset.wired = "1";
+    form.querySelector(".form-start")?.remove();
     // Keep pasted text intact so the buyer can choose what to shorten.
     const note = form.querySelector('textarea[name="message"]');
     const counter = form.querySelector("#message-count");

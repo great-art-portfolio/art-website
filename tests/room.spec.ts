@@ -133,7 +133,7 @@ test("a slow room cannot open comparison controls on the next painting", async (
 });
 
 // Visibility stays on until the fade out ends. Wait for the layer's own
-// transitions in either direction. Reduced motion has none to wait for.
+// transitions in either direction. Reduced motion retains the opacity fade.
 async function waitForRoomFade(room: Locator) {
   await room.evaluate(async (layer) => {
     await Promise.all(layer.getAnimations().map((a) => a.finished));

@@ -225,3 +225,79 @@ test("a stalled check releases Send and a failed note follows only its painting"
   await expect(status).toContainText("sent to the artist");
   await expect(message).toHaveValue("");
 });
+
+test("retrying blocked form scripts restores both drafts without sending", async ({
+  page,
+}) => {
+  const writes: string[] = [];
+  await page.route("**/api/{collectors,inquiries}", (route) => {
+    writes.push(route.request().url());
+    return route.abort();
+  });
+  const modules = "**/_astro/*.js";
+  await page.route(modules, (route) => route.abort());
+  await page.goto("/paintings/night-reeds");
+  const form = page.locator("#inquiry-form");
+  await page.locator("#inquiry-reveal").click();
+  await form.locator("[name=name]").fill("Sam");
+  await form.locator("textarea").fill("Still available?");
+  await expect(form.locator(".form-start")).toHaveText(/Loading/);
+  await page.locator("#notify-nav").click();
+  const email = page.locator("#notify-email");
+  await email.fill("buyer@local.test");
+  const signup = page.locator("#notify-email-form");
+  await expect(signup.locator(".form-start")).toContainText(
+    "Nothing was sent",
+    { timeout: 8000 },
+  );
+  await page.unroute(modules);
+  await signup.getByRole("button", { name: "Try again" }).click();
+  await expect(signup.locator("button[type=submit]")).toBeEnabled();
+  await expect(email).toHaveValue("buyer@local.test");
+  await page.locator("#notify-close").click();
+  await expect(form.locator("button[type=submit]")).toBeEnabled();
+  await expect(form.locator("[name=name]")).toHaveValue("Sam");
+  await expect(form.locator("textarea")).toHaveValue("Still available?");
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("gallery.formRetry")),
+  ).toBeNull();
+  expect(writes).toEqual([]);
+});
+
+test("initial pageshow can't restart checkout and a timeout allows a new attempt", async ({
+  page,
+}) => {
+  await stripeStatus(page, true);
+  let requests = 0;
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/checkout", async (route) => {
+    if (++requests === 1) await pending;
+    return route.fulfill({ status: 409, json: { error: "Already sold" } });
+  });
+  await page.goto("/paintings/night-reeds");
+  const buy = page.locator("#buy-now");
+  await page.evaluate(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => timeout(ms === 30_000 ? 1000 : ms);
+  });
+  try {
+    await buy.click();
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: false }),
+      );
+      document.querySelector<HTMLButtonElement>("#buy-now")?.click();
+    });
+    await expect(buy).toBeDisabled();
+    await expect(page.locator("#buy-status")).toContainText(/try again/i);
+    expect(requests).toBe(1);
+  } finally {
+    release();
+  }
+  await buy.click();
+  await expect(page.locator("#buy-status")).toHaveText("Already sold");
+  expect(requests).toBe(2);
+});

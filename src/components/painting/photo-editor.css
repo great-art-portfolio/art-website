@@ -29,10 +29,9 @@
   opacity: 0;
   cursor: pointer;
 }
-#de-photo:focus-visible + #de-photo-empty,
 .upload-tile:focus-within {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 #de-photo-preview {
   position: absolute;
@@ -95,9 +94,6 @@
 }
 #de-detail-list :global(button) {
   padding-inline: 0.7rem;
-}
-#de-photo-meta:empty {
-  display: none;
 }
 
 /* Crop & adjust: the photo with four corner handles, three sliders,
@@ -302,4 +298,9 @@
   .pf-handle[data-active]::after {
     transform: none;
   }
+}
+
+#de-photo-meta:empty,
+#de-load-status:empty {
+  display: none;
 }

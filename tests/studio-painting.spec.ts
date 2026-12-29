@@ -1746,6 +1746,10 @@ test("edit room replace swaps the framed photo", async ({ page }) => {
     "Choose a photo again before saving",
   );
   await expect(page).toHaveURL(/paintings\/first-thaw$/);
+  await expect(page.locator("#de-photo-meta")).toContainText(
+    "Showing the previous photo",
+  );
+  await expect(page.locator("#de-photo-meta")).not.toContainText("2122 ×");
   // Backing up another change after the failed pick must retain the
   // readable replacement, never the corrupt file or the original build.
   await page
@@ -2159,7 +2163,9 @@ test("crop & adjust finds the painting on the wall and straightens it", async ({
   await page.locator("#pf-find").click();
   await page.locator("#pf-done").click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator("#de-photo-meta")).not.toContainText("1200 × 1600");
+  await expect(page.locator("#de-photo-meta")).toContainText(
+    /^\d{3} × \d{3} px/,
+  );
   const meta = (await page.locator("#de-photo-meta").textContent()) ?? "";
   const [w, h] = (meta.match(/(\d+) × (\d+)/) ?? []).slice(1).map(Number);
   expect(w).toBeGreaterThan(650);
@@ -2249,6 +2255,10 @@ test("a save keeps git's newer values for the fields she didn't touch", async ({
     "data-studio-wired",
     /edit/,
   );
+  await expect(page.locator("#de-load-status")).toHaveText(
+    "Checking the saved painting…",
+  );
+  await expect(page.locator("#de-save")).toBeDisabled();
   // Only the deployed values are available until the file arrives.
   await expect(page.locator("#de-share")).toBeHidden();
   await page.locator("#de-medium").fill("Acrylic on canvas");
@@ -2300,6 +2310,7 @@ test("reload a failed painting read without losing edits and lock the room while
   const save = page.locator("#de-save");
   const price = page.locator("#de-price");
   await expect(save).toHaveText("Retry loading");
+  await expect(page.locator("#de-load-status")).toContainText("Retry loading");
   await price.fill("299");
   await expect(page.locator("#de-visibility")).toBeDisabled();
   // A failed read must never offer the smaller web copy for editing.
@@ -2308,6 +2319,7 @@ test("reload a failed painting read without losing edits and lock the room while
   await expect(page.locator("#de-status")).toContainText("Retry loading");
   await expect(page.locator("#photo-fix")).toBeHidden();
   await save.click();
+  await expect(page.locator("#de-load-status")).toBeEmpty();
   await expect(page.locator("#de-del")).toBeEnabled();
   await page.route("**/api/photo*", (r) =>
     r.fulfill({

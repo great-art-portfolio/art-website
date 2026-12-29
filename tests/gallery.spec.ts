@@ -116,9 +116,12 @@ test("a saved painting stays saved through a swipe and returns to the same galle
     reducedMotion: "reduce",
   });
   await page.goto("/");
+  const toggle = page.locator("#favourites-toggle");
+  await expect(toggle).toBeHidden();
   const tile = page.locator("#gallery-static .tile").last();
   await tile.locator(".heart").click();
   await page.reload();
+  await expect(toggle).toBeVisible();
   await expect(page.locator("#favourite-count")).toHaveText("1");
   await tile.evaluate((el) =>
     el.scrollIntoView({ block: "center", behavior: "instant" }),
@@ -159,11 +162,20 @@ test("a saved painting stays saved through a swipe and returns to the same galle
       img instanceof HTMLImageElement ? img.currentSrc : "",
     ),
   );
-  await page.locator("#favourites a").click();
+  const saved = page.locator("#favourites a");
+  await saved.press("Enter");
+  await expect(page.locator(".browse-tools .heart")).toBeVisible();
+  await page.goBack();
+  await expect(saved).toBeFocused();
+  await saved.press("Enter");
   await page.locator(".browse-tools .heart").click();
   await page.goBack();
-  await expect(page.locator("#favourites")).toBeVisible();
   await expect(page.locator("#favourite-count")).toHaveText("0");
+  await expect(page.locator("#favourites")).toBeHidden();
+  await expect(toggle).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await tile.locator(".heart").click();
+  await expect(toggle).toBeVisible();
   await page.close();
 });
 
@@ -1147,4 +1159,38 @@ test("a phone tap closes the fitted fullscreen painting", async ({
   await photo.tap();
   await expect(page.locator("#lightbox")).toBeHidden();
   await page.close();
+});
+
+test("slow navigation shows progress and Back resumes at the keyboard's card", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const card = page.locator("#gallery-static a.card").nth(2);
+  const href = await card.getAttribute("href");
+  if (!href) throw new Error("No card");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**" + href, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const progress = page.locator("#page-progress");
+  await card.focus();
+  const top = await page.evaluate(() => scrollY);
+  try {
+    await page.keyboard.press("Enter");
+    await expect(progress).toHaveText("Loading…");
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL(href);
+  await expect(progress).toBeEmpty();
+  await page.goBack();
+  await expect(card).toBeFocused();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(top, 0);
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#gallery-static .heart").nth(2)).toBeFocused();
 });

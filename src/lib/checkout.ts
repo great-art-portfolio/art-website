@@ -4,7 +4,9 @@
 /** True when the site has card checkout switched on. */
 export async function checkoutAvailable(): Promise<boolean> {
   try {
-    const res = await fetch("/api/status");
+    const res = await fetch("/api/status", {
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!res.ok) return false;
     const data = (await res.json()) as unknown;
     return (
@@ -43,6 +45,7 @@ export async function startCheckout(painting: {
   try {
     const res = await fetch("/api/checkout", {
       method: "POST",
+      signal: AbortSignal.timeout(30_000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });

@@ -1,3 +1,4 @@
+import { replacePhoto } from "../../lib/photo-source";
 import type { MainPhoto } from "./photo-backup";
 import { api } from "../../lib/api";
 import { loadImageFile, prepareImage } from "../../lib/image";
@@ -19,6 +20,9 @@ export function createPhotos(
   clearShareStatus: () => void,
 ) {
   const wall = createWallPreview();
+  const meta = $("de-photo-meta");
+  const empty = maybe("de-photo-empty");
+  const preparing = "Getting the photo ready…";
   let changed: (() => Promise<void>) | undefined;
   // Only a decoded original can replace the backup, even when a
   // close-up changes while the next file is still being read.
@@ -42,7 +46,7 @@ export function createPhotos(
   async function photoSettled(): Promise<boolean> {
     if (refixPending) void preparePhoto();
     while (photo.kind === "preparing") {
-      setStatus("Getting the photo ready…");
+      setStatus(preparing);
       await photo.done;
       if (!room.isConnected) return false;
     }
@@ -70,6 +74,11 @@ export function createPhotos(
     // Neither the helper nor a failed replacement should use the last JPEG.
     preparedBlob = null;
     if (recovered) recoverable = { image: recovered, gen };
+    meta.textContent = preparing;
+    if (empty && !empty.hidden) {
+      empty.textContent = preparing;
+      meta.classList.add("sr-only");
+    }
     const done = renderPhoto(gen).then(
       () => {
         if (gen === photoGen) photo = { kind: "ready" };
@@ -78,6 +87,12 @@ export function createPhotos(
         if (gen !== photoGen) return;
         const message = `${errorMessage(err)}.${file ? heicHint(file) : ""} Choose a photo again before saving.`;
         photo = { kind: "failed", message };
+        if (empty) empty.textContent = "Choose another photo";
+        meta.classList.remove("sr-only");
+        meta.textContent =
+          empty && !empty.hidden
+            ? message
+            : "Showing the previous photo. " + message;
         setStatus(message, true);
       },
     );
@@ -144,27 +159,18 @@ export function createPhotos(
     const frameImg =
       document.querySelector<HTMLImageElement>("#photo-wrap img");
     if (frameImg !== null) {
-      // The room photo is a responsive <picture>. Setting src alone leaves
-      // the old AVIF/WebP candidates showing, so drop the sources and the
-      // srcset first.
-      for (const source of frameImg.parentElement?.querySelectorAll("source") ??
-        [])
-        source.remove();
-      frameImg.removeAttribute("srcset");
-      frameImg.removeAttribute("sizes");
-      frameImg.src = url;
+      replacePhoto(frameImg, url);
       frameImg.width = width;
       frameImg.height = height;
       frameImg.style.setProperty("--ar", (width / height).toFixed(4));
     }
+    meta.classList.remove("sr-only");
     const mb = bytes / 1048576;
     const size =
       mb >= 1
         ? `${mb.toFixed(1)} MB`
         : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-    const meta = maybe("de-photo-meta");
-    if (meta !== null)
-      meta.textContent = `${width} × ${height} px · ${size} upload`;
+    meta.textContent = `${width} × ${height} px · ${size} upload`;
   }
 
   /** A replacement can reach the repo before Pages has rebuilt its picture.
@@ -181,6 +187,7 @@ export function createPhotos(
     )
       return true;
     const gen = photoGen;
+    meta.textContent = "Loading the saved photo…";
     try {
       const blob = await api.getPhoto(`src/content/paintings/${saved.image}`);
       if (!blob) throw new Error("Missing saved photo");
@@ -190,14 +197,14 @@ export function createPhotos(
       loadedImage = img;
       lastPreviewUrl = URL.createObjectURL(blob);
       showPhoto(lastPreviewUrl, img.naturalWidth, img.naturalHeight, blob.size);
+      meta.textContent = "";
       return true;
     } catch (err) {
       if (gen !== photoGen || !main.isConnected) return true;
       reportError("studio.photo_refresh_failed", err);
-      setStatus(
-        "The new photo couldn’t load. Reopen the painting before sharing it.",
-        true,
-      );
+      meta.textContent =
+        "The new photo couldn’t load. Reopen the painting before sharing it.";
+      setStatus(meta.textContent, true);
       return false;
     }
   }

@@ -8,6 +8,12 @@ export const ja: Strings = {
       "自然と抽象をテーマにした原画を、画家のアトリエから直接お届けします。",
   },
   layout: {
+    retry: "再試行",
+    loading: "読み込み中…",
+    photoFailed: "作品を読み込めませんでした。",
+    formFailed: "フォームが読み込まれていません。何も送信されていません。",
+    copyBeforeReload:
+      "ページを再読み込みする前に、入力した内容をコピーしてください。",
     skip: "本文へスキップ",
     home: "ホーム — ギャラリーに戻る",
     nav: "メイン",
@@ -139,7 +145,6 @@ export const ja: Strings = {
     dragToRotate: "ドラッグすると絵が回転します。",
     loading3D: "3Dプレビューを読み込み中…",
     failed3D: "3Dプレビューを読み込めませんでした。",
-    retry3D: "再試行",
     frontView: "正面から見る",
     resetView: "表示をリセット",
     machineNote: "タイトルと説明文は英語から自動翻訳したものです。",

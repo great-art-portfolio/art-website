@@ -13,6 +13,11 @@ export const en = {
       "Original nature and abstract paintings, direct from the artist's studio.",
   },
   layout: {
+    retry: "Try again",
+    loading: "Loading…",
+    photoFailed: "The painting couldn’t load.",
+    formFailed: "This form hasn’t loaded. Nothing was sent.",
+    copyBeforeReload: "Copy your text before reloading this page.",
     skip: "Skip to content",
     home: "Home — back to the gallery",
     nav: "Main",
@@ -142,7 +147,6 @@ export const en = {
     dragToRotate: "Drag to rotate the painting.",
     loading3D: "Loading 3D preview…",
     failed3D: "The 3D preview couldn’t load.",
-    retry3D: "Try again",
     frontView: "Front view",
     resetView: "Reset view",
     /** Under a painting's title and description in other languages. */

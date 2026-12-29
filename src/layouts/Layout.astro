@@ -10,6 +10,7 @@ import "@fontsource-variable/fraunces/opsz.css";
 // Fetched first, so headings don't draw in Georgia and then grow (a layout
 // shift on phones). Only the Latin file: the others load when needed.
 import frauncesLatin from "@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2?url";
+import FormRecovery from "../components/FormRecovery.astro";
 import Analytics from "../components/Analytics.astro";
 import Signature from "../components/Signature.astro";
 import AdminWordmark from "../components/AdminWordmark.astro";
@@ -253,6 +254,7 @@ const offers = Object.fromEntries(
           // Reporting is optional; the page works without it.
         });
     </script>
+    <div id="page-progress" role="status" data-label={s.layout.loading}></div>
     <a class="skip" href="#main">
       {s.layout.skip}
     </a>
@@ -261,6 +263,55 @@ const offers = Object.fromEntries(
       // Keep the dialog ahead of them even when the HTML arrives in chunks.
       if (!window.__openersWired) {
         window.__openersWired = true;
+        // This must work even when none of the deferred modules arrive.
+        // The module removes the notice as soon as it takes over the form.
+        const watch = (form) => {
+          const notice = form?.querySelector(".form-start");
+          if (!notice || notice.dataset.watching) return;
+          notice.dataset.watching = "1";
+          const text = notice.querySelector("span");
+          const retry = notice.querySelector("button");
+          setTimeout(() => {
+            if (!notice.isConnected) return;
+            notice.hidden = false;
+            text.textContent = notice.dataset.loading;
+          }, 350);
+          setTimeout(() => {
+            if (!notice.isConnected) return;
+            text.textContent = notice.dataset.error;
+            retry.hidden = false;
+          }, 4500);
+          retry.onclick = () => {
+            // On explicit retry keep both drafts in this tab only, in
+            // case the visitor opened signup over an inquiry.
+            const fields = document.querySelectorAll(
+              '#inquiry-form [name="name"], #inquiry-form [name="email"], #inquiry-form textarea, #notify-email',
+            );
+            const values = Array.from(fields, (field) => [
+              field.form.id,
+              field.name,
+              field.value,
+            ]);
+            try {
+              sessionStorage.setItem(
+                "gallery.formRetry",
+                JSON.stringify({
+                  url: location.href,
+                  painting: document.getElementById("main")?.dataset.labelPath,
+                  time: Date.now(),
+                  values,
+                  inquiry:
+                    document.getElementById("inquiry-form")?.hidden === false,
+                  signup: document.getElementById("notify-dialog")?.open,
+                }),
+              );
+            } catch {
+              text.textContent = notice.dataset.copy;
+              return;
+            }
+            location.reload();
+          };
+        };
         document.addEventListener("click", (event) => {
           if (!(event.target instanceof Element)) return;
           const button = event.target.closest("button");
@@ -277,6 +328,7 @@ const offers = Object.fromEntries(
             button.dataset.pending = "1";
             const form = document.getElementById("inquiry-form");
             if (!form) return;
+            watch(form);
             form.hidden = false;
             form.classList.add("revealed");
             button.hidden = true;
@@ -286,6 +338,7 @@ const offers = Object.fromEntries(
           if (!button.matches("#notify-nav, #notify-hero")) return;
           const dialog = document.getElementById("notify-dialog");
           if (!dialog || dialog.open) return;
+          watch(dialog);
           if (typeof dialog.showModal === "function") dialog.showModal();
           else dialog.setAttribute("open", "");
           document.getElementById("notify-close")?.focus();
@@ -336,6 +389,7 @@ const offers = Object.fromEntries(
           <button type="submit" class="btn-primary" disabled>
             {s.notify.join} <span aria-hidden="true">📬</span>
           </button>
+          <FormRecovery {locale} />
           <div class="notify-more">
             <button
               type="button"
@@ -502,6 +556,36 @@ const offers = Object.fromEntries(
         </div>
       </>
     )}
+    <script is:inline>
+      // Restore once on this page, before the modules read the fields.
+      // Opening a form here never submits it.
+      (() => {
+        let draft;
+        try {
+          const key = "gallery.formRetry";
+          const value = sessionStorage.getItem(key);
+          if (!value) return;
+          sessionStorage.removeItem(key);
+          draft = JSON.parse(value);
+        } catch {
+          return;
+        }
+        if (
+          draft?.url !== location.href ||
+          draft.painting !==
+            document.getElementById("main")?.dataset.labelPath ||
+          !Array.isArray(draft.values) ||
+          Date.now() - draft.time > 120000
+        )
+          return;
+        for (const [id, name, value] of draft.values) {
+          const field = document.getElementById(id)?.elements?.namedItem(name);
+          if (field) field.value = value;
+        }
+        if (draft.inquiry) document.getElementById("inquiry-reveal")?.click();
+        if (draft.signup) document.getElementById("notify-nav")?.click();
+      })();
+    </script>
     <script src="./client.ts"></script>
   </body>
 </html>

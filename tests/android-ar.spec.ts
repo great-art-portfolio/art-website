@@ -355,3 +355,50 @@ test.describe("Android Chrome 159", () => {
     }
   });
 });
+
+// Block the worker so it cannot satisfy the simulated outage from cache.
+test.describe("wall photo recovery", () => {
+  test.use({ serviceWorkers: "block" });
+  test("a broken painting falls back to WebP or retries without losing the wall photo", async ({
+    page,
+  }) => {
+    await page.route("**/*.avif", (route) => route.abort());
+    await page.goto("/paintings/night-reeds");
+    const image = page.locator("#photo-wrap picture img");
+    await expect
+      .poll(() =>
+        image.evaluate(
+          (img: HTMLImageElement) => img.naturalWidth && img.currentSrc,
+        ),
+      )
+      .toMatch(/\.webp$/);
+    const webp = "**/_astro/*.webp*";
+    await page.route(webp, (route) => route.abort());
+    await page.reload();
+    await expect(page.locator("#photo-error")).toBeVisible();
+    await page
+      .locator("#wall-file")
+      .setInputFiles("public/rooms/living-room-1000.webp");
+    const retry = page.locator("#wall-retry");
+    await expect(retry).toBeVisible();
+    await expect(page.locator("#wall-art")).toBeHidden();
+    await expect(page.locator("#wall-share")).toBeHidden();
+    await expect(page.locator("#wall-size")).toBeDisabled();
+    const original = await page.locator("#wall-still").getAttribute("src");
+    await page.unroute(webp);
+    await retry.click();
+    await expect(page.locator("#wall-art")).toBeVisible();
+    await expect(page.locator("#wall-size")).toBeEnabled();
+    await expect(page.locator("#wall-share")).toBeVisible();
+    await expect(page.locator("#wall-still")).toHaveAttribute(
+      "src",
+      original ?? "",
+    );
+    await page.locator("#wall-close").click();
+    await page.locator("#photo-error button").click();
+    await expect(page.locator("#photo-error")).toBeHidden();
+    await expect
+      .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+  });
+});

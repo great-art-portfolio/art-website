@@ -1,0 +1,36 @@
+---
+import { t } from "../i18n";
+import type { Locale } from "../i18n/locales";
+interface Props {
+  locale: Locale;
+}
+const { layout } = t(Astro.props.locale);
+---
+
+<div
+  class="form-start"
+  role="status"
+  data-loading={layout.loading}
+  data-error={layout.formFailed}
+  data-copy={layout.copyBeforeReload}
+  hidden
+>
+  <span></span>
+  <button type="button" hidden>
+    {layout.retry}
+  </button>
+</div>
+<style>
+  .form-start {
+    grid-column: 1 / -1;
+  }
+  .form-start button {
+    background: none;
+    font: inherit;
+    color: var(--accent);
+    border: none;
+    text-decoration: underline;
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+</style>
