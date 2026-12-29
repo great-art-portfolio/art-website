@@ -191,10 +191,6 @@
 .ar-qr {
   flex: none;
   width: 7rem;
-  line-height: 0;
-}
-.ar-qr :global(svg) {
-  width: 100%;
   height: auto;
   border-radius: 0.35rem;
   border: 1px solid var(--line);

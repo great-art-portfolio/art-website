@@ -15,7 +15,8 @@ import { sizeFor } from "../lib/dims";
 import { paintingWordsIn } from "../i18n/content";
 import type { ImageMetadata } from "astro";
 import { formatPriceCAD } from "../lib/money";
-import { paintedQrSvg, paintingPageUrl } from "../lib/qr";
+import { paintingPageUrl } from "../lib/qr";
+import { paintingQrSrc } from "../lib/painting-qr";
 import { roomLayout, type Box } from "../lib/room";
 import { PHOTO_WIDTHS, photoSizes } from "../lib/responsive-images";
 import { SHOW_PAGE_SHARE, SHOW_PRICES, slugifyTitle } from "../lib/site";
@@ -1163,10 +1164,15 @@ const comparisons = room
               code opens this page in the language it's shown in. */}
           {!preview && (
             <div class="ar-scan">
-              <span
+              <img
                 class="ar-qr"
-                set:html={paintedQrSvg(
+                alt=""
+                width="112"
+                height="112"
+                src={await paintingQrSrc(
                   paintingPageUrl(data.slug, locale, data.labelPath),
+                  data.mdPath,
+                  "screen",
                 )}
               />
               <p class="hint">{s.painting.wallScan}</p>

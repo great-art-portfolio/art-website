@@ -1707,7 +1707,9 @@ test("each published painting gets a QR card and printing selects only its card"
   for (const p of paintings) {
     const card = page.locator(`.qr-card[id="qr-${p.slug}"]`);
     await expect(card).toBeVisible();
-    await expect(card.locator(".qr-code svg")).toBeAttached();
+    const code = card.locator(".qr-code img");
+    await expect(code).toBeVisible();
+    await code.evaluate((image: HTMLImageElement) => image.decode());
     const link = new URL(await card.locator(".qr-url").innerText());
     expect(link.origin).toBe("https://barbart.ca");
     expect(link.pathname).toMatch(/^\/q\/[a-f0-9]{16}$/);

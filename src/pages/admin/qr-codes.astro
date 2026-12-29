@@ -9,6 +9,7 @@ import instagramRaw from "../../content/instagram.txt?raw";
 import { readInstagram } from "../../lib/instagram";
 import { ARTIST_NAME, SITE_URL, slugifyTitle } from "../../lib/site";
 import { paintedQrSvg } from "../../lib/qr";
+import { paintingQrSrc } from "../../lib/painting-qr";
 import { paintingLabelPath } from "../../lib/painting-label";
 
 const bakedInstagram = readInstagram(instagramRaw);
@@ -31,7 +32,11 @@ const codes = await Promise.all(
       title: p.data.title,
       sold: p.data.sold,
       url,
-      svg: paintedQrSvg(url),
+      code: await paintingQrSrc(
+        url,
+        p.filePath ?? `src/content/paintings/${p.id.replace(/\.md$/, "")}.md`,
+        "print",
+      ),
     };
   }),
 );
@@ -262,7 +267,14 @@ const codes = await Promise.all(
       <ul class="qr-grid">
         {codes.map((c) => (
           <li class="qr-card" id={`qr-${c.slug}`}>
-            <div class="qr-code" set:html={c.svg} />
+            <div class="qr-code">
+              <img
+                src={c.code}
+                alt={`QR code for ${c.title}`}
+                width="240"
+                height="240"
+              />
+            </div>
             <p class="qr-title">
               {c.title}
               {c.sold ? " (sold)" : ""}
@@ -615,10 +627,10 @@ const codes = await Promise.all(
     padding: 1.25rem 1.25rem 1rem;
     text-align: center;
   }
-  /* The SVG comes from set:html and lacks Astro's scope attribute, so the
+  /* The Instagram SVG comes from set:html and lacks Astro's scope attribute, so the
      selector is global. */
   :global(#sec-plaque .qr-code svg),
-  :global(#sec-qr .qr-code svg) {
+  #sec-qr .qr-code img {
     width: 100%;
     height: auto;
     display: block;

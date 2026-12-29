@@ -1,5 +1,5 @@
-/** QR codes: procedural painted-acrylic SVGs for printable gallery labels and
- * desktop AR blocks, and crisp minimal SVGs for the studio's 13px row icons. */
+/** QR encoding and the studio's Instagram card and collection row icons.
+ * Painting codes sample the original photo at build time in painting-qr.ts. */
 import qrcode from "qrcode-generator";
 import { localePath, type Locale } from "../i18n/locales";
 import { SITE_URL } from "./site";
@@ -14,11 +14,16 @@ export function paintingPageUrl(
   return SITE_URL + localePath(locale, labelPath ?? `/paintings/${slug}`);
 }
 
-/** Crisp minimal QR code SVG (used for 13px collection row marks). CSS sizes it. */
-export function qrSvg(url: string, margin = 4): string {
+export function qrMatrix(url: string) {
   const code = qrcode(0, "M");
   code.addData(url);
   code.make();
+  return code;
+}
+
+/** Crisp minimal QR code SVG (used for 13px collection row marks). CSS sizes it. */
+export function qrSvg(url: string, margin = 4): string {
+  const code = qrMatrix(url);
   const n = code.getModuleCount();
   const full = n + 2 * margin;
   let d = "";
@@ -55,7 +60,7 @@ interface BrushStroke {
   warmGlint: boolean;
 }
 
-function makePrng(seedStr: string): () => number {
+export function qrRandom(seedStr: string): () => number {
   let h = 0x811c9dc5;
   for (let i = 0; i < seedStr.length; i++) {
     h ^= seedStr.charCodeAt(i);
@@ -140,12 +145,10 @@ function brushShadow(s: BrushStroke, margin: number): string {
  * Barbara's dark studio palette. Preserves module centers and white gaps for
  * scanning while keeping zero DOM `id` attributes so multiple cards never clash. */
 export function paintedQrSvg(url: string, margin = 4): string {
-  const code = qrcode(0, "M");
-  code.addData(url);
-  code.make();
+  const code = qrMatrix(url);
   const n = code.getModuleCount();
   const full = n + 2 * margin;
-  const rng = makePrng(url);
+  const rng = qrRandom(url);
 
   const visited = Array.from({ length: n }, () => new Uint8Array(n));
   const strokes: BrushStroke[] = [];

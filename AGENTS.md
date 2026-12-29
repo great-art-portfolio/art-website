@@ -200,8 +200,10 @@ data read it from `/catalog.json` through `env.ASSETS`. Check with
 box, photo, AR model), `/admin/qr-codes` (the 5×7" artist plaque for print or
 client-side PDF, optional Instagram handle persisted in
 `src/content/instagram.txt` for the plaque, its own painted Instagram QR card,
-public footer, and painting JSON-LD `sameAs`, plus painted-acrylic SVG QR cards
-via `paintedQrSvg`, also used on desktop `.ar-qr`), `/admin/banner`,
+public footer, and painting JSON-LD `sameAs`. The Instagram card uses
+`paintedQrSvg`. Printable painting cards and desktop `.ar-qr` use
+`lib/painting-qr.ts` to sample dry-brush colours from each painting at build
+time), `/admin/banner`,
 `/admin/email` (her email list and sending), `/admin/metrics`, `/admin/guide` (her
 how-to, and the site's languages). Prices change one painting at a time
 in its edit room; there is no batch price edit. Before telling the owner
