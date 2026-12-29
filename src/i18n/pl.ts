@@ -261,18 +261,19 @@ export const pl: Strings = {
     heading: "Powiadomienia o nowych obrazach",
     working: "Chwileczkę…",
     back: "Powrót do galerii",
-    confirmedTitle: "Jesteś na liście",
     confirmNeedsLink:
       "Ta strona działa tylko z linku — zapisz się w dowolnym okienku Powiadamiaj mnie i dotknij linku w e-mailu, który wyślemy.",
     confirmed: "Jesteś na liście — nowe obrazy i wydarzenia.",
     confirmFailed:
       "Ten link nie zadziałał — może być starszy niż tydzień. Zapisz się ponownie w dowolnym okienku Powiadamiaj mnie.",
-    goodbyeTitle: "Wypisano",
     goodbyeNeedsLink:
       "Ta strona działa tylko z linku — znajdziesz go w każdym e-mailu o nowym obrazie.",
     goodbye: "Adres usunięty — koniec z e-mailami.",
     goodbyeFailed:
-      "Ten link nie zadziałał — prawdopodobnie nie ma Cię już na liście.",
+      "Ten link nie zadziałał. Spróbuj użyć linku do wypisania się w ostatnim otrzymanym e-mailu.",
+    retry:
+      "Nie udało się potwierdzić zmiany. Za minutę ponownie otwórz link w e-mailu.",
+    revisited: "Powrót na tę stronę nie zmienia ustawień powiadomień e-mail.",
   },
   emails: {
     confirmSubject: "Potwierdź powiadomienia z pracowni",

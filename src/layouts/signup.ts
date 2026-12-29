@@ -16,8 +16,18 @@ function loadNotifyTurnstile() {
 }
 
 async function notifyToken() {
-  const { takeTurnstileToken } = await import("../lib/turnstile-widget");
+  const { ensureTurnstile, takeTurnstileToken } =
+    await import("../lib/turnstile-widget");
+  // The dialog may have opened offline. Retry the mount on either action.
+  ensureTurnstile("#notify-turnstile-mount");
   return await takeTurnstileToken("#notify-turnstile-mount");
+}
+
+function checkMessage() {
+  const mount = document.getElementById("notify-turnstile-mount");
+  return notifyMsg(
+    mount?.dataset.turnstileWired === "1" ? "finishCheck" : "failed",
+  );
 }
 
 // Shows a status message that fades in and later out. The fade is
@@ -142,7 +152,7 @@ function wireNotifyEmail() {
             notifySay(hint, notifyMsg("checkInbox"));
           }
         } else if (res.status === 403) {
-          notifySay(hint, notifyMsg("finishCheck"));
+          notifySay(hint, checkMessage());
         } else if (res.status === 400) {
           notifySay(hint, notifyMsg("badEmail"));
         } else {
@@ -188,7 +198,7 @@ function wireNotifyEmail() {
             notifySay(hint, notifyMsg("left"));
             input.value = "";
           } else if (res.status === 403) {
-            notifySay(hint, notifyMsg("finishCheck"));
+            notifySay(hint, checkMessage());
           } else {
             notifySay(hint, notifyMsg("failed"));
           }

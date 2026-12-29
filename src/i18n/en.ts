@@ -258,18 +258,19 @@ export const en = {
     heading: "New-painting alerts",
     working: "Working…",
     back: "Back to the gallery",
-    confirmedTitle: "You're on the list",
     confirmNeedsLink:
       "This page needs its link — join from any Notify me box and tap the email we send.",
     confirmed: "You're on the list — new paintings and events.",
     confirmFailed:
       "That link didn't work — it may be older than a week. Join again from any Notify me box.",
-    goodbyeTitle: "Unsubscribed",
     goodbyeNeedsLink:
       "This page needs its link — it arrives inside every new-painting email.",
     goodbye: "You've been removed — no more emails.",
     goodbyeFailed:
-      "That link didn't work — you're probably already off the list.",
+      "That link didn't work. Try the unsubscribe link in your latest email.",
+    retry:
+      "We couldn't confirm the change. Open the link in your email again in a minute.",
+    revisited: "Returning to this page doesn’t change your email preferences.",
   },
   /** Emails to visitors who join or leave her list, in the language
    * they read the site in. Plain text, one line per item. */

@@ -251,18 +251,19 @@ export const it: Strings = {
     heading: "Avvisi per i nuovi dipinti",
     working: "Un momento…",
     back: "Torna alla galleria",
-    confirmedTitle: "Sei nella lista",
     confirmNeedsLink:
       "Questa pagina ha bisogno del suo link — iscriviti da un qualsiasi riquadro Avvisami e tocca l’email che ti mandiamo.",
     confirmed: "Sei nella lista — nuovi dipinti ed eventi.",
     confirmFailed:
       "Quel link non ha funzionato — forse ha più di una settimana. Iscriviti di nuovo da un qualsiasi riquadro Avvisami.",
-    goodbyeTitle: "Iscrizione annullata",
     goodbyeNeedsLink:
       "Questa pagina ha bisogno del suo link — lo trovi in ogni email sui nuovi dipinti.",
     goodbye: "Indirizzo rimosso — niente più email.",
     goodbyeFailed:
-      "Quel link non ha funzionato — probabilmente sei già fuori dalla lista.",
+      "Il link non ha funzionato. Prova il link per annullare l’iscrizione nell’ultima email ricevuta.",
+    retry:
+      "Non abbiamo potuto confermare la modifica. Tra un minuto riapri il link nell’email.",
+    revisited: "Tornare su questa pagina non modifica le tue preferenze email.",
   },
   emails: {
     confirmSubject: "Conferma gli avvisi dello studio",

@@ -6,10 +6,13 @@ import { expect, test, type Route } from "@playwright/test";
  * stubbed fetch.
  */
 
+// Keep WebKit requests on the test routes, including after a navigation.
+test.use({ serviceWorkers: "block" });
+
 test("keyless joins fail loudly, or round-trip the dev mock", async ({
   request,
 }) => {
-  const email = `e2e-${Date.now()}@example.com`;
+  const email = `e2e-${Date.now()}@local.test`;
   // The dev mock (enabled only by local .dev.vars) handles joins. Without it a
   // keyless server has no list. The admin count shows which mode is active.
   const mode = await request.get("/api/collectors");
@@ -53,10 +56,6 @@ test("keyless joins fail loudly, or round-trip the dev mock", async ({
 test("confirmation and goodbye pages explain invalid or missing links", async ({
   page,
 }) => {
-  await page.goto(
-    "/email/confirmed?email=a%40example.com&token=forged-token-here",
-  );
-  await expect(page.locator("#email-token-say")).toContainText("didn't work");
   await page.goto("/email/confirmed");
   await expect(page.locator("#email-token-say")).toContainText(
     "needs its link",
@@ -65,6 +64,109 @@ test("confirmation and goodbye pages explain invalid or missing links", async ({
   await expect(page.locator("#email-token-say")).toContainText(
     "needs its link",
   );
+  await page.goto(
+    "/email/confirmed?email=a%40local.test&token=forged-token-here",
+  );
+  await expect(page.locator("#email-token-say")).toContainText("didn't work");
+});
+
+test("Back and Reload never repeat a confirmation or a goodbye", async ({
+  page,
+}) => {
+  const actions: string[] = [];
+  await page.route("**/api/collectors", (route) => {
+    actions.push(route.request().postDataJSON().action);
+    return route.fulfill({ json: { ok: true } });
+  });
+  const say = page.locator("#email-token-say");
+  for (const path of ["confirmed", "goodbye"]) {
+    await page.goto(
+      "/email/" + path + "?email=visitor%40local.test&token=local",
+    );
+    await expect(say).toContainText(
+      path === "confirmed" ? "on the list" : "been removed",
+    );
+    await expect(page).toHaveURL("/email/" + path);
+    await page.locator("#main a").click();
+    await expect(page).toHaveURL("/");
+    if (path === "confirmed") {
+      await page.locator("#notify-nav").click();
+      await page.locator("#notify-email").fill("visitor@local.test");
+      await page.locator("#notify-email-leave").click();
+      await expect(page.locator("#notify-status")).toContainText(
+        "off the list",
+      );
+      await page.locator("#notify-close").click();
+    }
+    await page.goBack();
+    await expect(say).toContainText("doesn’t change");
+    await page.reload();
+    await expect(say).toContainText("doesn’t change");
+  }
+  expect(actions).toEqual(["confirm", "unsubscribe", "unsubscribe"]);
+});
+
+test("a failed email action offers a retry without claiming success", async ({
+  page,
+}) => {
+  await page.route("**/api/collectors", (route) =>
+    route.request().postDataJSON().action === "confirm"
+      ? route.fulfill({ status: 500, json: { error: "Try again" } })
+      : route.abort("internetdisconnected"),
+  );
+  for (const path of ["confirmed", "goodbye"]) {
+    await page.goto(
+      "/email/" + path + "?email=visitor%40local.test&token=local",
+    );
+    await expect(page.locator("#email-token-say")).toContainText(
+      "Open the link in your email again",
+    );
+    await expect(page).toHaveTitle(/New-painting alerts/);
+  }
+});
+
+test("a signup dialog opened offline can join or leave after reconnecting", async ({
+  page,
+}) => {
+  const tokens: string[] = [];
+  await page.route("https://challenges.cloudflare.com/**", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `window.turnstile = {
+        render(selector, options) { options.callback("fresh"); return "test"; },
+        reset() {}
+      }`,
+    }),
+  );
+  await page.route("**/api/collectors", (route) => {
+    tokens.push(route.request().postDataJSON().turnstileToken);
+    return route.fulfill({ json: { ok: true, emailed: true } });
+  });
+  for (const button of [
+    "#notify-email-form button[type=submit]",
+    "#notify-email-leave",
+  ]) {
+    await page.route("**/api/status", (route) =>
+      route.fulfill({ json: { turnstileSiteKey: "local" } }),
+    );
+    await page.route(
+      "**/api/status",
+      (route) => route.abort("internetdisconnected"),
+      { times: 1 },
+    );
+    await page.goto("/");
+    const interrupted = page.waitForEvent("requestfailed", (r) =>
+      r.url().endsWith("/api/status"),
+    );
+    await page.locator("#notify-nav").click();
+    await interrupted;
+    await page.locator("#notify-email").fill("visitor@local.test");
+    await page.locator(button).click();
+    await expect(page.locator("#notify-status")).toContainText(
+      /Check your inbox|off the list/,
+    );
+  }
+  expect(tokens).toEqual(["fresh", "fresh"]);
 });
 
 test("the list answers for the address submitted, including when leaving", async ({
@@ -108,13 +210,13 @@ test("dev confirm link visits instead of copying", async ({ page }) => {
         ok: true,
         emailed: true,
         devConfirmUrl:
-          "http://127.0.0.1:4331/email/confirmed?email=t%40example.com&token=t",
+          "http://127.0.0.1:4331/email/confirmed?email=t%40local.test&token=t",
       }),
     }),
   );
   await page.goto("/");
   await page.locator("#notify-nav").click();
-  await page.locator("#notify-email").fill("t@example.com");
+  await page.locator("#notify-email").fill("t@local.test");
   await page.locator("#notify-email-form button[type=submit]").click();
   const link = page.locator("#notify-status a");
   await expect(link).toHaveText("open the confirm page");

@@ -1,0 +1,52 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { t } from "../i18n";
+import { localePath, type Locale } from "../i18n/locales";
+
+interface Props {
+  locale?: Locale | undefined;
+  action: "confirm" | "unsubscribe";
+}
+const { locale = "en", action } = Astro.props;
+const s = t(locale).emailPages;
+const joining = action === "confirm";
+const msgs = {
+  needsLink: joining ? s.confirmNeedsLink : s.goodbyeNeedsLink,
+  ok: joining ? s.confirmed : s.goodbye,
+  invalid: joining ? s.confirmFailed : s.goodbyeFailed,
+  retry: s.retry,
+  revisited: s.revisited,
+};
+---
+
+<Layout title={s.heading} noindex locale={locale}>
+  <main
+    class="email-page"
+    id="main"
+    data-locale={locale}
+    data-email-action={action}
+    data-msgs={JSON.stringify(msgs)}
+  >
+    <h1>{s.heading}</h1>
+    <p id="email-token-say" role="status">
+      {s.working}
+    </p>
+    <p>
+      <a href={localePath(locale, "/")}>{s.back}</a>
+    </p>
+  </main>
+</Layout>
+
+<style>
+  .email-page {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+  }
+</style>
+
+<script>
+  import { initEmailAction } from "../lib/email-token";
+  initEmailAction();
+  document.addEventListener("astro:page-load", initEmailAction);
+</script>

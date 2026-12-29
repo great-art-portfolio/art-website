@@ -252,18 +252,19 @@ export const es: Strings = {
     heading: "Avisos de pinturas nuevas",
     working: "Un momento…",
     back: "Volver a la galería",
-    confirmedTitle: "Ya está en la lista",
     confirmNeedsLink:
       "Esta página necesita su enlace — únase desde cualquier ventana “Avisarme” y toque el correo que le enviamos.",
     confirmed: "Ya está en la lista — pinturas nuevas y eventos.",
     confirmFailed:
       "Ese enlace no funcionó — puede que tenga más de una semana. Vuelva a unirse desde cualquier ventana “Avisarme”.",
-    goodbyeTitle: "Baja confirmada",
     goodbyeNeedsLink:
       "Esta página necesita su enlace — viene dentro de cada correo de pintura nueva.",
     goodbye: "Ya no está en la lista — no recibirá más correos.",
     goodbyeFailed:
-      "Ese enlace no funcionó — probablemente ya no está en la lista.",
+      "Ese enlace no funcionó. Pruebe el enlace para darse de baja del último correo que recibió.",
+    retry:
+      "No pudimos confirmar el cambio. Vuelva a abrir el enlace del correo en un minuto.",
+    revisited: "Volver a esta página no cambia sus preferencias de correo.",
   },
   emails: {
     confirmSubject: "Confirme sus avisos del estudio",

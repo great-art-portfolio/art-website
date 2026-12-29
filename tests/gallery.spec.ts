@@ -789,11 +789,17 @@ test("expired and rejected inquiries stay visible after another note succeeds", 
 }) => {
   const page = await browser.newPage({ serviceWorkers: "block" });
   const sent: string[] = [];
+  let retryReady = false;
   await page.route("**/api/inquiries", (route) => {
     const message = route.request().postDataJSON().message;
     sent.push(message);
     return route.fulfill({
-      status: message === "unlisted" ? 400 : 201,
+      status:
+        message === "unlisted"
+          ? 400
+          : message === "later" && !retryReady
+            ? 503
+            : 201,
       json: {},
     });
   });
@@ -809,7 +815,12 @@ test("expired and rejected inquiries stay visible after another note succeeds", 
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction("posts", "readwrite");
       const store = tx.objectStore("posts");
-      for (const [id, message] of ["old", "unlisted", "delivered"].entries()) {
+      for (const [id, message] of [
+        "old",
+        "unlisted",
+        "delivered",
+        "later",
+      ].entries()) {
         store.add({
           id: String(id),
           path: "/api/inquiries",
@@ -823,8 +834,8 @@ test("expired and rejected inquiries stay visible after another note succeeds", 
     db.close();
   });
   await page.reload();
-  await expect.poll(() => sent).toEqual(["unlisted", "delivered"]);
-  await expect(page.locator("#outbox-pending")).toBeHidden();
+  await expect.poll(() => sent).toEqual(["unlisted", "delivered", "later"]);
+  await expect(page.locator("#outbox-pending")).toBeVisible();
   const result = page.locator("#outbox-result");
   await expect(result).toBeInViewport();
   await expect(result).toContainText("30 days");
@@ -832,6 +843,13 @@ test("expired and rejected inquiries stay visible after another note succeeds", 
   await expect(result).not.toContainText("sent to the artist");
   await result.getByRole("button").click();
   await expect(result).toBeHidden();
+  // After dismissal the next delivery can be announced in the same page.
+  retryReady = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator("#outbox-pending")).toBeHidden();
+  await expect(result).toBeVisible();
+  await expect(result).toContainText("sent to the artist");
+  await expect(result).not.toContainText("couldn’t be sent");
   await page.reload();
   await expect(result).toBeHidden();
   await page.close();

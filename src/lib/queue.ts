@@ -155,6 +155,7 @@ function receipt(value: unknown, local = false): void {
     close.hidden = !warnings.length;
     close.onclick = () => {
       result.hidden = true;
+      result.removeAttribute("data-warning");
       delete result.dataset.hasFailed;
       delete result.dataset.hasExpired;
     };

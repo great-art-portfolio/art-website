@@ -24,13 +24,14 @@ export function createSuggestions() {
   }
 
   // An idea belongs to one photo. Keep words she typed or edited herself.
-  let automaticAlt = false;
+  const alt = $("de-alt");
+  alt.addEventListener("input", () => delete alt.dataset.suggested);
   function clearSuggestions(replacing: boolean): void {
     const out = maybe("de-suggest-out");
     if (out) out.hidden = true;
     const status = maybe("de-suggest-status");
     if (status) status.textContent = "";
-    if (replacing && automaticAlt) fillField("de-alt", "");
+    if (replacing && alt.dataset.suggested) fillField("de-alt", "");
   }
 
   /** Writing helper: title, description, and alt text ideas from the photo.
@@ -44,8 +45,6 @@ export function createSuggestions() {
   ): void {
     const box = maybe("de-suggest");
     if (box === null) return;
-    automaticAlt = false;
-    $("de-alt").addEventListener("input", () => (automaticAlt = false));
     void api.suggestEnabled().then((on) => {
       if (!box.isConnected) return;
       box.hidden = !on;
@@ -108,7 +107,7 @@ export function createSuggestions() {
           const altFilled = $("de-alt").value.trim() === "" && ideas.alt !== "";
           if (altFilled) {
             fillField("de-alt", ideas.alt);
-            automaticAlt = true;
+            alt.dataset.suggested = "1";
           }
           say(
             altFilled

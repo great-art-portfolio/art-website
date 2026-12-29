@@ -254,18 +254,20 @@ export const nl: Strings = {
     heading: "Meldingen van nieuwe schilderijen",
     working: "Bezig…",
     back: "Terug naar de galerie",
-    confirmedTitle: "U staat op de lijst",
     confirmNeedsLink:
       "Deze pagina werkt alleen via de link — meld u aan via een vak Houd me op de hoogte en tik op de e-mail die we sturen.",
     confirmed: "U staat op de lijst — nieuwe schilderijen en evenementen.",
     confirmFailed:
       "Die link werkte niet — misschien is hij ouder dan een week. Meld u opnieuw aan via een vak Houd me op de hoogte.",
-    goodbyeTitle: "Afgemeld",
     goodbyeNeedsLink:
       "Deze pagina werkt alleen via de link — die staat in elke e-mail over een nieuw schilderij.",
     goodbye: "U bent afgemeld — geen e-mails meer.",
     goodbyeFailed:
-      "Die link werkte niet — u staat waarschijnlijk al niet meer op de lijst.",
+      "Deze link werkte niet. Probeer de afmeldlink in de laatste e-mail die u hebt ontvangen.",
+    retry:
+      "We konden de wijziging niet bevestigen. Open de link in uw e-mail over een minuut opnieuw.",
+    revisited:
+      "Als u terugkeert naar deze pagina, veranderen uw e-mailvoorkeuren niet.",
   },
   emails: {
     confirmSubject: "Bevestig uw berichten van het atelier",

@@ -234,16 +234,16 @@ export const zh: Strings = {
     heading: "新画作通知",
     working: "处理中…",
     back: "返回画廊",
-    confirmedTitle: "订阅成功",
     confirmNeedsLink:
       "此页面需要通过链接打开——在任意“新作通知”框中订阅，然后点按我们发给你的邮件。",
     confirmed: "订阅成功——新画作和活动都会通知你。",
     confirmFailed:
       "这个链接无效——它可能已超过一周。请在任意“新作通知”框中重新订阅。",
-    goodbyeTitle: "已退订",
     goodbyeNeedsLink: "此页面需要通过链接打开——每封新画作邮件里都有这个链接。",
     goodbye: "你已退订——不会再收到邮件。",
-    goodbyeFailed: "这个链接无效——你可能已经不在名单上了。",
+    goodbyeFailed: "此链接无效。请尝试使用最新一封邮件中的退订链接。",
+    retry: "无法确认更改是否成功。请在一分钟后重新打开邮件中的链接。",
+    revisited: "返回此页面不会更改您的邮件订阅设置。",
   },
   emails: {
     confirmSubject: "请确认工作室的新作通知",

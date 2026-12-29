@@ -1683,9 +1683,30 @@ test("switching photos discards late suggestions and keeps hand-written alt text
   await expect(alt).toHaveValue("");
   await go.click();
   await expect(alt).toHaveValue("White shapes and a rust circle.");
-  await alt.fill("My own words.");
+  // Autosave restores text, but not the photo. The generated description
+  // still belongs to the previous image, even after a reload.
+  await expect
+    .poll(() =>
+      page.evaluate(() => sessionStorage.getItem("studio-autosave-v1|draft||")),
+    )
+    .toContain("White shapes and a rust circle.");
+  await page.reload();
+  await expect(alt).toHaveValue("White shapes and a rust circle.");
   await photo.setInputFiles(
     "tests/fixtures/site/content/paintings/1943x1967.jpg",
+  );
+  await expect(alt).toHaveValue("");
+  await go.click();
+  await expect(alt).toHaveValue("White shapes and a rust circle.");
+  await alt.fill("My own words.");
+  await expect
+    .poll(() =>
+      page.evaluate(() => sessionStorage.getItem("studio-autosave-v1|draft||")),
+    )
+    .toContain("My own words.");
+  await page.reload();
+  await photo.setInputFiles(
+    "tests/fixtures/site/content/paintings/2122x2118.jpg",
   );
   await expect(page.locator("#de-suggest-out")).toBeHidden();
   await expect(alt).toHaveValue("My own words.");

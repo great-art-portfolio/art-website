@@ -258,18 +258,20 @@ export const de: Strings = {
     heading: "Benachrichtigungen über neue Gemälde",
     working: "Einen Moment…",
     back: "Zurück zur Galerie",
-    confirmedTitle: "Sie sind eingetragen",
     confirmNeedsLink:
       "Diese Seite braucht ihren Link — tragen Sie sich über ein beliebiges „Benachrichtigen“-Feld ein und tippen Sie auf den Link in unserer E-Mail.",
     confirmed: "Sie sind eingetragen — für neue Gemälde und Veranstaltungen.",
     confirmFailed:
       "Dieser Link hat nicht funktioniert — vielleicht ist er älter als eine Woche. Tragen Sie sich über ein „Benachrichtigen“-Feld erneut ein.",
-    goodbyeTitle: "Abgemeldet",
     goodbyeNeedsLink:
       "Diese Seite braucht ihren Link — er steht in jeder E-Mail zu einem neuen Gemälde.",
     goodbye: "Sie wurden ausgetragen — keine weiteren E-Mails.",
     goodbyeFailed:
-      "Dieser Link hat nicht funktioniert — wahrscheinlich sind Sie bereits ausgetragen.",
+      "Dieser Link hat nicht funktioniert. Versuchen Sie es mit dem Abmeldelink in der neuesten E-Mail.",
+    retry:
+      "Wir konnten die Änderung nicht bestätigen. Öffnen Sie den Link in Ihrer E-Mail in einer Minute erneut.",
+    revisited:
+      "Wenn Sie zu dieser Seite zurückkehren, bleiben Ihre E-Mail-Einstellungen unverändert.",
   },
   emails: {
     confirmSubject: "Bitte bestätigen Sie Ihre Atelier-Benachrichtigungen",

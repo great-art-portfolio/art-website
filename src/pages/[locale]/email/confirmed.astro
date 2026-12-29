@@ -1,9 +1,9 @@
 ---
-import EmailConfirmed from "../../../views/EmailConfirmed.astro";
+import EmailAction from "../../../views/EmailAction.astro";
 import { localeParams } from "../../../i18n";
 
 export const getStaticPaths = localeParams;
 const { locale } = Astro.params;
 ---
 
-<EmailConfirmed locale={locale} />
+<EmailAction action="confirm" locale={locale} />

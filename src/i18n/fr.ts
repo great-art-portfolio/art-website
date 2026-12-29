@@ -256,18 +256,20 @@ export const fr: Strings = {
     heading: "Alertes nouveaux tableaux",
     working: "Un instant…",
     back: "Retour à la galerie",
-    confirmedTitle: "Vous êtes sur la liste",
     confirmNeedsLink:
       "Cette page a besoin de son lien — inscrivez-vous depuis n’importe quelle fenêtre « Me prévenir », puis touchez le courriel que nous vous envoyons.",
     confirmed: "Vous êtes sur la liste — nouveaux tableaux et événements.",
     confirmFailed:
       "Ce lien n’a pas fonctionné — il date peut-être de plus d’une semaine. Réinscrivez-vous depuis n’importe quelle fenêtre « Me prévenir ».",
-    goodbyeTitle: "Désabonnement",
     goodbyeNeedsLink:
       "Cette page a besoin de son lien — il se trouve dans chaque courriel annonçant un nouveau tableau.",
     goodbye: "C’est fait — vous ne recevrez plus de courriels.",
     goodbyeFailed:
-      "Ce lien n’a pas fonctionné — vous n’êtes sans doute déjà plus sur la liste.",
+      "Ce lien n’a pas fonctionné. Essayez le lien de désabonnement du dernier courriel reçu.",
+    retry:
+      "Nous n’avons pas pu confirmer la modification. Rouvrez le lien du courriel dans une minute.",
+    revisited:
+      "Revenir sur cette page ne modifie pas vos préférences de courriel.",
   },
   emails: {
     confirmSubject: "Confirmez vos alertes de l’atelier",

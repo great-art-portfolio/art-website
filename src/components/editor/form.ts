@@ -182,6 +182,7 @@ export function createForm(
         matchesSaved(field, pending, raw)
       ) {
         delete backup[field];
+        if (field === "alt") delete backup.suggestedAlt;
         delete backup.original?.[field];
         unconfirmed.delete(id);
       }
@@ -326,6 +327,12 @@ export function createForm(
             : edited(id) || submitted.has(id)) &&
           !input.validity.badInput
         ) {
+          if (field === "alt" && input.dataset.suggested) {
+            // An edit room reopens on its saved photo. A replacement's
+            // generated text must never be applied to that older image.
+            if (!isNew && photos.preparedBlob) continue;
+            snap.suggestedAlt = true;
+          }
           snap[field] = input.value;
           if (!isNew)
             (snap.original ??= {})[field] =
@@ -446,6 +453,7 @@ export function createForm(
       const before = originals?.[field];
       if (before !== undefined) input.defaultValue = before;
       input.value = value;
+      if (field === "alt" && next.suggestedAlt) input.dataset.suggested = "1";
     }
     dateEdited = next.publishOn !== undefined;
     if (next.sold !== undefined) {
