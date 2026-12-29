@@ -14,6 +14,7 @@ import {
   expireOtherSessions,
   isPaidSale,
   saleEmail,
+  type SaleStatus,
   verifyStripeSignature,
 } from "../_lib/stripe";
 import { parseStripeEvent } from "../_lib/validation";
@@ -35,7 +36,7 @@ const MARK_TRIES = 3;
  * Stripe retries. Other events are acknowledged and ignored. The commit
  * records the session, so a repeat delivery of the same sale doesn't
  * commit again or warn her of a double sale; it just resends the sale
- * email, since Stripe only repeats a delivery this answered with an error.
+ * email in case it failed. A later studio relisting stays available.
  * A sale email that fails answers 500 too, so she always hears of it.
  * Every other open checkout for the painting is closed after the sold
  * commit (and when git fails, before answering 500, so an outage can't let
@@ -117,14 +118,9 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   const session = event.data.object.id;
   const slug = event.data.object.metadata?.["painting_slug"] ?? "";
   const labelPath = event.data.object.metadata?.["painting_label"] ?? "";
-  let replaced = false;
-  let alreadySold = false;
-  let marked = false;
-  let duplicate = false;
+  let status: SaleStatus = "unmarked";
   const config = gitConfig(env);
-  // A paid sale closes the painting's other checkouts whatever git says
-  // (a second buyer of a sold painting just repeats it): now, after the
-  // commit below, and again past checkout's cache.
+  // Close other checkouts now and again past the checkout cache.
   const closeOthers = () =>
     expireOtherSessions(env, { slug, file, labelPath }, session);
   const closeAgainLater = () => {
@@ -152,7 +148,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         const md = await readTextFile(config, file, at);
         const current = md === null ? null : parsePainting(md);
         if (md === null) {
-          replaced = true;
+          status = "replaced";
           await logEvent(env, {
             event: "sale.file_missing",
             message: "The sold painting's file is missing",
@@ -166,17 +162,18 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
         ) {
           // A purged filename can belong to a new upload by the time
           // the payment or a delivery retry reaches us.
-          replaced = true;
+          status = "replaced";
           await logEvent(env, {
             event: "sale.painting_changed",
             message: "The checkout no longer matches the saved painting",
             detail: { file, session },
           });
+        } else if (session && soldSessionOf(md) === session) {
+          // Unticking Sold leaves the session on file. A delayed delivery
+          // for it must respect that edit and leave new checkouts open.
+          status = current.sold ? "duplicate" : "relisted";
         } else if (current.sold) {
-          if (soldSessionOf(md) === session) {
-            duplicate = true;
-            marked = true;
-          } else alreadySold = true;
+          status = "alreadySold";
         } else {
           try {
             await commitFiles(
@@ -191,7 +188,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
             if (isRefRace(err) && attempt < MARK_TRIES) continue;
             throw err;
           }
-          marked = true;
+          status = "marked";
           await forgetLivePainting(file);
         }
         break;
@@ -210,7 +207,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     }
   }
 
-  const mail = saleEmail(event, { alreadySold, marked, replaced });
+  const mail = saleEmail(event, status);
   const delivery = sendSiteEmail(env, {
     to: [artistInbox(env)],
     ...(event.data.object.customer_details?.email
@@ -227,8 +224,10 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     return false;
   });
   // A slow or failed email must not leave the other buyers able to pay.
-  await closeOthers();
-  closeAgainLater();
+  if (status !== "relisted") {
+    await closeOthers();
+    closeAgainLater();
+  }
   if (!(await delivery)) {
     // Stripe retries; the painting is already marked, so the retry only
     // sends this email.
@@ -239,5 +238,9 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     });
     return serverError("Sale email not sent");
   }
-  return json(duplicate ? { ok: true, duplicate } : { ok: true, alreadySold });
+  return json(
+    status === "duplicate" || status === "relisted"
+      ? { ok: true, duplicate: true }
+      : { ok: true, alreadySold: status === "alreadySold" },
+  );
 };

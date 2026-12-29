@@ -10,22 +10,20 @@ export function initAdmin() {
   bar.hidden = false;
 }
 
-const pending = new WeakMap<HTMLButtonElement, object>();
-let buyPageshowWired = false;
-function wireBuyPageshow() {
-  if (buyPageshowWired) return;
-  buyPageshowWired = true;
-  window.addEventListener("pageshow", (event) => {
-    if (!event.persisted) return;
-    const btnEl = document.getElementById("buy-now");
-    const status = document.getElementById("buy-status");
-    if (btnEl instanceof HTMLButtonElement) {
-      pending.delete(btnEl);
-      btnEl.disabled = false;
-    }
-    if (status !== null) say(status, "");
-  });
+// Only one painting is on screen. Release checkout as soon as the
+// visitor leaves, including while Astro is still fetching the next page.
+let pending: { btn: HTMLButtonElement; status: HTMLElement } | undefined;
+function resetCheckout(message = "") {
+  if (!pending) return;
+  const { btn, status } = pending;
+  pending = undefined;
+  btn.disabled = false;
+  say(status, message);
 }
+document.addEventListener("astro:before-preparation", () => resetCheckout());
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) resetCheckout();
+});
 
 // Card checkout. The box stays hidden unless the site has Stripe on,
 // and then "Interested?" steps back to a quieter question button.
@@ -47,13 +45,10 @@ export function initBuy() {
           ask.classList.add("is-quiet");
           ask.textContent = pageMsg("askQuestion");
         }
-        // Back from Stripe restores the page from the cache with the
-        // button still disabled.
-        wireBuyPageshow();
         btn.addEventListener("click", () => {
-          if (btn.disabled || pending.has(btn)) return;
-          const attempt = {};
-          pending.set(btn, attempt);
+          if (btn.disabled || pending) return;
+          const attempt = { btn, status };
+          pending = attempt;
           const live = readPageData();
           const locale = document.getElementById("main")?.dataset.locale ?? "";
           btn.disabled = true;
@@ -67,14 +62,12 @@ export function initBuy() {
             fallbackError: pageMsg("checkoutUnavailable"),
           }).then((result) => {
             // A later painting has its own checkout, even on the same URL.
-            if (!btn.isConnected || pending.get(btn) !== attempt) return;
-            pending.delete(btn);
+            if (!btn.isConnected || pending !== attempt) return;
             if ("url" in result) {
               window.location.assign(result.url);
               return;
             }
-            btn.disabled = false;
-            say(status, result.error);
+            resetCheckout(result.error);
           });
         });
       }),

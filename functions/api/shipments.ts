@@ -1,4 +1,4 @@
-import type { AppEnv } from "../_lib/env";
+import { flag, type AppEnv } from "../_lib/env";
 import {
   badRequest,
   json,
@@ -9,7 +9,7 @@ import {
 import {
   buyShippoLabel,
   fetchShippoRates,
-  type ShippoAddress,
+  shipmentRequest,
 } from "../_lib/shipping";
 import { logEvent } from "../_lib/log";
 
@@ -20,43 +20,27 @@ import { logEvent } from "../_lib/log";
 export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   const denied = await requireAdmin(context.request, context.env);
   if (denied !== null) return denied;
-  let body: Record<string, unknown>;
-  try {
-    const raw: unknown = await context.request.json();
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-      return badRequest("Invalid JSON");
-    }
-    body = raw as Record<string, unknown>;
-  } catch {
-    return badRequest("Invalid JSON");
+  if (!flag(context.env.ENABLE_SHIPPO)) {
+    return notEnabled(
+      "Shippo",
+      'Set ENABLE_SHIPPO="true" and SHIPPO_API_TOKEN in Cloudflare, then redeploy.',
+    );
   }
-  const buying = body["action"] === "buy";
+  const body = shipmentRequest.safeParse(
+    await context.request.json().catch(() => null),
+  );
+  if (!body.success)
+    return badRequest(
+      "Choose a shipping rate, or provide a complete address and package weight.",
+    );
+  const shipment = body.data;
+  const buying = shipment.action === "buy";
   try {
-    if (buying) {
-      const rateId = typeof body["rateId"] === "string" ? body["rateId"] : "";
-      if (rateId === "") return badRequest("rateId is required");
-      const label = await buyShippoLabel(context.env, { rateId });
-      if (!label.enabled)
-        return notEnabled(
-          "Shippo",
-          'Set ENABLE_SHIPPO="true" and SHIPPO_API_TOKEN.',
-        );
-      return json({
-        labelUrl: label.labelUrl,
-        trackingNumber: label.trackingNumber,
-      });
-    }
-    const quote = await fetchShippoRates(context.env, {
-      to: body["to"] as ShippoAddress,
-      weightLb: Number(body["weightLb"] ?? 5),
-    });
-    if (!quote.enabled) {
-      return notEnabled(
-        "Shippo",
-        'Set ENABLE_SHIPPO="true" and SHIPPO_API_TOKEN in Cloudflare, then redeploy. Until then use the Chit Chats / Pirate Ship links in /admin.',
-      );
-    }
-    return json({ rates: quote.rates });
+    return json(
+      buying
+        ? await buyShippoLabel(context.env, shipment.rateId)
+        : await fetchShippoRates(context.env, shipment),
+    );
   } catch (err) {
     await logEvent(context.env, {
       event: "shipping.threw",

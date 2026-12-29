@@ -146,18 +146,36 @@ test("a late checkout cannot redirect the next painting, which can still report 
     });
   });
   await page.goto("/paintings/night-reeds");
+  // A slow navigation keeps the old Buy button connected. A late
+  // payment link must still yield to the visitor's decision to leave.
+  const next = "**/paintings/indigo-tide";
+  let showNext = () => {};
+  const preparing = new Promise<void>((resolve) => {
+    showNext = resolve;
+  });
+  await page.route(next, async (route) => {
+    await preparing;
+    return route.continue();
+  });
   const response = page.waitForResponse("**/api/checkout");
   try {
     await Promise.all([
       page.waitForRequest("**/api/checkout"),
       page.locator("#buy-now").click(),
     ]);
-    await page.locator("[data-neighbour=next]").click();
-    await expect(page).toHaveURL(/\/paintings\/indigo-tide$/);
+    await Promise.all([
+      page.waitForRequest(next),
+      page.locator("[data-neighbour=next]").click(),
+    ]);
+    release();
+    await (await response).finished();
+    await expect(page.locator("#buy-status")).toBeEmpty();
+    await expect(page.locator("#buy-now")).toBeEnabled();
   } finally {
     release();
+    showNext();
   }
-  await (await response).finished();
+  await expect(page).toHaveURL(/\/paintings\/indigo-tide$/);
   const [refusal] = await Promise.all([
     page.waitForResponse("**/api/checkout"),
     page.locator("#buy-now").click(),

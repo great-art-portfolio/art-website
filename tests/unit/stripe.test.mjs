@@ -476,6 +476,33 @@ describe("POST /api/stripe-webhook", () => {
     assert.equal(calls.emails.length, 1);
     assert.match(calls.emails[0].subject, /^Sold: /);
   });
+  it("keeps a relisted painting and its new checkouts open on an old sale retry", async () => {
+    // The studio's Sold checkbox leaves the last session on the file.
+    const relisted = markSold(md, "cs_test_1").replace(
+      "sold: true",
+      "sold: false",
+    );
+    const calls = stubServices(relisted);
+    const background = [];
+    const res = await webhook({
+      request: webhookRequest(paidEvent()),
+      env,
+      waitUntil: (task) => background.push(task),
+    });
+    assert.deepEqual(await res.json(), { ok: true, duplicate: true });
+    assert.equal(calls.trees.length, 0);
+    assert.deepEqual(calls.expired, []);
+    assert.equal(background.length, 0);
+    assert.match(calls.emails[0].subject, /^Check this sale/);
+    assert.match(calls.emails[0].text, /listed as available again/);
+    // A different paid session for the relisted work still marks it sold.
+    const next = await webhook({
+      request: webhookRequest(paidEvent({ id: "cs_new" })),
+      env,
+    });
+    assert.equal(next.status, 200);
+    assert.match(calls.trees[0].tree[0].content, /^soldSession: "cs_new"$/m);
+  });
   it("rejects unsigned requests", async () => {
     const calls = stubServices(md);
     const res = await webhook({

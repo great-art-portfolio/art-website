@@ -1,29 +1,31 @@
 import { z } from "zod";
-import { flag, type AppEnv } from "./env";
+import type { AppEnv } from "./env";
 
-/** Shippo integration, disabled by default. Enable with ENABLE_SHIPPO and
- * SHIPPO_API_TOKEN. Until then the portal links to Chit Chats and Pirate
- * Ship. */
+const required = z.string().trim().min(1);
+// Preserve additional address fields like the buyer's apartment number.
+const address = z.looseObject({
+  name: required,
+  street1: required,
+  city: required,
+  state: required,
+  zip: required,
+  country: required,
+  email: z.string().optional(),
+});
 
-export interface ShippoAddress {
-  name: string;
-  street1: string;
-  city: string;
-  state: string;
-  zip: string;
-  country: string;
-  email?: string;
-}
-
-export type ShippoQuote =
-  { enabled: false } | { enabled: true; rates: unknown[] };
-
-export type ShippoLabel =
-  | { enabled: false }
-  | { enabled: true; labelUrl: string; trackingNumber: string };
+export const shipmentRequest = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("rates"),
+    to: address,
+    weightLb: z
+      .union([z.number(), z.string()])
+      .pipe(z.coerce.number<string | number>().positive()),
+  }),
+  z.object({ action: z.literal("buy"), rateId: required }),
+]);
 
 const quoteSchema = z.object({
-  status: z.string().optional(),
+  status: z.literal("SUCCESS").optional(),
   rates: z.array(z.unknown()),
 });
 
@@ -44,9 +46,8 @@ function auth(env: AppEnv): string {
 
 export async function fetchShippoRates(
   env: AppEnv,
-  input: { to: ShippoAddress; weightLb: number },
-): Promise<ShippoQuote> {
-  if (!flag(env.ENABLE_SHIPPO)) return { enabled: false };
+  input: { to: z.infer<typeof address>; weightLb: number },
+) {
   const res = await fetch("https://api.goshippo.com/shipments/", {
     method: "POST",
     headers: { Authorization: auth(env), "Content-Type": "application/json" },
@@ -76,21 +77,16 @@ export async function fetchShippoRates(
   });
   if (!res.ok) throw new Error(`Shippo rates HTTP ${res.status}`);
   const quote = quoteSchema.safeParse(await res.json());
-  if (!quote.success || quote.data.status === "ERROR")
-    throw new Error("Shippo didn't return shipping rates");
-  return { enabled: true, rates: quote.data.rates };
+  if (!quote.success) throw new Error("Shippo didn't return shipping rates");
+  return { rates: quote.data.rates };
 }
 
-export async function buyShippoLabel(
-  env: AppEnv,
-  input: { rateId: string },
-): Promise<ShippoLabel> {
-  if (!flag(env.ENABLE_SHIPPO)) return { enabled: false };
+export async function buyShippoLabel(env: AppEnv, rateId: string) {
   const res = await fetch("https://api.goshippo.com/transactions/", {
     method: "POST",
     headers: { Authorization: auth(env), "Content-Type": "application/json" },
     body: JSON.stringify({
-      rate: input.rateId,
+      rate: rateId,
       label_file_type: "PDF",
       async: false,
     }),
@@ -99,7 +95,6 @@ export async function buyShippoLabel(
   const label = labelSchema.safeParse(await res.json());
   if (!label.success) throw new Error("Shippo didn't confirm the label");
   return {
-    enabled: true,
     labelUrl: label.data.label_url,
     trackingNumber: label.data.tracking_number,
   };

@@ -378,10 +378,27 @@ function shippingLines(
   ];
 }
 
+const saleNote = {
+  marked:
+    "The painting is now marked sold on the website. Reply to this email to reach the buyer.",
+  duplicate:
+    "This payment was already recorded. Please check whether you shipped this order before sending it.",
+  relisted:
+    "This earlier payment was already recorded. The painting was listed as available again. Check the order in Stripe before shipping. The listing hasn’t been changed.",
+  alreadySold:
+    "This painting was already marked sold. If someone else bought it first, refund this buyer in the Stripe dashboard.",
+  replaced:
+    "The listing has changed since checkout. Nothing was marked sold. Check which painting the buyer ordered before shipping.",
+  unmarked:
+    "The website couldn't mark it sold by itself — open it in the studio and tick Sold, so nobody else buys it. Reply to this email to reach the buyer.",
+};
+
+export type SaleStatus = keyof typeof saleNote;
+
 /** The artist's sale email: who bought what, and where to ship it. */
 export function saleEmail(
   event: StripeEvent,
-  opts: { alreadySold: boolean; marked: boolean; replaced: boolean },
+  status: SaleStatus,
 ): { subject: string; text: string } {
   const s = event.data.object;
   const title = s.metadata?.["painting_title"] ?? "a painting";
@@ -399,17 +416,11 @@ export function saleEmail(
     "",
     ...shippingLines(ship?.name, ship?.address),
     "",
-    opts.replaced
-      ? "The listing has changed since checkout. Nothing was marked sold. Check which painting the buyer ordered before shipping."
-      : opts.alreadySold
-        ? "WARNING: this painting was already marked sold. If someone else bought it first, refund this buyer in the Stripe dashboard."
-        : opts.marked
-          ? "The painting is now marked sold on the website. Reply to this email to reach the buyer."
-          : "The website couldn't mark it sold by itself — open it in the studio and tick Sold, so nobody else buys it. Reply to this email to reach the buyer.",
+    saleNote[status],
     s.livemode === true ? "" : "(Stripe test mode: no real money moved.)",
   ];
   return {
-    subject: `${opts.alreadySold || opts.replaced ? "Check this sale" : "Sold"}: "${title}"`,
+    subject: `${status === "alreadySold" || status === "replaced" || status === "relisted" ? "Check this sale" : "Sold"}: "${title}"`,
     text: lines.filter((l, i) => l !== "" || lines[i - 1] !== "").join("\n"),
   };
 }
