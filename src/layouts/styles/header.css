@@ -8,43 +8,44 @@
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
-/* Public pages: the bar fills in with the scroll (--bar 0 to 1, set by
-   the script), so it tracks the page instead of playing on a timer.
-   Without the script --bar stays 1: the plain always-on bar. Keep the
-   blur constant on ::before and fade its opacity instead of recalculating
-   backdrop-filter radius on every mobile scroll frame. Put -webkit-
-   before backdrop-filter so LightningCSS preserves the unprefixed rule. */
+/* Fade a single layer so the blur radius stays constant on mobile. */
 .site-header[data-scroll-bar] {
-  background-color: color-mix(
-    in srgb,
-    var(--paper) calc(82% * var(--bar, 1)),
-    transparent
-  );
-  border-bottom-color: color-mix(
-    in srgb,
-    var(--line) calc(100% * var(--bar, 1)),
-    transparent
-  );
+  background: transparent;
+  border-bottom-color: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 .site-header[data-scroll-bar]::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 0 -1px;
   z-index: -1;
   pointer-events: none;
-  opacity: var(--bar, 1);
+  opacity: var(--bar, 0);
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  border-bottom: 1px solid var(--line);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
-.site-header[data-scroll-bar]:not([data-scrolled]) {
-  background-color: transparent;
-  border-bottom-color: transparent;
-}
-.site-header[data-scroll-bar]:not([data-scrolled])::before {
-  opacity: 0;
-  visibility: hidden;
+@supports (animation-timeline: scroll(root)) and (animation-range: 0px 80px) {
+  @keyframes header-fill {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .site-header[data-scroll-bar]::before {
+    /* Keep longhands. The minified scroll() shorthand is rejected by
+       browsers that support the timeline as a separate property. */
+    animation-name: header-fill;
+    animation-duration: auto;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(root);
+    animation-range: 0px 80px;
+  }
 }
 .site-nav {
   max-width: 76rem;

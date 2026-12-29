@@ -1,3 +1,9 @@
+import {
+  wallBounds,
+  capturePreview,
+  canSharePreview,
+  savePreview,
+} from "./wall-share";
 import { $ } from "../../lib/dom";
 
 /** Manual wall preview. Keep the picture inside the visible part of the
@@ -12,17 +18,7 @@ function positionArt(
   let y = 0.5;
   const clamp = (value: number, edge: number) =>
     Math.max(edge, Math.min(1 - edge, value));
-  const bounds = () => {
-    const box = view.getBoundingClientRect();
-    if (still.hidden || !still.naturalWidth) return box;
-    const fit = Math.min(
-      box.width / still.naturalWidth,
-      box.height / still.naturalHeight,
-    );
-    const width = still.naturalWidth * fit;
-    const height = still.naturalHeight * fit;
-    return { width, height };
-  };
+  const bounds = () => wallBounds(view, still);
   function draw() {
     if (art.hidden || !art.naturalWidth) return;
     const { width, height } = bounds();
@@ -121,7 +117,11 @@ export function initWallCamera() {
   const still = $("wall-still");
   const art = $("wall-art");
   const size = $("wall-size");
-  const placement = positionArt($("wall-view"), art, still, size);
+  const view = $("wall-view");
+  const placement = positionArt(view, art, still, size);
+  const share = $("wall-share");
+  const shareLabel = share.textContent;
+  let native = canSharePreview();
   let generation = 0;
   let stream: MediaStream | undefined;
   let photo: string | undefined;
@@ -132,6 +132,7 @@ export function initWallCamera() {
     video.srcObject = null;
     video.hidden = still.hidden = art.hidden = true;
     size.disabled = true;
+    share.hidden = true;
     still.removeAttribute("src");
     if (photo) URL.revokeObjectURL(photo);
     photo = undefined;
@@ -158,12 +159,48 @@ export function initWallCamera() {
   function ready() {
     art.hidden = size.disabled = false;
     placement.start();
+    share.textContent = native ? shareLabel : (share.dataset.save ?? "");
+    share.disabled = !art.naturalWidth;
+    share.hidden = false;
   }
   function unavailable(reason: "blocked" | "invalid") {
     release();
     dialog.dataset.error = reason;
     message.textContent = dialog.dataset[reason] ?? "";
   }
+
+  art.addEventListener("load", () => {
+    if (!art.hidden) share.disabled = false;
+  });
+  share.addEventListener("click", async () => {
+    const current = generation;
+    share.disabled = true;
+    message.textContent = hint;
+    try {
+      const file = await capturePreview(view, still, video, art);
+      if (current !== generation || !dialog.isConnected) return;
+      if (native) {
+        try {
+          await navigator.share({ files: [file] });
+        } catch (err) {
+          if (
+            current !== generation ||
+            (err instanceof DOMException && err.name === "AbortError")
+          )
+            return;
+          // Offer an explicit download instead of saving a private photo on cancel.
+          native = false;
+          share.textContent = share.dataset.save ?? "";
+          message.textContent = share.dataset.failed ?? "";
+        }
+      } else savePreview(file);
+    } catch {
+      if (current === generation)
+        message.textContent = share.dataset.failed ?? "";
+    } finally {
+      if (current === generation) share.disabled = false;
+    }
+  });
 
   $("wall-open").addEventListener("click", async () => {
     const current = open();

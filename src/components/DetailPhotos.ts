@@ -1,3 +1,4 @@
+import type { DetailBackup } from "./editor/photo-backup";
 import { api } from "../lib/api";
 import { MAX_BINARIES } from "../lib/commit-batches";
 import { errorMessage } from "../lib/errors";
@@ -38,6 +39,7 @@ export function editDetails(report: (msg: string) => void) {
   let original = names();
   const modified = () => names().join() !== original.join();
   let preparing = false;
+  let changed: (() => Promise<void>) | undefined;
   const release = (photo: Photo) => {
     if (photo.src.startsWith("blob:")) URL.revokeObjectURL(photo.src);
   };
@@ -66,8 +68,13 @@ export function editDetails(report: (msg: string) => void) {
         button.textContent = label;
         button.setAttribute("aria-label", label + " photo " + (i + 1));
         button.disabled = preparing;
-        button.addEventListener("click", () => {
+        button.addEventListener("click", async () => {
           action();
+          preparing = true;
+          render();
+          await changed?.();
+          preparing = false;
+          if (!list.isConnected) return;
           render();
           add.focus();
         });
@@ -119,6 +126,7 @@ export function editDetails(report: (msg: string) => void) {
           src: previewUrl,
           blob,
         });
+        await changed?.();
       }
       if (skipped.length && list.isConnected)
         report(
@@ -143,11 +151,62 @@ export function editDetails(report: (msg: string) => void) {
   });
   return {
     modified,
+    onChange(callback: () => Promise<void>) {
+      changed = callback;
+    },
+    snapshot(): DetailBackup | null {
+      if (!modified() && !addedHere.size) return null;
+      return {
+        original,
+        items: photos.map(({ name, blob }) =>
+          blob ? { name, blob } : { name },
+        ),
+        added: [...addedHere],
+      };
+    },
+    restore(saved: DetailBackup) {
+      if (
+        !list.isConnected ||
+        preparing ||
+        modified() ||
+        saved.original.join() !== original.join() ||
+        saved.items.length > limit
+      )
+        return false;
+      // Existing names must come from the fresh file. Only this room's
+      // generated filenames can contribute new bytes to a commit.
+      const valid = (name: string) => /^detail-[a-f0-9-]{36}\.jpg$/.test(name);
+      if (
+        !saved.added.every(valid) ||
+        new Set(saved.items.map((p) => p.name)).size !== saved.items.length
+      )
+        return false;
+      const restored: Photo[] = [];
+      for (const { name, blob } of saved.items) {
+        const current = photos.find((p) => p.name === name);
+        if (current) restored.push(current);
+        else if (
+          saved.added.includes(name) &&
+          blob instanceof Blob &&
+          blob.type === "image/jpeg"
+        )
+          restored.push({ name, blob, src: "" });
+        else return false;
+      }
+      for (const item of restored)
+        if (item.blob) item.src = URL.createObjectURL(item.blob);
+      for (const photo of photos) if (!restored.includes(photo)) release(photo);
+      photos.splice(0, photos.length, ...restored);
+      for (const name of saved.added) addedHere.add(name);
+      render();
+      return true;
+    },
     // An interrupted upload may own these files already. A separate
     // painting must be able to remove its copies independently.
     separateUpload() {
       addedHere.clear();
       for (const photo of photos) if (photo.blob) photo.name = newName();
+      changed?.();
     },
     get count() {
       return photos.length;

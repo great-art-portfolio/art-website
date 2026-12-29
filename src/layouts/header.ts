@@ -11,11 +11,6 @@ document.addEventListener(
   { capture: true },
 );
 
-// Public pages: the header is clear at the top of the page and the
-// translucent bar fills in with the scroll itself over the first
-// 80px (--bar goes 0 to 1), so it moves as fast as the page does.
-// The header is replaced on every navigation, so look it up on each
-// call.
 function applyHeaderHeight(header: HTMLElement) {
   const h = Math.ceil(header.getBoundingClientRect().height);
   if (h > 0) {
@@ -38,35 +33,27 @@ function syncHeaderHeight() {
     ro.observe(header);
   }
 }
-const barDistance = 80;
-let barFull = false;
-function syncScrollBar() {
-  const header = document.querySelector(".site-header[data-scroll-bar]");
-  if (!(header instanceof HTMLElement)) return;
-  const bar = Math.min(Math.max(window.scrollY / barDistance, 0), 1);
-  barFull = bar === 1;
-  header.style.setProperty("--bar", bar.toFixed(3));
-  header.toggleAttribute("data-scrolled", bar > 0);
-}
-let scrollBarQueued = false;
-function queueScrollBar() {
-  if (scrollBarQueued) return;
-  // Leave the header alone while browsing the collection. Page
-  // changes still sync the new header even at the same scroll offset.
-  if (barFull && window.scrollY >= barDistance) return;
-  scrollBarQueued = true;
-  window.requestAnimationFrame(() => {
-    scrollBarQueued = false;
-    syncScrollBar();
-  });
-}
 syncHeaderHeight();
-syncScrollBar();
-if (window.__scrollBarWired !== true) {
-  window.__scrollBarWired = true;
-  window.addEventListener("scroll", queueScrollBar, { passive: true });
-  document.addEventListener("astro:page-load", () => {
-    syncHeaderHeight();
+document.addEventListener("astro:page-load", syncHeaderHeight);
+
+// Older browsers get the same 80px fade as the native scroll timeline.
+if (
+  !CSS.supports(
+    "(animation-timeline: scroll(root)) and (animation-range: 0px 80px)",
+  )
+) {
+  let header: HTMLElement | null = null;
+  function syncScrollBar() {
+    if (!header) return;
+    const fill = Math.min(Math.max(window.scrollY / 80, 0), 1).toFixed(3);
+    if (header.style.getPropertyValue("--bar") !== fill)
+      header.style.setProperty("--bar", fill);
+  }
+  function setup() {
+    header = document.querySelector(".site-header[data-scroll-bar]");
     syncScrollBar();
-  });
+  }
+  setup();
+  document.addEventListener("astro:page-load", setup);
+  window.addEventListener("scroll", syncScrollBar, { passive: true });
 }

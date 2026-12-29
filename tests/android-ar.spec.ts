@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -84,6 +85,7 @@ test.describe("Android Firefox", () => {
     page,
   }) => {
     await page.addInitScript(() => {
+      Object.defineProperty(navigator, "share", { value: undefined });
       Object.defineProperty(navigator, "mediaDevices", {
         value: {
           getUserMedia: () =>
@@ -118,6 +120,41 @@ test.describe("Android Firefox", () => {
     await expect
       .poll(async () => (await art.boundingBox())?.x)
       .toBeGreaterThan(resized.x + 20);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Enregistrer l’aperçu" }).click();
+    const preview = sharp(await (await download).path());
+    const wall = sharp("public/rooms/living-room-1000.webp");
+    const { width, height } = await wall.metadata();
+    // No letterboxing, and the painting is present at its new position.
+    expect(await preview.metadata()).toMatchObject({
+      format: "jpeg",
+      width,
+      height,
+    });
+    const box = await art.boundingBox();
+    const view = await page.locator("#wall-view").boundingBox();
+    if (!box || !view) throw new Error("Missing wall preview");
+    const scale = width / view.width;
+    const region = {
+      left: Math.round((box.x + box.width / 2 - view.x) * scale) - 30,
+      top:
+        Math.round(
+          (box.y + box.height / 2 - view.y - view.height / 2) * scale +
+            height / 2,
+        ) - 30,
+      width: 60,
+      height: 60,
+    };
+    const pixels = async (img: typeof preview) =>
+      img.extract(region).removeAlpha().raw().toBuffer();
+    const [room, composite] = await Promise.all([
+      pixels(wall),
+      pixels(preview),
+    ]);
+    expect(
+      room.reduce((sum, v, i) => sum + Math.abs(v - (composite[i] ?? v)), 0) /
+        room.length,
+    ).toBeGreaterThan(10);
     await page.locator("#wall-close").click();
     await expect(page.locator("#wall-still")).not.toHaveAttribute("src", /.+/);
     await expect(page).toHaveURL(/fr\/paintings\/night-reeds/);
@@ -135,6 +172,21 @@ test.describe("Android Chrome 159", () => {
   }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "xr", { value: undefined });
+      Object.defineProperty(navigator, "canShare", { value: () => true });
+      Object.defineProperty(navigator, "share", {
+        value: async ({ files }: ShareData) => {
+          const file = files?.[0];
+          if (!file || !file.size) throw new Error("No file");
+          const bitmap = await createImageBitmap(file);
+          document.body.dataset.preview = [
+            files?.length,
+            file.type,
+            bitmap.height > bitmap.width,
+          ].join();
+          bitmap.close();
+          throw new DOMException("Cancelled", "AbortError");
+        },
+      });
     });
     await page.goto("/paintings/night-reeds#ar-mount");
     // Simulate the hand-off and immediate return without launching an app.
@@ -153,6 +205,15 @@ test.describe("Android Chrome 159", () => {
     await expect(video).toHaveJSProperty("srcObject", null);
     await page.locator("#wall-open").click();
     await expect(page.locator("#wall-art")).toBeVisible();
+    const downloads: string[] = [];
+    page.on("download", (file) => downloads.push(file.suggestedFilename()));
+    await page.getByRole("button", { name: "Share preview" }).click();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-preview",
+      "1,image/jpeg,true",
+    );
+    await expect(page.locator("#wall-share")).toBeEnabled();
+    expect(downloads).toEqual([]);
     const feed = await video.evaluateHandle(
       (el: HTMLVideoElement) => el.srcObject,
     );

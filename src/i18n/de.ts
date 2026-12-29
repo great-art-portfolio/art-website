@@ -123,7 +123,11 @@ export const de: Strings = {
     wallTitle: "An Ihrer Wand ausprobieren",
     wallCamera: "Kameravorschau",
     wallManual:
-      "Nutzen Sie die Kamera oder ein Foto Ihrer Wand. Die Bilder bleiben auf diesem Gerät.",
+      "Nutzen Sie die Kamera oder ein Foto Ihrer Wand. Die Galerie erhält Ihre Bilder nicht.",
+    wallShare: "Vorschau teilen",
+    wallSave: "Vorschau speichern",
+    wallShareFailed:
+      "Die Vorschau konnte nicht exportiert werden. Versuchen Sie es erneut.",
     wallPlace:
       "Verschieben Sie das Bild und passen Sie die Größe an. Der Maßstab ist ungefähr.",
     wallSize: "Bildgröße",

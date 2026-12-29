@@ -120,7 +120,11 @@ export const nl: Strings = {
     wallTitle: "Probeer het aan uw muur",
     wallCamera: "Voorbeeld met camera",
     wallManual:
-      "Gebruik de camera of een foto van uw muur. De beelden blijven op dit apparaat.",
+      "Gebruik de camera of een foto van uw muur. De galerie ontvangt uw beelden niet.",
+    wallShare: "Voorbeeld delen",
+    wallSave: "Voorbeeld opslaan",
+    wallShareFailed:
+      "Het voorbeeld kon niet worden geëxporteerd. Probeer het opnieuw.",
     wallPlace:
       "Versleep het schilderij en pas het formaat aan. De schaal is bij benadering.",
     wallSize: "Grootte van het schilderij",

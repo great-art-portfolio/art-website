@@ -2,7 +2,7 @@
  * the painting's edges ("Find edges" guesses them first) and nudges
  * brightness, warmth and contrast. Resolves with the fix, or null when she
  * cancels. The pixels are only changed later, by prepareImage. */
-import { drawPrepared } from "../lib/image";
+import { drawPrepared, photoContext, readPixels } from "../lib/photo-render";
 import {
   FLAT,
   WHOLE,
@@ -46,10 +46,9 @@ function pixelsOf(
   rotation: 0 | 90 | 180 | 270,
   side: number,
 ): ImageData {
-  const { canvas, width, height } = drawPrepared(img, rotation, side);
-  const ctx = canvas.getContext("2d");
-  if (ctx === null) throw new Error("Canvas is not available in this browser");
-  return ctx.getImageData(0, 0, width, height);
+  return readPixels(
+    drawPrepared(img, rotation, side, () => document.createElement("canvas")),
+  );
 }
 
 function sliderTone(): Tone {
@@ -74,9 +73,10 @@ function drawTone(): void {
     new Uint8ClampedArray(base.data),
     base.width,
     base.height,
+    { colorSpace: base.colorSpace },
   );
   applyTone(copy, tone);
-  $("pf-canvas").getContext("2d")?.putImageData(copy, 0, 0);
+  photoContext($("pf-canvas")).putImageData(copy, 0, 0);
 }
 
 /** Moves the handles, outline and shade to the current corners. */
@@ -136,8 +136,7 @@ function moveCorner(i: number, p: Pt): void {
 function drawLoupe(at: Pt): void {
   const loupe = $("pf-loupe");
   const src = $("pf-canvas");
-  const ctx = loupe.getContext("2d");
-  if (ctx === null) return;
+  const ctx = photoContext(loupe);
   const shown = src.getBoundingClientRect().width;
   if (shown === 0) return;
   // Unhide first so the loupe has a non-zero layout width on initial press.

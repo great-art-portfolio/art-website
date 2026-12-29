@@ -40,7 +40,20 @@ function initStudio(): void {
   const form = createForm(main, refreshPreview, photos);
   const { whileBusy, details } = createSession(main, form, photos);
   currentForm = form;
+  // Wait for the local snapshot before enabling changes to the photo
+  // list. Text stays editable while the saved painting is checked.
+  const photoControls = form.hasSavedPhotos
+    ? main.querySelectorAll<HTMLElement>(
+        "#de-photo, #de-replace, #de-fix, #de-details, #de-separate, #de-save-draft, #de-publish",
+      )
+    : [];
+  for (const control of photoControls) control.inert = true;
+  async function recoverPhotos(ready = true) {
+    await form.restorePhotos(ready);
+    for (const control of photoControls) control.inert = false;
+  }
   if (mode === "draft") {
+    if (form.hasSavedPhotos) void recoverPhotos();
     suggestions.initSuggest(photos);
     photos.initPhotoFix(() => Promise.resolve(null));
     // Clicking the preview title or price focuses its field.
@@ -107,6 +120,13 @@ function initStudio(): void {
     if (baseRes.ok) {
       initSavedAr(main, baseRes.parsed);
       form.refreshSavedFields(baseRes.parsed);
+      const refreshed = details.refresh(baseRes.parsed.detailPhotos ?? []);
+      if (form.hasSavedPhotos) await recoverPhotos(await refreshed);
+      if (!main.isConnected) return;
+      void refreshed.then((ready) => {
+        if (ready && detailsBox instanceof HTMLFieldSetElement)
+          detailsBox.disabled = false;
+      });
       saveButton.disabled = visibility.disabled = false;
       if (!baseRes.parsed.trash && baseRes.parsed.draft === draft) {
         deleteButton.disabled = false;
@@ -120,10 +140,6 @@ function initStudio(): void {
           }),
         );
       }
-      void details.refresh(baseRes.parsed.detailPhotos ?? []).then((ready) => {
-        if (ready && detailsBox instanceof HTMLFieldSetElement)
-          detailsBox.disabled = false;
-      });
       // The built image can belong to the previous save. Don't send it
       // to the writing helper while the current photo is downloading.
       const photoReady = await photos.refreshSavedPhoto(main, baseRes.parsed);
@@ -149,6 +165,8 @@ function initStudio(): void {
         });
         visibility.textContent = draft ? "Publish" : "Unpublish";
       }
+      if (form.hasSavedPhotos) await recoverPhotos();
+      if (!main.isConnected) return;
       initSavedAr(main, "practice");
       saveButton.disabled = visibility.disabled = deleteButton.disabled = false;
       wireDelete("de-del", saved?.title ?? main.dataset.title ?? "", () =>

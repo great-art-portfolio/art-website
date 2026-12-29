@@ -125,7 +125,10 @@ export const en = {
     wallTitle: "Try it on your wall",
     wallCamera: "Preview with camera",
     wallManual:
-      "Use your camera or a photo of your wall. Images stay on this device.",
+      "Use your camera or a photo of your wall. The gallery never receives your images.",
+    wallShare: "Share preview",
+    wallSave: "Save preview",
+    wallShareFailed: "Couldn’t export the preview. Please try again.",
     wallPlace: "Drag the painting and adjust its size. Scale is approximate.",
     wallSize: "Painting size",
     wallPhoto: "Choose a photo",

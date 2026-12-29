@@ -122,7 +122,10 @@ export const fr: Strings = {
     wallTitle: "Essayez-le sur votre mur",
     wallCamera: "Aperçu avec la caméra",
     wallManual:
-      "Utilisez la caméra ou une photo de votre mur. Les images restent sur cet appareil.",
+      "Utilisez la caméra ou une photo de votre mur. La galerie ne reçoit pas vos images.",
+    wallShare: "Partager l’aperçu",
+    wallSave: "Enregistrer l’aperçu",
+    wallShareFailed: "Impossible d’exporter l’aperçu. Veuillez réessayer.",
     wallPlace:
       "Déplacez le tableau et ajustez sa taille. L’échelle est approximative.",
     wallSize: "Taille du tableau",

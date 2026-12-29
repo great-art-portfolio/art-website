@@ -1,3 +1,4 @@
+import type { MainPhoto } from "./photo-backup";
 import { api } from "../../lib/api";
 import { loadImageFile, prepareImage } from "../../lib/image";
 import { isNoop, rotateQuad, type PhotoFix } from "../../lib/photo-fix";
@@ -18,6 +19,8 @@ export function createPhotos(
   clearShareStatus: () => void,
 ) {
   const wall = createWallPreview();
+  let changed: (() => void) | undefined;
+  let source: Blob | null = null;
   let loadedImage: HTMLImageElement | null = null;
   let preparedBlob: Blob | null = null;
   let lastPreviewUrl: string | null = null;
@@ -48,21 +51,23 @@ export function createPhotos(
     return true;
   }
 
-  function preparePhoto(file?: File): Promise<void> {
+  function preparePhoto(file?: File, recovered?: MainPhoto): Promise<void> {
     clearShareStatus();
     clearSuggestions(file !== undefined);
     cancelResize();
     refixPending = false;
     const gen = ++photoGen;
     wall.clear();
-    if (file) {
+    if (file || recovered) {
+      source = file ?? recovered?.source ?? null;
       loadedImage = null;
-      rotation = 0;
-      fix = null;
+      rotation = recovered?.rotation ?? 0;
+      fix = recovered?.fix ?? null;
     }
     // Neither the helper nor a failed replacement should use the last JPEG.
     preparedBlob = null;
-    const done = renderPhoto(gen, file).then(
+    if (!recovered) changed?.();
+    const done = renderPhoto(gen).then(
       () => {
         if (gen === photoGen) photo = { kind: "ready" };
       },
@@ -77,8 +82,8 @@ export function createPhotos(
     return done;
   }
 
-  async function renderPhoto(gen: number, file?: File): Promise<void> {
-    const img = file ? await loadImageFile(file) : loadedImage;
+  async function renderPhoto(gen: number): Promise<void> {
+    const img = loadedImage ?? (source && (await loadImageFile(source)));
     if (gen !== photoGen || img === null) return;
     loadedImage = img;
     const { widthIn, heightIn } = readDims();
@@ -171,6 +176,7 @@ export function createPhotos(
       if (!blob) throw new Error("Missing saved photo");
       const img = await loadImageFile(blob);
       if (gen !== photoGen || !main.isConnected) return true;
+      source = blob;
       loadedImage = img;
       lastPreviewUrl = URL.createObjectURL(blob);
       showPhoto(lastPreviewUrl, img.naturalWidth, img.naturalHeight, blob.size);
@@ -188,10 +194,8 @@ export function createPhotos(
 
   /** Crop a chosen photo or the saved original. Only local practice can
    * use the smaller web copy, which may also predate the latest save. */
-  async function photoToFix(
-    imagePath: string | null,
-  ): Promise<HTMLImageElement | null> {
-    if (loadedImage !== null) return loadedImage;
+  async function photoToFix(imagePath: string | null) {
+    if (loadedImage && source) return { img: loadedImage, blob: source };
     let blob: Blob | null;
     if (imagePath !== null) {
       blob = await api.getPhoto(imagePath);
@@ -208,7 +212,7 @@ export function createPhotos(
       blob = res.ok ? await res.blob() : null;
     }
     if (blob === null) return null;
-    return await loadImageFile(blob);
+    return { img: await loadImageFile(blob), blob };
   }
 
   /** Opens Crop & adjust and applies what she chooses. */
@@ -221,20 +225,21 @@ export function createPhotos(
         try {
           if (!(await photoSettled())) return;
           const gen = photoGen;
-          const img = await photoToFix(await imagePath());
+          const original = await photoToFix(await imagePath());
           if (gen !== photoGen || !btn.isConnected || btn.disabled) return;
-          if (img === null) {
+          if (original === null) {
             setStatus("Couldn't open this photo to crop it.", true);
             return;
           }
-          const chosen = await openPhotoFix(img, rotation, fix);
+          const chosen = await openPhotoFix(original.img, rotation, fix);
           if (chosen === null || gen !== photoGen) return;
           // Remember "Whole photo" so the next adjustment doesn't guess
           // edges again. An unchanged photo needs no lossy re-export.
           const unchanged = isNoop(fix) && isNoop(chosen);
           fix = chosen;
           if (unchanged) return;
-          loadedImage = img;
+          loadedImage = original.img;
+          source = original.blob;
           await preparePhoto();
         } catch (err) {
           if (btn.isConnected) setStatus(errorMessage(err), true);
@@ -308,6 +313,22 @@ export function createPhotos(
     { once: true },
   );
   return {
+    onChange(callback: () => void) {
+      changed = callback;
+    },
+    snapshot(): MainPhoto | null {
+      return source && photoGen > 0 ? { source, rotation, fix } : null;
+    },
+    restore(saved: MainPhoto) {
+      if (
+        !room.isConnected ||
+        photoGen !== 0 ||
+        !(saved.source instanceof Blob)
+      )
+        return false;
+      void preparePhoto(undefined, saved);
+      return true;
+    },
     photoSettled,
     sharePhotoUrl,
     initPhotoFix,

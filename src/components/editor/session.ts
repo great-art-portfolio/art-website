@@ -1,4 +1,4 @@
-import { editDetails } from "../DetailPhotos";
+import { replacePhotos } from "./photo-backup";
 import { type PendingUpload, removeSavedBackup } from "../../lib/autosave";
 import { maybeButton } from "../../lib/dom";
 import { PracticeStorageError } from "../../lib/practice";
@@ -20,7 +20,7 @@ export function createSession(
   form: PaintingForm,
   photos: Photos,
 ) {
-  const details = editDetails((msg) => setStatus(msg, true));
+  const { details } = form;
   const separate = maybeButton("de-separate");
   if (separate) {
     separate.hidden = !form.retry;
@@ -32,8 +32,8 @@ export function createSession(
         )
       )
         return;
-      details.separateUpload();
       form.reset();
+      details.separateUpload();
       form.saveBackup();
       separate.hidden = true;
       setStatus(
@@ -177,6 +177,10 @@ export function createSession(
       },
       finish(flash: string) {
         if (backup) {
+          if (backup.media)
+            void replacePhotos(backup.media).catch(() => {
+              // Storage can be unavailable. Abandoned snapshots also expire.
+            });
           for (const store of ["sessionStorage", "localStorage"] as const) {
             try {
               removeSavedBackup(window[store], backup);

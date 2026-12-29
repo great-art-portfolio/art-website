@@ -50,6 +50,15 @@ const { painting: words, paintingClient } = t(locale);
         disabled
         aria-label={words.wallSize}
       />
+      <button
+        type="button"
+        id="wall-share"
+        hidden
+        data-save={words.wallSave}
+        data-failed={words.wallShareFailed}
+      >
+        {words.wallShare}
+      </button>
       <button type="button" id="wall-replace">
         {words.wallPhoto}
       </button>
@@ -83,7 +92,8 @@ const { painting: words, paintingClient } = t(locale);
       background-color 0.2s,
       color 0.2s;
   }
-  #wall-open {
+  #wall-open,
+  #wall-share {
     background: var(--primary);
     color: var(--primary-ink);
     border: none;
@@ -91,7 +101,8 @@ const { painting: words, paintingClient } = t(locale);
     padding: 0.5rem 1rem;
     font-weight: 600;
   }
-  #wall-open:hover {
+  #wall-open:hover,
+  #wall-share:hover {
     background: var(--primary-hover);
   }
   #wall-pick,
@@ -197,7 +208,7 @@ const { painting: words, paintingClient } = t(locale);
     font-size: 0.95rem;
   }
   #wall-size {
-    width: min(44vw, 18rem);
+    width: min(100%, 18rem);
     accent-color: var(--accent);
     min-height: 2.75rem;
   }

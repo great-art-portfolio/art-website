@@ -4,7 +4,14 @@
  * JPEG. Build-time thumbnails are handled by sharp.
  */
 
-import { isNoop, outputSize, warp, type PhotoFix } from "./photo-fix";
+import type { PhotoFix } from "./photo-fix";
+import {
+  JPEG_QUALITY,
+  photoContext,
+  renderPhoto,
+  type PhotoJob,
+} from "./photo-render";
+export { scaleFor, MAX_SIDE, JPEG_QUALITY } from "./photo-render";
 
 export interface PreparedImage {
   blob: Blob;
@@ -12,10 +19,6 @@ export interface PreparedImage {
   width: number;
   height: number;
 }
-
-/** Keep zoom detail in the upload. Normal pages still use smaller variants. */
-export const MAX_SIDE = 4000;
-export const JPEG_QUALITY = 0.85;
 
 export async function loadImageFile(file: Blob): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file);
@@ -34,76 +37,72 @@ export async function loadImageFile(file: Blob): Promise<HTMLImageElement> {
   }
 }
 
-/**
- * Output-size math for drawPrepared, kept pure so rotation and downscaling
- * can be unit-tested without a DOM.
- */
-export function scaleFor(
-  naturalWidth: number,
-  naturalHeight: number,
-  rotationDeg: 0 | 90 | 180 | 270,
-  maxSide = MAX_SIDE,
-): { width: number; height: number } {
-  const rotated = rotationDeg === 90 || rotationDeg === 270;
-  const srcW = rotated ? naturalHeight : naturalWidth;
-  const srcH = rotated ? naturalWidth : naturalHeight;
-  const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
-  return { width: Math.round(srcW * scale), height: Math.round(srcH * scale) };
+type Exported = Omit<PreparedImage, "previewUrl">;
+
+async function inWorker(img: HTMLImageElement, job: PhotoJob) {
+  const worker = new Worker(new URL("./photo-worker.ts", import.meta.url), {
+    type: "module",
+  });
+  let bitmap: ImageBitmap | undefined;
+  let timer: number | undefined;
+  try {
+    const input = await createImageBitmap(img);
+    bitmap = input;
+    return await new Promise<Exported>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<Exported | null>) => {
+        if (e.data?.blob.size) resolve(e.data);
+        else reject(new Error("Photo worker failed"));
+      };
+      worker.onerror = (e) => {
+        e.preventDefault();
+        reject(new Error(e.message));
+      };
+      worker.onmessageerror = reject;
+      timer = window.setTimeout(
+        () => reject(new Error("Photo worker stalled")),
+        30000,
+      );
+      worker.postMessage({ input, job }, [input]);
+    });
+  } finally {
+    window.clearTimeout(timer);
+    bitmap?.close();
+    worker.terminate();
+  }
 }
 
-export function drawPrepared(
+async function exportPhoto(
   img: HTMLImageElement,
-  rotationDeg: 0 | 90 | 180 | 270,
-  maxSide = MAX_SIDE,
-): { canvas: HTMLCanvasElement; width: number; height: number } {
-  const { width, height } = scaleFor(
-    img.naturalWidth,
-    img.naturalHeight,
-    rotationDeg,
-    maxSide,
-  );
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (ctx === null) throw new Error("Canvas is not available in this browser");
-  ctx.translate(width / 2, height / 2);
-  ctx.rotate((rotationDeg * Math.PI) / 180);
-  const drawW = rotationDeg % 180 === 0 ? width : height;
-  const drawH = rotationDeg % 180 === 0 ? height : width;
-  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
-  return { canvas, width, height };
-}
-
-/** The rotated photo straightened to the fix's corners, with its tone. */
-function drawFixed(
-  img: HTMLImageElement,
-  rotationDeg: 0 | 90 | 180 | 270,
-  fix: PhotoFix,
-  dims: { widthIn: number | null; heightIn: number | null },
-): { canvas: HTMLCanvasElement; width: number; height: number } {
-  const src = drawPrepared(img, rotationDeg);
-  const srcCtx = src.canvas.getContext("2d");
-  if (srcCtx === null)
-    throw new Error("Canvas is not available in this browser");
-  const pixels = srcCtx.getImageData(0, 0, src.width, src.height);
-  // Release the large source canvas before allocating the corrected photo.
-  src.canvas.width = 0;
-  const { width, height } = outputSize(
-    fix.quad,
-    src.width,
-    src.height,
-    MAX_SIDE,
-    dims,
-  );
-  const out = warp(pixels, fix.quad, width, height, fix.tone);
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (ctx === null) throw new Error("Canvas is not available in this browser");
-  ctx.putImageData(new ImageData(out, width, height), 0, 0);
-  return { canvas, width, height };
+  job: PhotoJob,
+): Promise<Exported> {
+  if (
+    typeof Worker !== "undefined" &&
+    typeof OffscreenCanvas !== "undefined" &&
+    typeof createImageBitmap === "function"
+  ) {
+    try {
+      return await inWorker(img, job);
+    } catch {
+      // Worker scripts, transferable bitmaps or offscreen JPEG may be unavailable.
+    }
+  }
+  const canvas = renderPhoto(img, job, () => document.createElement("canvas"));
+  const { width, height } = canvas;
+  try {
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) =>
+          result === null
+            ? reject(new Error("Export failed"))
+            : resolve(result),
+        "image/jpeg",
+        JPEG_QUALITY,
+      );
+    });
+    return { blob, width, height };
+  } finally {
+    canvas.width = 0;
+  }
 }
 
 export async function prepareImage(
@@ -115,20 +114,8 @@ export async function prepareImage(
     heightIn: null,
   },
 ): Promise<PreparedImage> {
-  const { canvas, width, height } =
-    fix === null || isNoop(fix)
-      ? drawPrepared(img, rotationDeg)
-      : drawFixed(img, rotationDeg, fix, dims);
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) =>
-        result === null ? reject(new Error("Export failed")) : resolve(result),
-      "image/jpeg",
-      JPEG_QUALITY,
-    );
-  });
-  canvas.width = 0;
-  return { blob, previewUrl: URL.createObjectURL(blob), width, height };
+  const result = await exportPhoto(img, { rotation: rotationDeg, fix, dims });
+  return { ...result, previewUrl: URL.createObjectURL(result.blob) };
 }
 
 /** A small JPEG data URL of a photo, for the writing helper: 1024px on the
@@ -157,8 +144,7 @@ export async function asJpeg(src: Blob): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
-  const ctx = canvas.getContext("2d");
-  if (ctx === null) throw new Error("Could not read that photo");
+  const ctx = photoContext(canvas);
   ctx.drawImage(bitmap, 0, 0);
   bitmap.close();
   return await new Promise((resolve, reject) =>

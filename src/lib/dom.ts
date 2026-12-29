@@ -73,6 +73,7 @@ export interface ElementMap {
   "wall-file": HTMLInputElement;
   "wall-still": HTMLImageElement;
   "wall-art": HTMLImageElement;
+  "wall-share": HTMLButtonElement;
   "wall-size": HTMLInputElement;
   "de-photo": HTMLInputElement;
   "de-photo-empty": HTMLElement;

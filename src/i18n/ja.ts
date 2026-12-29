@@ -122,7 +122,11 @@ export const ja: Strings = {
     wallTitle: "お部屋の壁で試してみる",
     wallCamera: "カメラでプレビュー",
     wallManual:
-      "カメラまたは壁の写真を使います。画像はこの端末から送信されません。",
+      "カメラまたは壁の写真を使います。画像はギャラリーに送信されません。",
+    wallShare: "プレビューを共有",
+    wallSave: "プレビューを保存",
+    wallShareFailed:
+      "プレビューを書き出せませんでした。もう一度お試しください。",
     wallPlace: "絵をドラッグして大きさを調整してください。縮尺は目安です。",
     wallSize: "絵の大きさ",
     wallPhoto: "写真を選ぶ",

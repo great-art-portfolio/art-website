@@ -45,5 +45,4 @@ interface Window {
   /** Respond to early taps before the signup and painting modules arrive. */
   __openersWired?: boolean;
   __langPickWired?: boolean;
-  __scrollBarWired?: boolean;
 }

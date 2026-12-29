@@ -117,7 +117,11 @@ export const ko: Strings = {
     roomTrue: "실제 크기",
     wallTitle: "내 벽에 걸어 보기",
     wallCamera: "카메라로 미리 보기",
-    wallManual: "카메라나 벽 사진을 사용하세요. 이미지는 이 기기에만 남습니다.",
+    wallManual:
+      "카메라나 벽 사진을 사용하세요. 이미지는 갤러리로 전송되지 않습니다.",
+    wallShare: "미리보기 공유",
+    wallSave: "미리보기 저장",
+    wallShareFailed: "미리보기를 내보낼 수 없습니다. 다시 시도해 주세요.",
     wallPlace: "그림을 드래그하고 크기를 조절하세요. 비율은 대략적입니다.",
     wallSize: "그림 크기",
     wallPhoto: "사진 선택",

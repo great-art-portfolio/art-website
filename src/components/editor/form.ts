@@ -22,6 +22,9 @@ import {
   mergePainting,
 } from "../../lib/painting-save";
 import type { Photos } from "./photos";
+import { editDetails } from "../DetailPhotos";
+import { editorStatus as setStatus } from "../studio/common";
+import { prunePhotos, readPhotos, replacePhotos } from "./photo-backup";
 
 /** Whether she changed a field in this room. The form is filled from the
  * last build, which can be older than git (a save of hers just before, a
@@ -95,6 +98,11 @@ export function createForm(
     | { kind: "leaving" };
   let state: FormState = { kind: "editing" };
   const email = maybe("de-notify-email");
+  const details = editDetails((message) => setStatus(message, true));
+  let media: string | undefined;
+  let version = main.dataset.photoVersion ?? "";
+  let pendingMedia: RoomBackup | undefined;
+  let sharedMedia = false;
   let restored: { key: string; raw: string } | undefined;
   let acceptedShared: string | undefined;
   let savedPhoto: string | undefined;
@@ -111,8 +119,7 @@ export function createForm(
     return { email: email?.checked ?? false };
   }
 
-  /** Autosaves form input so it survives a refresh or crash. Photos aren't
-   * included. Cleared on save or delete. */
+  /** Text is debounced. Photo changes write a separate snapshot immediately. */
   let autosaveTimer = 0;
 
   let originals: RoomBackup["original"];
@@ -188,6 +195,7 @@ export function createForm(
   function refreshSavedFields(fresh: ParsedPainting | MergedFields): void {
     const backup = restored && readBackup(restored.raw, Date.now());
     savedPhoto = "image" in fresh ? photoKey(fresh) : undefined;
+    if ("image" in fresh) version = fresh.photoVersion || fresh.uploadId;
     const savedEmail =
       "alertOnPublish" in fresh && parseAlerts(fresh.alertOnPublish).email;
     const alt = $("de-alt");
@@ -343,8 +351,9 @@ export function createForm(
     autosaveTimer = window.setTimeout(saveBackup, 800);
   }
 
-  function saveBackup(): { key: string; raw: string } | undefined {
-    let backup;
+  function saveBackup() {
+    let backup:
+      { key: string; raw: string; media: string | undefined } | undefined;
     window.clearTimeout(autosaveTimer);
     autosaveTimer = 0;
     try {
@@ -354,7 +363,20 @@ export function createForm(
       // Back up only what she changed, including an intentional blank.
       const snap: RoomBackup = { savedAt: Date.now() };
       const isNew = studioMode(main) === "draft";
-      if (isNew && state.kind === "retry") snap.upload = state.upload;
+      if (media) snap.media = media;
+      if (isNew && state.kind === "retry") {
+        snap.upload = state.upload;
+        if (
+          media &&
+          (pendingMedia?.submittedPhoto || state.photo === photos.photoGen)
+        )
+          snap.submittedPhoto = true;
+        if (
+          media &&
+          (pendingMedia ? pendingMedia.partialDetails : state.restored)
+        )
+          snap.partialDetails = true;
+      }
       if (!isNew && unconfirmed.size) snap.unconfirmed = [...unconfirmed];
       for (const field of backupTextFields) {
         const id = fieldsByKey[field].id;
@@ -389,7 +411,7 @@ export function createForm(
       const raw = JSON.stringify(snap);
       const prior = window.sessionStorage.getItem(key);
       window.sessionStorage.setItem(key, raw);
-      backup = { key, raw };
+      backup = { key, raw, media };
       if (!isNew) restored = backup;
       // A different tab may have started writing since this room opened.
       // Keep its crash copy unless she chose to restore that exact version.
@@ -459,6 +481,11 @@ export function createForm(
     )
       return;
     if (shared) acceptedShared = raw;
+    if (next.media) {
+      media = next.media;
+      pendingMedia = next;
+      sharedMedia = shared;
+    }
     savedPhoto = next.suggestedPhoto;
     if (studioMode(main) === "draft") {
       let pendingUpload = next.upload ?? null;
@@ -523,6 +550,90 @@ export function createForm(
     refreshPreview();
   }
 
+  // Do not rewrite megabytes on every keystroke. Every changed set gets
+  // its own ID, so neither another room nor a late save can erase it.
+  async function backupPhotos() {
+    const key = roomKey(main);
+    if (!main.isConnected || !key || state.kind === "leaving") return;
+    const previous = sharedMedia ? undefined : media;
+    sharedMedia = false;
+    const image = photos.snapshot();
+    const extras = details.snapshot();
+    const data =
+      image || extras
+        ? {
+            id: crypto.randomUUID(),
+            key,
+            version,
+            savedAt: Date.now(),
+            main: image,
+            details: extras,
+          }
+        : undefined;
+    media = data?.id;
+    saveBackup();
+    await replacePhotos(previous, data).catch(() => {
+      if (
+        main.isConnected &&
+        media === data?.id &&
+        data &&
+        state.kind !== "leaving"
+      )
+        setStatus(
+          "This browser couldn’t back up the photos. Save before leaving this page.",
+          true,
+        );
+    });
+  }
+
+  async function restorePhotos(detailsReady = true) {
+    const key = roomKey(main);
+    const pending = pendingMedia;
+    if (!key || !pending?.media) return;
+    try {
+      const data = await readPhotos(key, pending.media);
+      if (!main.isConnected) return;
+      if (!data) throw new Error("Missing photos");
+      const extras =
+        !data.details || (detailsReady && details.restore(data.details));
+      const image =
+        !data.main ||
+        ((version === data.version ||
+          window.confirm(
+            "The saved photo has changed. Restore your unfinished photo here? Cancel keeps the newer saved photo.",
+          )) &&
+          photos.restore(data.main));
+      if (state.kind === "retry") {
+        state.restored = !extras || !!pending.partialDetails;
+        if (image && data.main && pending.submittedPhoto)
+          state.photo = photos.photoGen;
+      }
+      pendingMedia = undefined;
+      // A shared recovery now has a private copy. The other tab can
+      // keep editing or finish its own save independently.
+      if (sharedMedia || !image || !extras) await backupPhotos();
+      if (!extras || !image)
+        setStatus(
+          "Some photos changed. Check the photos here before saving.",
+          true,
+        );
+    } catch {
+      if (main.isConnected)
+        setStatus(
+          "Your photo backup couldn’t be opened. Check the photos and choose any missing ones again.",
+          true,
+        );
+    } finally {
+      pendingMedia = undefined;
+    }
+  }
+
+  void prunePhotos().catch(() => {
+    // Private browsing may block storage. Warn only when she picks a photo.
+  });
+  photos.onChange(() => void backupPhotos());
+  details.onChange(backupPhotos);
+
   refreshPreview();
   const schedule = maybe("de-publish-on");
   if (schedule) schedule.min = todayKey(new Date(Date.now() + 86_400_000));
@@ -547,6 +658,11 @@ export function createForm(
 
   return {
     alertChoice,
+    details,
+    get hasSavedPhotos() {
+      return !!pendingMedia;
+    },
+    restorePhotos,
     captureEdit,
     get revertedEdit() {
       return [...submitted].some((id) => !edited(id));
@@ -562,8 +678,7 @@ export function createForm(
       return state.kind === "leaving";
     },
     remember(upload: PendingUpload) {
-      // Retrying a correction records a new main-photo generation, but
-      // cannot restore the close-ups lost when the document reloaded.
+      // Keep partial recovery protection across failed correction attempts.
       const restored =
         state.kind === "retry" && state.restored && upload.before !== undefined;
       state = { kind: "retry", upload, photo: photos.photoGen, restored };

@@ -129,7 +129,10 @@ export const pl: Strings = {
     wallTitle: "Sprawdź, jak wygląda na ścianie",
     wallCamera: "Podgląd z aparatu",
     wallManual:
-      "Użyj aparatu lub zdjęcia ściany. Obrazy pozostają na tym urządzeniu.",
+      "Użyj aparatu lub zdjęcia ściany. Galeria nie otrzymuje Twoich zdjęć.",
+    wallShare: "Udostępnij podgląd",
+    wallSave: "Zapisz podgląd",
+    wallShareFailed: "Nie udało się wyeksportować podglądu. Spróbuj ponownie.",
     wallPlace:
       "Przeciągnij obraz i dostosuj jego rozmiar. Skala jest przybliżona.",
     wallSize: "Rozmiar obrazu",

@@ -119,7 +119,10 @@ export const it: Strings = {
     wallTitle: "Provalo sulla tua parete",
     wallCamera: "Anteprima con fotocamera",
     wallManual:
-      "Usa la fotocamera o una foto della parete. Le immagini restano su questo dispositivo.",
+      "Usa la fotocamera o una foto della parete. La galleria non riceve le tue immagini.",
+    wallShare: "Condividi anteprima",
+    wallSave: "Salva anteprima",
+    wallShareFailed: "Impossibile esportare l’anteprima. Riprova.",
     wallPlace:
       "Trascina il quadro e regola le dimensioni. La scala è approssimativa.",
     wallSize: "Dimensioni del quadro",

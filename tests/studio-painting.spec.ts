@@ -403,9 +403,17 @@ test("a close-up saved since the last build can be viewed and edited immediately
     .locator("#de-detail-files")
     .setInputFiles("tests/fixtures/site/content/paintings/1943x1967.jpg");
   await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
+  await page.getByRole("button", { name: "Move up photo 2" }).click();
+  await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
+  await page.reload();
+  await expect(page.locator("#de-detail-count")).toHaveText("2 of 9");
+  await expect(page.locator("#de-detail-list img").first()).toHaveJSProperty(
+    "naturalWidth",
+    1943,
+  );
   await page.locator("#de-save").click();
   await expect(page).toHaveURL(/\/admin\/?$/);
-  expect(committedText(writes[0], path)).toContain(name + ", detail-");
+  expect(committedText(writes[0], path)).toContain(", " + name);
   expect(writes[0]?.files.filter((f) => f.path.endsWith(".jpg"))).toHaveLength(
     1,
   );
@@ -645,6 +653,81 @@ async function savedSize(commits: PaintingCommit[]) {
   return [width, height];
 }
 
+test("a draft recovers the original, adjustments and close-ups and clears them after save", async ({
+  page,
+  browserName,
+}) => {
+  const writes = await captureDraft(page);
+  await stubPreviewRenderer(page);
+  await page.goto("/admin/paintings/new");
+  await page.locator("#de-title").fill("Here and There");
+  await page.locator("#de-price").fill("80");
+  // Fail if the worker quietly falls back on a supported browser.
+  if (browserName === "chromium")
+    await page.evaluate(() => {
+      const orig = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (cb, type, quality) {
+        if (quality === 0.85 && type === "image/jpeg")
+          throw new Error("Unexpected main-thread export");
+        orig.call(this, cb, type, quality);
+      };
+    });
+  const dir = "tests/fixtures/site/content/paintings/";
+  await page.locator("#de-photo").setInputFiles(dir + "2122x2118.jpg");
+  const meta = page.locator("#de-photo-meta");
+  await expect(meta).toContainText("2122 × 2118");
+  await page.locator("#de-rotate-90").click();
+  await expect(meta).toContainText("2118 × 2122");
+  await page.locator("#de-fix").click();
+  await page.locator("#pf-whole").click();
+  await page.locator("#pf-warm").fill("20");
+  await page.locator("#pf-done").click();
+  await page.locator("#de-detail-files").setInputFiles(dir + "1943x1967.jpg");
+  await expect(page.locator("#de-detail-count")).toHaveText("1 of 9");
+  await page.reload();
+  await expect(page.locator("#de-title")).toHaveValue("Here and There");
+  await expect(meta).toContainText("2118 × 2122");
+  await expect(page.locator("#de-detail-list img")).toHaveJSProperty(
+    "naturalWidth",
+    1943,
+  );
+  await page.locator("#de-fix").click();
+  await expect(page.locator("#pf-warm")).toHaveValue("20");
+  await page.locator("#pf-cancel").click();
+  await page.locator("#de-save-draft").click();
+  await expect(page).toHaveURL(/\/admin\/?$/);
+  const files = writes[0]?.files.filter((f) => f.path.endsWith(".jpg"));
+  expect(files).toHaveLength(2);
+  const image = files?.find((f) => f.path.endsWith("here-and-there.jpg"));
+  if (!image) throw new Error("No main image");
+  const saved = await sharp(
+    Buffer.from(image.contentBase64, "base64"),
+  ).metadata();
+  expect([saved.width, saved.height]).toEqual([2118, 2122]);
+  if (browserName === "chromium")
+    expect(saved.icc?.toString("latin1").replaceAll("\0", "")).toContain(
+      "Display P3",
+    );
+  expect(
+    await page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const req = indexedDB.open("studio-photos");
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const count = req.result
+              .transaction("snapshots")
+              .objectStore("snapshots")
+              .count();
+            count.onsuccess = () => resolve(count.result);
+            count.onerror = () => reject(count.error);
+            req.result.close();
+          };
+        }),
+    ),
+  ).toBe(0);
+});
+
 test("a late save leaves the next painting and its backup alone", async ({
   page,
 }) => {
@@ -697,6 +780,8 @@ test("an immediate save waits for the rotated JPEG", async ({ page }) => {
   });
   // Hold only the rotated JPEG export until Save is waiting for it.
   await page.evaluate(() => {
+    // Exercise the HTML canvas fallback, including export failures.
+    Object.defineProperty(window, "Worker", { value: undefined });
     const original = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
       if (this.width !== 1967 || this.height !== 1943)
@@ -794,9 +879,12 @@ test("publishing saves detail photos and translations and queues a single announ
   );
 });
 
-test("a failed first upload warns before retrying with fewer close-ups", async ({
+test("without photo storage a failed upload warns before retrying with fewer close-ups", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "indexedDB", { value: undefined }),
+  );
   const dir = "tests/fixtures/site/content/paintings/";
   await page.route("**/api/translate", (route) =>
     route.fulfill({ json: { langs: {} } }),
@@ -1596,6 +1684,8 @@ test("the same photo can be chosen again after a temporary export failure", asyn
   ] as const) {
     await page.goto("/admin/paintings/" + slug);
     await page.evaluate(() => {
+      // Exercise the HTML canvas fallback, including export failures.
+      Object.defineProperty(window, "Worker", { value: undefined });
       const original = HTMLCanvasElement.prototype.toBlob;
       HTMLCanvasElement.prototype.toBlob = function (callback) {
         HTMLCanvasElement.prototype.toBlob = original;
@@ -1627,6 +1717,20 @@ test("edit room replace swaps the framed photo", async ({ page }) => {
   // since the browser would otherwise keep showing the old candidate.
   await expect(frame).toHaveAttribute("src", /^blob:/);
   await expect(frame).not.toHaveAttribute("srcset", /./);
+  await page.reload();
+  await expect(frame).toHaveAttribute("src", /^blob:/);
+  // Decode the actual JPEG. A responsive picture can retain a density
+  // correction on the element's naturalWidth after switching sources.
+  expect(
+    await frame.evaluate(async (img: HTMLImageElement) => {
+      const bitmap = await createImageBitmap(
+        await (await fetch(img.src)).blob(),
+      );
+      const pixels = [bitmap.width, bitmap.height];
+      bitmap.close();
+      return pixels;
+    }),
+  ).toEqual([2122, 2118]);
   // An unreadable second choice cannot silently save the previous image.
   await page.locator("#de-replace-file").setInputFiles({
     name: "broken.jpg",
@@ -1946,8 +2050,7 @@ test("switching photos discards late suggestions and keeps hand-written alt text
   await expect(alt).toHaveValue("");
   await go.click();
   await expect(alt).toHaveValue("White shapes and a rust circle.");
-  // Autosave restores text, but not the photo. The generated description
-  // still belongs to the previous image, even after a reload.
+  // Restored suggestions still belong to that image after a reload.
   await expect
     .poll(() =>
       page.evaluate(() => sessionStorage.getItem("studio-autosave-v1|draft||")),

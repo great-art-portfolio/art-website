@@ -120,7 +120,10 @@ export const pt: Strings = {
     wallTitle: "Experimente na sua parede",
     wallCamera: "Ver com a câmera",
     wallManual:
-      "Use a câmera ou uma foto da parede. As imagens ficam neste dispositivo.",
+      "Use a câmera ou uma foto da parede. A galeria não recebe suas imagens.",
+    wallShare: "Compartilhar prévia",
+    wallSave: "Salvar prévia",
+    wallShareFailed: "Não foi possível exportar a prévia. Tente novamente.",
     wallPlace: "Arraste o quadro e ajuste o tamanho. A escala é aproximada.",
     wallSize: "Tamanho do quadro",
     wallPhoto: "Escolher uma foto",

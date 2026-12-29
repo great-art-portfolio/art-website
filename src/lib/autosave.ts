@@ -98,6 +98,11 @@ export type RoomBackup = TextValues & {
   /** Fields from a save whose outcome the browser couldn't verify yet. */
   unconfirmed?: string[];
   upload?: PendingUpload;
+  /** Local IndexedDB snapshot. A retry distinguishes a submitted image
+   * from a replacement picked after the last request. */
+  media?: string;
+  submittedPhoto?: true;
+  partialDetails?: true;
   sold?: boolean;
   email?: boolean;
   savedAt: number;
@@ -127,6 +132,12 @@ export function readBackup(raw: string | null, now: number): RoomBackup | null {
     backup.unconfirmed = unconfirmed;
   const upload = readUpload(rec["upload"]);
   if (upload) backup.upload = upload;
+  const media = rec["media"];
+  if (typeof media === "string" && /^[a-f0-9-]{36}$/.test(media)) {
+    backup.media = media;
+    if (upload && rec["submittedPhoto"] === true) backup.submittedPhoto = true;
+    if (upload && rec["partialDetails"] === true) backup.partialDetails = true;
+  }
   const original = rec["original"];
   for (const key of backupTextFields) {
     const value = rec[key];

@@ -194,13 +194,13 @@ test("public header becomes a bar only once the page scrolls", async ({
 }) => {
   await page.goto("/");
   const header = page.locator(".site-header");
-  // Clear over the top of the page.
-  await expect(header).not.toHaveAttribute("data-scrolled");
   // Partway through the first 80px the bar fills with the scroll in both directions.
   for (const [top, expected] of [
+    [0, 0],
     [40, 0.5],
     [600, 1],
     [20, 0.25],
+    [0, 0],
   ] as const) {
     await page.evaluate(
       (y) => window.scrollTo({ top: y, behavior: "instant" }),
@@ -208,12 +208,12 @@ test("public header becomes a bar only once the page scrolls", async ({
     );
     await expect
       .poll(() =>
-        header.evaluate((el) => Number(el.style.getPropertyValue("--bar"))),
+        header.evaluate((el) =>
+          Number(getComputedStyle(el, "::before").opacity),
+        ),
       )
       .toBeCloseTo(expected);
   }
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(header).not.toHaveAttribute("data-scrolled");
 });
 
 test("the footer's Credits page carries every licence in full", async ({
