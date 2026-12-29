@@ -218,4 +218,79 @@ test.describe("Android Chrome 159", () => {
     );
     await expect(page.locator("#wall-open")).toBeVisible();
   });
+
+  test("closing AR while the painting downloads dismisses the overlay immediately", async ({
+    page,
+  }) => {
+    // A session with no frames is enough to reach the wait for the model.
+    await page.addInitScript(() => {
+      sessionStorage.setItem("wallAr.googleOut", "1");
+      Object.defineProperty(
+        WebGL2RenderingContext.prototype,
+        "makeXRCompatible",
+        {
+          value: () => Promise.resolve(),
+        },
+      );
+      Object.defineProperty(window, "XRWebGLLayer", {
+        value: class {
+          framebufferWidth = 360;
+          framebufferHeight = 720;
+        },
+      });
+      class Session extends EventTarget {
+        updateRenderState() {}
+        requestReferenceSpace() {
+          return Promise.resolve({});
+        }
+        requestAnimationFrame() {
+          return 1;
+        }
+        cancelAnimationFrame() {}
+        requestHitTestSource() {
+          document.body.dataset.tracking = "ready";
+          return Promise.resolve({ cancel() {} });
+        }
+        end() {
+          this.dispatchEvent(new Event("end"));
+          return Promise.resolve();
+        }
+      }
+      Object.defineProperty(navigator, "xr", {
+        value: {
+          isSessionSupported: () => Promise.resolve(true),
+          requestSession: () => Promise.resolve(new Session()),
+        },
+      });
+    });
+    await page.goto("/paintings/night-reeds#ar-mount");
+    await expect(page.locator("#ar-stage")).toHaveAttribute(
+      "data-state",
+      "ready",
+      { timeout: 20_000 },
+    );
+    // Hold only the AR download. The page's own model is already visible.
+    let release: () => void = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/*.glb*", async (route) => {
+      await pending;
+      await route.continue();
+    });
+    const fallback = page.locator("#ar-stage button.ar-button");
+    try {
+      await Promise.all([page.waitForRequest("**/*.glb*"), fallback.click()]);
+      await expect(page.locator("body")).toHaveAttribute(
+        "data-tracking",
+        "ready",
+      );
+      const overlay = page.locator("body > div:has(.wall-ar-phone)");
+      await overlay.locator("button").click();
+      await expect(overlay).toHaveCount(0);
+      await expect(fallback).toBeVisible();
+    } finally {
+      release();
+    }
+  });
 });

@@ -395,23 +395,54 @@ async function run(
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 2.4));
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const ended = new Promise<void>((resolve) => {
-    session.addEventListener("end", () => resolve(), { once: true });
-  });
-  overlay.root
-    .querySelector("button")
-    ?.addEventListener("click", () => void session.end());
-
+  let closing = false;
   let hitSource: XRHitTestSource | undefined;
   let dropCurrentAnchor: (() => void) | undefined;
+  const ended = new Promise<void>((resolve) => {
+    session.addEventListener(
+      "end",
+      () => {
+        closing = true;
+        overlay.root.remove();
+        resolve();
+      },
+      { once: true },
+    );
+  });
+  const close = async () => {
+    if (closing) return;
+    closing = true;
+    // Release tracking while the session is still live. Android Back can
+    // end it independently, in which case the browser owns the shutdown.
+    try {
+      dropCurrentAnchor?.();
+    } catch {
+      // The anchor may already be gone.
+    }
+    try {
+      hitSource?.cancel();
+    } catch {
+      // The hit source may already be inactive.
+    }
+    await session.end().catch(() => undefined);
+  };
+  overlay.root
+    .querySelector("button")
+    ?.addEventListener("click", () => void close(), { once: true });
+
   try {
     await renderer.xr.setSession(session);
+    if (closing) return await ended;
     const viewer = await session.requestReferenceSpace("viewer");
+    if (closing) return await ended;
     // Planes only: a lone feature point's normal is a guess, and turned
     // the painting sideways.
     hitSource = await session.requestHitTestSource?.({ space: viewer });
     if (hitSource === undefined) throw new Error("No hit test");
-    const gltf = await model;
+    // An exit must not wait for a slow model, or let a late download
+    // start a render loop on a session that already ended.
+    const gltf = await Promise.race([model, ended]);
+    if (!gltf || closing) return await ended;
 
     // Centre the painting and put its back flat on the wall plane (z = 0).
     const art = gltf.scene;
@@ -540,6 +571,7 @@ async function run(
         kind: "wall" | "free",
       ) =>
         made.then((got) => {
+          if (closing) return;
           if (gen !== anchorGen || anchorWanted || !hung.visible) {
             got.delete();
             return;
@@ -715,7 +747,7 @@ async function run(
 
     renderer.setAnimationLoop((time, frame: XRFrame | undefined) => {
       // three also calls this outside XR frames, with no frame.
-      if (frame === undefined || refSpace === null) return;
+      if (closing || frame === undefined || refSpace === null) return;
       const pose = frame.getViewerPose(refSpace);
       // null, not undefined, while ARCore isn't tracking.
       const tracking = !!pose && !pose.emulatedPosition;
@@ -908,21 +940,11 @@ async function run(
 
     await ended;
   } catch (err) {
-    // Already ended is fine.
-    await session.end().catch(() => undefined);
+    if (closing) return await ended;
+    await close();
     throw new WallArError("AR stopped", true, err);
   } finally {
     renderer.setAnimationLoop(null);
-    try {
-      dropCurrentAnchor?.();
-    } catch {
-      // Session already ended.
-    }
-    try {
-      hitSource?.cancel();
-    } catch {
-      // Session already ended.
-    }
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       obj.geometry.dispose();
