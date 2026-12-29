@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,8 +42,8 @@ export const drafts = paintings.filter((p) => p.draft);
 
 // Scrolling to a form can bring the preview into view. Keep WebGL off the
 // critical path for form tests. Uploads still build the real model files.
-export async function stubPreviewRenderer(page: Page) {
-  await page.route("**/js/model-viewer.js*", (route) =>
+export async function stubPreviewRenderer(target: Page | BrowserContext) {
+  await target.route("**/js/model-viewer.js*", (route) =>
     route.fulfill({
       contentType: "application/javascript",
       body: 'customElements.define("model-viewer", class extends HTMLElement {});',

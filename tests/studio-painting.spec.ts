@@ -1,4 +1,10 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Page,
+  type Route,
+} from "@playwright/test";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import {
@@ -163,36 +169,40 @@ test("unsaved words follow a rename but not a new upload at the old path", async
   await expect(page.locator("#de-desc")).not.toHaveValue("A note to keep");
 });
 
+// All tabs share the file and the real recovery storage. Keep unrelated
+// WebGL startup and translation requests out of the save timing.
+async function sharedPainting(context: BrowserContext) {
+  const path = "src/content/paintings/1943x1967.md";
+  const file = { content: paintingFiles["1943x1967.md"]!, writes: 0 };
+  await context.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await stubPreviewRenderer(context);
+  await context.route("**/api/translate", (route) =>
+    route.fulfill({ json: { langs: {} } }),
+  );
+  await context.route("**/api/commit*", (route) => {
+    const req = route.request();
+    if (req.method() === "PUT") return route.fulfill({ json: { files: [] } });
+    if (req.method() === "GET") {
+      if (new URL(req.url()).searchParams.get("path") !== path)
+        return route.fulfill({ status: 404, json: { error: "Missing file" } });
+      return route.fulfill({ json: { content: file.content } });
+    }
+    const body = req.postDataJSON();
+    expect(body.expected[path]).toBe(file.content);
+    file.content = committedText(body, path);
+    file.writes++;
+    return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
+  });
+  return file;
+}
+
 test("a restored partial price cannot silently replace a later save in another tab", async ({
   page,
   context,
 }) => {
-  const path = "src/content/paintings/1943x1967.md";
-  let current = readFileSync(
-    "tests/fixtures/site/content/paintings/1943x1967.md",
-    "utf8",
-  );
-  let writes = 0;
-  await context.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  // Scrolling to Save can otherwise start a WebGL renderer in each tab.
-  // Exercise the real form and autosave without waiting on either preview.
-  await stubPreviewRenderer(page);
-  await context.route("**/api/translate", (route) =>
-    route.fulfill({ json: { langs: {} } }),
-  );
-  await context.route("**/api/commit*", async (route) => {
-    const req = route.request();
-    if (req.method() === "GET")
-      return route.fulfill({ json: { content: current } });
-    if (req.method() === "PUT") return route.fulfill({ json: { files: [] } });
-    const body = req.postDataJSON();
-    expect(body.expected[path]).toBe(current);
-    current = committedText(body, path);
-    writes++;
-    return route.fulfill({ status: 201, json: { ok: true, commit: "test" } });
-  });
+  const file = await sharedPainting(context);
   const room = "/admin/paintings/first-thaw";
   await page.goto(room);
   await page.locator("#de-price").fill("2");
@@ -208,7 +218,6 @@ test("a restored partial price cannot silently replace a later save in another t
     )
     .toBe(true);
   const other = await context.newPage();
-  await stubPreviewRenderer(other);
   await other.goto(room);
   // The browser dismisses an unanswered recovery prompt.
   await expect(other.locator("#de-price")).toHaveValue("125");
@@ -218,7 +227,7 @@ test("a restored partial price cannot silently replace a later save in another t
   await page.bringToFront();
   await page.locator("#de-price").fill("250");
   await page.locator("#de-save").click();
-  await expect.poll(() => current).toContain("price: 250.00");
+  await expect.poll(() => file.content).toContain("price: 250.00");
   await expect(page).toHaveURL(/\/admin\/?$/);
   await other.bringToFront();
   await other.locator("#de-medium").fill("Oil on canvas");
@@ -228,12 +237,12 @@ test("a restored partial price cannot silently replace a later save in another t
   });
   await other.locator("#de-save").click();
   await expect(other.locator("#de-medium")).toBeEditable();
-  expect(writes).toBe(1);
+  expect(file.writes).toBe(1);
   await other.locator("#de-price").fill("250");
   await other.locator("#de-save").click();
   await expect(other).toHaveURL(/\/admin\/?$/);
-  expect(current).toContain("price: 250.00");
-  expect(current).toContain('medium: "Oil on canvas"');
+  expect(file.content).toContain("price: 250.00");
+  expect(file.content).toContain('medium: "Oil on canvas"');
 });
 
 for (const reload of [false, true]) {
@@ -2222,28 +2231,23 @@ test("a second tab's save leaves the first tab's recovery copy intact", async ({
   context,
 }) => {
   const room = "/admin/paintings/first-thaw";
-  const path = "src/content/paintings/1943x1967.md";
-  let content = paintingFiles["1943x1967.md"]!;
-  await context.addInitScript(() =>
-    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
-  );
-  await context.route("**/api/commit*", (r) => {
-    const req = r.request();
-    if (req.method() === "PUT") return r.fulfill({ json: { files: [] } });
-    if (req.method() === "GET") return r.fulfill({ json: { content } });
-    content = committedText(req.postDataJSON(), path);
-    return r.fulfill({ status: 201, json: { ok: true, commit: "saved" } });
-  });
+  const file = await sharedPainting(context);
   const other = await context.newPage();
-  await page.goto(room);
-  await other.goto(room);
-  await expect(other.locator("#de-del")).toBeEnabled();
+  await Promise.all(
+    [page, other].map(async (tab) => {
+      await tab.goto(room);
+      await expect(tab.locator("#de-save")).toBeEnabled();
+    }),
+  );
+  await page.bringToFront();
   await page.locator("#de-desc").fill("The river at dawn");
   await expect
     .poll(() => page.evaluate(() => JSON.stringify(localStorage)))
     .toContain("The river at dawn");
+  await other.bringToFront();
   await other.locator("#de-price").fill("300");
   await other.locator("#de-save").click();
+  await expect.poll(() => file.content).toContain("price: 300.00");
   await expect(other).toHaveURL(/\/admin\/?$/);
   await page.close();
   const reopened = await context.newPage();
