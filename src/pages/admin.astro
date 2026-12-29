@@ -37,6 +37,7 @@ const mdFile = (id: string): string => {
 const localCollection = (await getCollection("paintings")).map((p) => ({
   slug: slugifyTitle(p.data.title),
   uploadId: p.data.uploadId ?? "",
+  photoVersion: p.data.photoVersion ?? "",
   title: p.data.title,
   price: p.data.price,
   sold: p.data.sold,

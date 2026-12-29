@@ -12,7 +12,7 @@ const { file, uploadId, label, title } = Astro.props;
 <button
   type="button"
   class="heart"
-  data-favourite={favouriteKey(file, uploadId)}
+  data-favourite={await favouriteKey(file, uploadId)}
   aria-label={`${label} · ${title}`}
   aria-pressed="false"
   title={label}

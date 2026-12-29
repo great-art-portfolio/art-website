@@ -12,12 +12,14 @@ import type { LocalPainting } from "./collection";
 /**
  * Publishes scheduled drafts whose date has arrived, in one commit. Each file
  * is re-read first so a stale row can't publish something already live,
- * trashed, or rescheduled. If the commit fails, the drafts stay as they were.
+ * trashed, or rescheduled. Return the exact files we saw or published so
+ * the dashboard uses the same version for display and confirmation.
  */
 export async function publishDueRows(
   rows: LocalPainting[],
   active: () => boolean,
-): Promise<LocalPainting[]> {
+): Promise<Map<string, string | null>> {
+  const latest = new Map<string, string | null>();
   const today = todayKey();
   const due = rows.filter(
     (r) =>
@@ -26,13 +28,14 @@ export async function publishDueRows(
       r.mdPath !== "" &&
       isPublishDue(r.publishOn, today),
   );
-  if (due.length === 0) return rows;
-  const flipped = new Map<string, string>();
+  const files: { path: string; blob: string }[] = [];
+  const names: string[] = [];
   const expected: Record<string, string> = {};
   let hasAlerts = false;
   for (const r of due) {
     const content = await api.getPaintingFile(r.mdPath);
-    if (!active()) return rows;
+    if (!active()) return latest;
+    latest.set(r.mdPath, content);
     if (content === null) continue;
     const parsed = parsePainting(content);
     if (
@@ -44,34 +47,29 @@ export async function publishDueRows(
       continue;
     if (!isPublishDue(parsed.publishOn, today)) continue;
     expected[r.mdPath] = content;
-    flipped.set(r.mdPath, publishDue(content, today));
+    files.push({ path: r.mdPath, blob: publishDue(content, today) });
+    names.push(`"${parsed.title}"`);
     if (parseAlerts(parsed.alertOnPublish).email) hasAlerts = true;
   }
-  if (flipped.size > 0) {
-    const names = due
-      .filter((r) => flipped.has(r.mdPath))
-      .map((r) => `"${r.title}"`)
-      .join(", ");
+  if (files.length > 0) {
     await api.commitFiles(
-      flipped.size === 1
-        ? `Publish scheduled painting: ${names}`
-        : `Publish ${flipped.size} scheduled paintings: ${names}`,
-      [...flipped].map(([path, blob]) => ({ path, blob })),
+      files.length === 1
+        ? `Publish scheduled painting: ${names[0]}`
+        : `Publish ${files.length} scheduled paintings: ${names.join(", ")}`,
+      files,
       [],
       expected,
     );
-    if (!active()) return rows;
+    if (!active()) return latest;
+    for (const file of files) latest.set(file.path, file.blob);
     const sent = hasAlerts
       ? " Your email list will be notified once the pages are live."
       : "";
     setStatus(
-      flipped.size === 1
-        ? `Published ${names} — live in a few minutes.${sent}`
-        : `Published ${flipped.size} scheduled paintings — live in a few minutes.${sent}`,
+      files.length === 1
+        ? `Published ${names[0]} — live in a few minutes.${sent}`
+        : `Published ${files.length} scheduled paintings — live in a few minutes.${sent}`,
     );
   }
-  return rows.map((r) => {
-    const snapshot = flipped.get(r.mdPath);
-    return snapshot ? { ...r, snapshot, draft: false, publishOn: "" } : r;
-  });
+  return latest;
 }

@@ -1,14 +1,17 @@
 /** QR codes: procedural painted-acrylic SVGs for printable gallery labels and
  * desktop AR blocks, and crisp minimal SVGs for the studio's 13px row icons. */
 import qrcode from "qrcode-generator";
-import type { Locale } from "../i18n/locales";
+import { localePath, type Locale } from "../i18n/locales";
 import { SITE_URL } from "./site";
 
 /** Absolute production URL of a painting's buyer page, in a language:
  * English at the root, others under /<code>/. */
-export function paintingPageUrl(slug: string, locale: Locale = "en"): string {
-  const prefix = locale === "en" ? "" : `/${locale}`;
-  return `${SITE_URL}${prefix}/paintings/${slug}`;
+export function paintingPageUrl(
+  slug: string,
+  locale: Locale = "en",
+  labelPath?: string,
+): string {
+  return SITE_URL + localePath(locale, labelPath ?? `/paintings/${slug}`);
 }
 
 /** Crisp minimal QR code SVG (used for 13px collection row marks). CSS sizes it. */

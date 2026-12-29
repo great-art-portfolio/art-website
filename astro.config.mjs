@@ -26,7 +26,7 @@ export default defineConfig({
           }
           // A permanent redirect would stick to the first title a phone
           // scanned. Rebuild temporary redirects from published work only.
-          const { paintings } = JSON.parse(
+          const { paintings, languages } = JSON.parse(
             readFileSync(new URL("catalog.json", dir), "utf8"),
           );
           const labels = new Map();
@@ -34,6 +34,10 @@ export default defineConfig({
             if (labels.has(labelPath))
               throw new Error(`Duplicate printed label: ${labelPath}`);
             labels.set(labelPath, `${labelPath} /paintings/${slug} 302`);
+            for (const code of languages) {
+              const path = `/${code}${labelPath}`;
+              labels.set(path, `${path} /${code}/paintings/${slug} 302`);
+            }
           }
           writeFileSync(
             file,

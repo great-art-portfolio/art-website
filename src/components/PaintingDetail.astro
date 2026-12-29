@@ -179,7 +179,7 @@ const comparisons = room
         }).title;
         return [
           getImage({ src: image, width: 800, format: "webp" }).then(
-            ({ src }) => ({
+            async ({ src }) => ({
               src,
               slug,
               title: translatedTitle,
@@ -187,7 +187,10 @@ const comparisons = room
               price: SHOW_PRICES
                 ? formatPriceCAD(Math.round(p.data.price * 100))
                 : undefined,
-              favourite: favouriteKey(p.filePath ?? p.id, p.data.uploadId),
+              favourite: await favouriteKey(
+                p.filePath ?? p.id,
+                p.data.uploadId,
+              ),
               href: localePath(locale, `/paintings/${slug}`),
               art: at(placement.art),
               light: at(placement.light),
@@ -1135,7 +1138,9 @@ const comparisons = room
             <div class="ar-scan">
               <span
                 class="ar-qr"
-                set:html={paintedQrSvg(paintingPageUrl(data.slug, locale))}
+                set:html={paintedQrSvg(
+                  paintingPageUrl(data.slug, locale, data.labelPath),
+                )}
               />
               <p class="hint" set:html={s.painting.wallScan} />
             </div>

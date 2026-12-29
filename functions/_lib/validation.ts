@@ -99,6 +99,7 @@ export function parseCatalogLanguages(raw: unknown): string[] {
 /** Checkout POST body from a painting page. */
 const checkoutBodySchema = z.object({
   slug: z.string().max(200),
+  labelPath: z.string().regex(LABEL_PATH).optional(),
   title: z.string().max(200),
   priceCents: z.number(),
   locale: z.string().max(16).optional(),

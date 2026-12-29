@@ -93,6 +93,51 @@ function stubMd(title: string, extra = "", sold = false): string {
   );
 }
 
+test("a replaced photo refreshes on the dashboard when its build arrives", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
+  );
+  await stubPaintingFiles(page, {
+    "1943x1967.md": paintingFiles["1943x1967.md"]!.replace(
+      "sold: false",
+      'sold: false\nphotoVersion: "replacement"',
+    ),
+  });
+  await page.clock.install();
+  await page.goto("/admin");
+  const row = page.locator(".row-card");
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".row-edit")).toBeVisible();
+  await expect(row.locator("img.thumb")).toHaveCount(0);
+  const next = await page.evaluate(() => {
+    const rows = JSON.parse(
+      document.getElementById("local-collection")?.textContent ?? "[]",
+    );
+    const painting = rows.find(
+      (r: { slug: string }) => r.slug === "first-thaw",
+    );
+    return JSON.stringify([
+      { ...painting, photoVersion: "replacement", image: "/new-photo.jpg" },
+    ]);
+  });
+  await page.route("**/admin", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body:
+        '<script type="application/json" id="local-collection">' +
+        next +
+        "</script>",
+    }),
+  );
+  await page.clock.fastForward(11_000);
+  await expect(row.locator("img.thumb")).toHaveAttribute(
+    "src",
+    "/new-photo.jpg",
+  );
+});
+
 test("drafts wait for their editor and fold independently of sold paintings", async ({
   page,
 }) => {
@@ -1355,13 +1400,29 @@ test("scheduled drafts whose day has come publish themselves", async ({
     sessionStorage.setItem("ADMIN_API_TOKEN", "test"),
   );
   const page = await authed.newPage();
-  const { commits } = await stubPaintingFiles(page, {
-    "soon.md": stubMd("Soon", `draft: true\npublishOn: "2000-01-01"\n`),
+  const { commits, files } = await stubPaintingFiles(page, {
+    "soon.md": stubMd("Early Study", `draft: true\npublishOn: "2000-01-01"\n`),
     "later.md": stubMd("Later", `draft: true\npublishOn: "2999-01-01"\n`),
     "held.md": stubMd(
       "Held",
       `draft: true\ntrash: true\npublishOn: "2000-01-01"\nalertOnPublish: "email"\n`,
     ),
+  });
+  // Another tab saves between the list read and the publication check.
+  let reads = 0;
+  await page.route("**/api/commit*", (route) => {
+    const req = route.request();
+    if (
+      req.method() === "GET" &&
+      req.url().includes("soon.md") &&
+      ++reads === 2
+    ) {
+      files["soon.md"] = files["soon.md"]!.replace(
+        "Early Study",
+        "Soon",
+      ).replace("price: 100", "price: 250");
+    }
+    return route.fallback();
   });
   await page.goto("/admin");
   // Loading the page publishes the due draft in one commit.
@@ -1372,6 +1433,11 @@ test("scheduled drafts whose day has come publish themselves", async ({
   expect(published).toMatch(/^draft: false$/m);
   expect(published).not.toMatch(/^publishOn:/m);
   await expect(page.locator("#admin-status")).toContainText('Published "Soon"');
+  const publishedRow = page.locator('[data-group="available"] .row-card');
+  await expect(publishedRow).toContainText("$250 CAD");
+  await publishedRow.locator(".row-del").click();
+  await expect(page.locator("#row-confirm-body")).toContainText('"Soon"');
+  await page.locator("#row-confirm-no").click();
   // Soon is now available. Later stays a draft and shows its date.
   await expect(page.locator('[data-group="available"] .row-card')).toHaveCount(
     1,

@@ -1,4 +1,5 @@
 import { isLocale, type Locale } from "../../src/i18n/locales";
+import { paintingLabelPath } from "../../src/lib/painting-label";
 import type { AppEnv } from "../_lib/env";
 import { gitConfig, readTextFile } from "../_lib/github";
 import { PAINTING_FILE } from "../_lib/gallery-paths";
@@ -158,8 +159,10 @@ async function livePainting(
   // Deleted in the studio since the build.
   if (md === null) return "missing";
   const p = parsePainting(md);
-  if (p === null) return null;
+  if (p === null) return "missing";
   return {
+    title: p.title,
+    labelPath: await paintingLabelPath(file, p.uploadId),
     sold: p.sold,
     draft: p.draft,
     trash: p.trash,

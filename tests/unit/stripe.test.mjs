@@ -16,6 +16,7 @@ import { markSold } from "../../src/lib/painting-edit.ts";
 
 const item = {
   slug: "night-reeds",
+  labelPath: "/q/0be21ccea069524d",
   title: "Night Reeds",
   priceCents: 14000,
   sold: false,
@@ -25,6 +26,7 @@ const catalog = [item, { ...item, slug: "gone", title: "Gone", sold: true }];
 
 const purchase = {
   slug: item.slug,
+  labelPath: item.labelPath,
   title: item.title,
   priceCents: item.priceCents,
 };
@@ -48,6 +50,7 @@ describe("checkoutParams", () => {
     assert.equal(p.get("line_items[0][price_data][unit_amount]"), "14000");
     assert.equal(p.get("line_items[0][price_data][currency]"), "cad");
     assert.equal(p.get("metadata[painting_file]"), item.file);
+    assert.equal(p.get("metadata[painting_label]"), item.labelPath);
     assert.equal(
       p.get("shipping_address_collection[allowed_countries][0]"),
       "CA",
@@ -61,10 +64,7 @@ describe("checkoutParams", () => {
       p.get("success_url"),
       "https://barbart.ca/thanks?painting=night-reeds",
     );
-    assert.equal(
-      p.get("cancel_url"),
-      "https://barbart.ca/paintings/night-reeds",
-    );
+    assert.equal(p.get("cancel_url"), "https://barbart.ca/q/0be21ccea069524d");
     assert.equal(p.get("automatic_tax[enabled]"), null);
     // Cards only: delayed methods would leave it buyable for days.
     assert.equal(p.get("payment_method_types[0]"), "card");
@@ -94,7 +94,7 @@ describe("checkoutParams", () => {
     );
     assert.equal(
       p.get("cancel_url"),
-      "https://barbart.ca/fr/paintings/night-reeds",
+      "https://barbart.ca/fr/q/0be21ccea069524d",
     );
   });
 });
@@ -280,7 +280,7 @@ function stubServices(fileMd, opts = {}) {
           });
     if (u.startsWith("https://api.stripe.com/v1/checkout/sessions?status=open"))
       return ok({
-        data: [
+        data: opts.open ?? [
           { id: "cs_test_1", metadata: { painting_slug: "night-reeds" } },
           { id: "cs_other", metadata: { painting_slug: "night-reeds" } },
           { id: "cs_else", metadata: { painting_slug: "shoreline" } },
@@ -366,6 +366,36 @@ describe("POST /api/stripe-webhook", () => {
     const res = await webhook({ request: webhookRequest(paidEvent()), env });
     assert.equal(res.status, 500);
     assert.equal(calls.commitMessage, "Sold online: Night Reeds");
+  });
+  it("follows a renamed work across checkouts but never marks a replacement sold", async () => {
+    const paid = paidEvent();
+    const metadata = paid.data.object.metadata;
+    metadata.painting_label = item.labelPath;
+    const open = [
+      {
+        id: "cs_renamed",
+        metadata: { ...metadata, painting_slug: "new-title" },
+      },
+      {
+        id: "cs_replacement",
+        metadata: { ...metadata, painting_label: "/q/1111111111111111" },
+      },
+    ];
+    const renamed = stubServices(md.replace("Night Reeds", "New Title"), {
+      open,
+    });
+    await webhook({ request: webhookRequest(paid), env });
+    assert.equal(renamed.trees.length, 1);
+    assert.deepEqual(renamed.expired, ["cs_renamed"]);
+    const other = stubServices(
+      md.replace("title:", 'uploadId: "another"\ntitle:'),
+      { open },
+    );
+    await webhook({ request: webhookRequest(paid), env });
+    assert.equal(other.trees.length, 0);
+    assert.match(other.emails[0].subject, /^Check this sale/);
+    assert.match(other.emails[0].text, /Nothing was marked sold/);
+    assert.deepEqual(other.expired, ["cs_renamed"]);
   });
   it("keeps an unreadable checkout event for a retry", async () => {
     stubServices(md);
@@ -556,6 +586,8 @@ describe("POST /api/checkout", () => {
       return new Response(null, { status: 500 });
     };
     for (const [changes, status] of [
+      [{ labelPath: "/q/1111111111111111" }, 409],
+      [{ labelPath: undefined }, 409],
       [{ priceCents: 1 }, 409],
       [{ title: "Another painting" }, 409],
       [{ slug: "gone", title: "Gone" }, 409],
@@ -570,6 +602,8 @@ describe("POST /api/checkout", () => {
   it("checks git for repriced, hidden, deleted or sold work before payment", async () => {
     const git = { GITHUB_TOKEN: "t", GITHUB_REPO: "o/r" };
     for (const [reason, file, status] of [
+      ["replaced", md.replace("title:", 'uploadId: "new"\ntitle:'), 409],
+      ["renamed", md.replace("Night Reeds", "Moonlit Reeds"), 409],
       ["repriced", md.replace("price: 140", "price: 160"), 409],
       ["draft", md.replace("sold: false", "sold: false\ndraft: true"), 404],
       ["trash", md.replace("sold: false", "sold: false\ntrash: true"), 404],

@@ -35,4 +35,13 @@ test("painting links answer directly, with no slash redirect", async ({
     const res = await request.get(path, { maxRedirects: 0 });
     expect(res.status(), path).toBe(200);
   }
+  for (const prefix of ["", "/fr"]) {
+    const res = await request.get(prefix + "/q/178ab337a2010fed", {
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(302);
+    expect(new URL(res.headers()["location"] ?? "", res.url()).pathname).toBe(
+      prefix + "/paintings/first-thaw",
+    );
+  }
 });

@@ -6,6 +6,7 @@ import PaintingDetail, {
 } from "../../../components/PaintingDetail.astro";
 import { formatDimensions } from "../../../lib/dims";
 import { slugifyTitle } from "../../../lib/site";
+import { paintingLabelPath } from "../../../lib/painting-label";
 
 // Every painting, published or draft, gets a studio room. Drafts have no
 // public buyer page (see paintings/[id]).
@@ -45,6 +46,10 @@ const data: PaintingDetailData = {
     painting.data.depthIn === undefined ? "" : String(painting.data.depthIn),
   image: painting.data.image,
   uploadId: painting.data.uploadId ?? "",
+  labelPath: await paintingLabelPath(
+    painting.filePath ?? painting.id,
+    painting.data.uploadId,
+  ),
   photoVersion: painting.data.photoVersion ?? painting.data.uploadId ?? "",
   detailPhotos: painting.data.detailPhotos,
   modelGlb: painting.data.modelGlb ?? "",

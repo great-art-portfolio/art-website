@@ -32,7 +32,7 @@ export const GET: APIRoute = async () => {
         priceCents: Math.round(p.data.price * 100),
         sold: p.data.sold,
         file: p.filePath ?? "",
-        labelPath: paintingLabelPath(p.filePath ?? p.id, p.data.uploadId),
+        labelPath: await paintingLabelPath(p.filePath ?? p.id, p.data.uploadId),
         uploaded: !!p.data.uploadId,
         announcementId: p.data.announcementId,
         image: (await getImage({ src: p.data.image, ...SHARE_IMAGE })).src,

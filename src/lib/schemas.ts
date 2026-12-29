@@ -25,6 +25,7 @@ const bakedRowSchema = z.object({
   order: z.number().int().nullable(),
   mdPath: z.string().min(1),
   uploadId: z.string().default(""),
+  photoVersion: z.string().default(""),
   views: z.number(),
 });
 

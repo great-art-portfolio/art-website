@@ -11,8 +11,8 @@ export interface ShareCaptionInput {
   sold: boolean;
   /** Preview meta line ("Oil on canvas · 24 × 36 in"), or "" when empty. */
   meta: string;
-  /** Public slug, or "" when the page isn't live yet. */
-  slug: string;
+  /** Permanent address, or "" when the page isn't live yet. */
+  labelPath: string;
 }
 
 /** Two lines: what the painting is and where to see it. */
@@ -24,6 +24,6 @@ export function buildShareCaption(input: ShareCaptionInput): string {
   if (input.meta !== "") head.push(input.meta);
   if (!input.sold && input.priceLabel !== null) head.push(input.priceLabel);
   const lines = [head.join(" — ")];
-  if (input.slug !== "") lines.push(`${SITE_URL}/paintings/${input.slug}`);
+  if (input.labelPath !== "") lines.push(SITE_URL + input.labelPath);
   return lines.join("\n");
 }

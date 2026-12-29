@@ -1410,13 +1410,14 @@ test("sharing keeps her custom caption for copying and offers the photo download
   const words = page.locator("#de-share-text");
   await expect(words).toHaveValue(/New in the gallery: “First Thaw”/);
   await expect(words).toHaveValue(/\$125 CAD/);
-  await expect(words).toHaveValue(/barbart\.ca\/paintings\/first-thaw/);
+  await expect(words).toHaveValue(/barbart\.ca\/q\/178ab337a2010fed/);
   await page.locator("#de-sold").check();
   await expect(words).toHaveValue(/^Sold — “First Thaw”/);
   await expect(words).not.toHaveValue(/CAD/);
   // Changing the title updates the text
   await page.locator("#de-title").fill("Thaw Remix");
   await expect(words).toHaveValue(/“Thaw Remix”/);
+  await expect(words).toHaveValue(/barbart\.ca\/q\/178ab337a2010fed/);
   // until the text is edited by hand, after which it stays.
   await words.fill("My own words");
   await page.locator("#de-sold").uncheck();

@@ -51,6 +51,8 @@ export type Sellable =
  * "missing" when its file is gone, null when git couldn't be read. */
 export type LivePainting =
   | {
+      labelPath: string;
+      title: string;
       sold: boolean;
       draft: boolean;
       trash: boolean;
@@ -86,12 +88,22 @@ export function findSellable(
 ): Sellable {
   const item = catalog.find((p) => p.slug === body.slug);
   if (item === undefined || live === "missing") return NOT_FOR_SALE;
+  // Two different works can share the same title and price over time.
+  if (
+    item.labelPath !== body.labelPath ||
+    (live && item.labelPath && item.labelPath !== live.labelPath)
+  )
+    return OUT_OF_DATE;
   if (item.sold || live?.sold === true) return JUST_SOLD;
   if (live !== null && (live.draft || live.trash)) return NOT_FOR_SALE;
   if (item.title !== body.title || item.priceCents !== body.priceCents)
     return OUT_OF_DATE;
   // Repriced in the studio since the build.
-  if (live !== null && live.priceCents !== item.priceCents) return OUT_OF_DATE;
+  if (
+    live !== null &&
+    (live.priceCents !== item.priceCents || live.title !== item.title)
+  )
+    return OUT_OF_DATE;
   return { ok: true, item };
 }
 
@@ -116,6 +128,7 @@ export function checkoutParams(
   p.set("metadata[painting_slug]", item.slug);
   p.set("metadata[painting_title]", item.title);
   p.set("metadata[painting_file]", item.file);
+  if (item.labelPath) p.set("metadata[painting_label]", item.labelPath);
   p.set("payment_intent_data[description]", `Painting: ${item.title}`);
   SHIP_TO.forEach((c, i) => {
     p.set(`shipping_address_collection[allowed_countries][${i}]`, c);
@@ -141,7 +154,7 @@ export function checkoutParams(
   );
   p.set(
     "cancel_url",
-    `${origin}${localePath(loc, `/paintings/${encodeURIComponent(item.slug)}`)}`,
+    `${origin}${localePath(loc, item.labelPath ?? `/paintings/${encodeURIComponent(item.slug)}`)}`,
   );
   return p;
 }
@@ -180,10 +193,11 @@ const MAX_EXPIRE = 20;
  */
 export async function expireOtherSessions(
   env: AppEnv,
-  slug: string,
+  painting: { slug: string; file: string; labelPath: string },
   keep: string,
 ): Promise<number> {
-  if (slug === "") return 0;
+  const { slug, file, labelPath } = painting;
+  if (!slug && !file && !labelPath) return 0;
   const auth = { Authorization: `Bearer ${env.STRIPE_SECRET_KEY ?? ""}` };
   try {
     // Every open checkout on the account, a page at a time: the painting's
@@ -204,12 +218,16 @@ export async function expireOtherSessions(
       };
       const rows = data.data ?? [];
       others.push(
-        ...rows.filter(
-          (s) =>
-            typeof s.id === "string" &&
-            s.id !== keep &&
-            s.metadata?.["painting_slug"] === slug,
-        ),
+        ...rows.filter((s) => {
+          if (typeof s.id !== "string" || s.id === keep) return false;
+          // Never fall back to the title when a permanent label disagrees.
+          const otherLabel = s.metadata?.["painting_label"];
+          if (labelPath || otherLabel)
+            return !!labelPath && otherLabel === labelPath;
+          const otherFile = s.metadata?.["painting_file"];
+          if (otherFile) return otherFile === file;
+          return !!slug && s.metadata?.["painting_slug"] === slug;
+        }),
       );
       const last = rows.at(-1)?.id;
       if (data.has_more !== true || typeof last !== "string") break;
@@ -335,7 +353,7 @@ function addressLines(a: StripeAddress): string[] {
 /** The artist's sale email: who bought what, and where to ship it. */
 export function saleEmail(
   event: StripeEvent,
-  opts: { alreadySold: boolean; marked: boolean },
+  opts: { alreadySold: boolean; marked: boolean; replaced: boolean },
 ): { subject: string; text: string } {
   const s = event.data.object;
   const title = s.metadata?.["painting_title"] ?? "a painting";
@@ -355,15 +373,17 @@ export function saleEmail(
     ship?.name ?? buyer?.name ?? "",
     ...addressLines(ship?.address ?? buyer?.address),
     "",
-    opts.alreadySold
-      ? "WARNING: this painting was already marked sold. If someone else bought it first, refund this buyer in the Stripe dashboard."
-      : opts.marked
-        ? "The painting is now marked sold on the website. Reply to this email to reach the buyer."
-        : "The website couldn't mark it sold by itself — open it in the studio and tick Sold, so nobody else buys it. Reply to this email to reach the buyer.",
+    opts.replaced
+      ? "The listing has changed since checkout. Nothing was marked sold. Check which painting the buyer ordered before shipping."
+      : opts.alreadySold
+        ? "WARNING: this painting was already marked sold. If someone else bought it first, refund this buyer in the Stripe dashboard."
+        : opts.marked
+          ? "The painting is now marked sold on the website. Reply to this email to reach the buyer."
+          : "The website couldn't mark it sold by itself — open it in the studio and tick Sold, so nobody else buys it. Reply to this email to reach the buyer.",
     s.livemode === true ? "" : "(Stripe test mode: no real money moved.)",
   ];
   return {
-    subject: `${opts.alreadySold ? "Check this sale" : "Sold"}: "${title}"`,
+    subject: `${opts.alreadySold || opts.replaced ? "Check this sale" : "Sold"}: "${title}"`,
     text: lines.filter((l, i) => l !== "" || lines[i - 1] !== "").join("\n"),
   };
 }

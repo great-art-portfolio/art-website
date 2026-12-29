@@ -23,6 +23,7 @@ export type CheckoutStart = { url: string } | { error: string };
 /** Asks the server for a Stripe Checkout page for one painting. */
 export async function startCheckout(painting: {
   slug: string;
+  labelPath: string | undefined;
   title: string;
   priceCents: number;
   locale?: string;
@@ -30,6 +31,7 @@ export async function startCheckout(painting: {
 }): Promise<CheckoutStart> {
   const payload = {
     slug: painting.slug,
+    labelPath: painting.labelPath,
     title: painting.title,
     priceCents: painting.priceCents,
     ...(painting.locale !== undefined &&

@@ -111,6 +111,7 @@ test("buy sends the page's painting and opens Stripe", async ({ page }) => {
   await page.waitForURL(/\/thanks/);
   expect(sent).toEqual({
     slug: "night-reeds",
+    labelPath: "/q/0be21ccea069524d",
     title: "Night Reeds",
     priceCents: 14000,
   });

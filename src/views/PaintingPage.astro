@@ -73,7 +73,7 @@ const data: PaintingDetailData = {
   modelUsdz: painting.data.modelUsdz ?? "",
   mdPath,
   uploadId: painting.data.uploadId ?? "",
-  labelPath: paintingLabelPath(
+  labelPath: await paintingLabelPath(
     painting.filePath ?? painting.id,
     painting.data.uploadId,
   ),

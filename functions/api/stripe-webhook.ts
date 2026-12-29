@@ -1,4 +1,5 @@
 import type { AppEnv } from "../_lib/env";
+import { paintingLabelPath } from "../../src/lib/painting-label";
 import {
   commitFiles,
   gitConfig,
@@ -115,6 +116,8 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   const title = event.data.object.metadata?.["painting_title"] ?? file;
   const session = event.data.object.id;
   const slug = event.data.object.metadata?.["painting_slug"] ?? "";
+  const labelPath = event.data.object.metadata?.["painting_label"] ?? "";
+  let replaced = false;
   let alreadySold = false;
   let marked = false;
   let duplicate = false;
@@ -122,7 +125,8 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   // A paid sale closes the painting's other checkouts whatever git says
   // (a second buyer of a sold painting just repeats it): now, after the
   // commit below, and again past checkout's cache.
-  const closeOthers = () => expireOtherSessions(env, slug, session);
+  const closeOthers = () =>
+    expireOtherSessions(env, { slug, file, labelPath }, session);
   const closeAgainLater = () => {
     const later = new Promise<void>((resolve) =>
       setTimeout(resolve, RECLOSE_AFTER_MS),
@@ -146,13 +150,29 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
       for (let attempt = 1; ; attempt += 1) {
         const at = await headSha(config);
         const md = await readTextFile(config, file, at);
+        const current = md === null ? null : parsePainting(md);
         if (md === null) {
+          replaced = true;
           await logEvent(env, {
             event: "sale.file_missing",
             message: "The sold painting's file is missing",
             detail: { file, session },
           });
-        } else if (parsePainting(md)?.sold === true) {
+        } else if (
+          !current ||
+          (labelPath
+            ? labelPath !== (await paintingLabelPath(file, current.uploadId))
+            : !!current.uploadId)
+        ) {
+          // A purged filename can belong to a new upload by the time
+          // the payment or a delivery retry reaches us.
+          replaced = true;
+          await logEvent(env, {
+            event: "sale.painting_changed",
+            message: "The checkout no longer matches the saved painting",
+            detail: { file, session },
+          });
+        } else if (current.sold) {
           if (soldSessionOf(md) === session) {
             duplicate = true;
             marked = true;
@@ -190,7 +210,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     }
   }
 
-  const mail = saleEmail(event, { alreadySold, marked });
+  const mail = saleEmail(event, { alreadySold, marked, replaced });
   const emailed = await sendSiteEmail(env, {
     to: [artistInbox(env)],
     ...(event.data.object.customer_details?.email

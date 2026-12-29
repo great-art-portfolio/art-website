@@ -83,7 +83,7 @@ export function createPreview(sharePhotoUrl: () => string) {
       sold: maybe("de-sold")?.checked ?? false,
       priceLabel: cents === null ? null : formatPriceCAD(cents),
       meta: maybe("pv-meta")?.textContent ?? "",
-      slug: document.getElementById("main")?.dataset.slug ?? "",
+      labelPath: document.getElementById("main")?.dataset.labelPath ?? "",
     });
   }
 

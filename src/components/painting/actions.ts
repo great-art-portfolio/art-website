@@ -61,6 +61,7 @@ export function initBuy() {
           say(status, pageMsg("openingCheckout"));
           void startCheckout({
             slug: live.slug,
+            labelPath: live.labelPath,
             title: live.title,
             priceCents: live.priceCents,
             locale,

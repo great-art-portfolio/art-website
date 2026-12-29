@@ -8,14 +8,18 @@ import {
   paintingLabelPath,
 } from "../../src/lib/painting-label.ts";
 
-it("keeps printed links and favourites with their upload when a filename is reused", () => {
-  const first = paintingLabelPath("item.md", "abc");
-  assert.equal(first, paintingLabelPath("renamed.md", "abc"));
-  assert.notEqual(first, paintingLabelPath("item.md", "def"));
-  assert.notEqual(first, paintingLabelPath("item.md"));
-  assert.equal(favouriteKey("paintings/item.md"), "item.md");
-  assert.equal(favouriteKey("paintings/item.md", "abc"), first);
-  assert.notEqual(favouriteKey("item.md", "def"), first);
+it("keeps printed links and favourites with their upload when a filename is reused", async () => {
+  const first = await paintingLabelPath("item.md", "abc");
+  assert.equal(first, await paintingLabelPath("renamed.md", "abc"));
+  assert.notEqual(first, await paintingLabelPath("item.md", "def"));
+  assert.notEqual(first, await paintingLabelPath("item.md"));
+  assert.equal(await favouriteKey("paintings/item.md"), "item.md");
+  assert.equal(await favouriteKey("paintings/item.md", "abc"), first);
+  assert.notEqual(await favouriteKey("item.md", "def"), first);
+  assert.equal(
+    await paintingLabelPath("src/content/paintings/1943x1967.md"),
+    "/q/178ab337a2010fed",
+  );
 });
 
 async function scanRasterSvg(svg, px, bg = "#ffffff") {
@@ -47,7 +51,11 @@ for (const [style, render] of [
     const longSlug =
       "a-very-long-painting-title-about-the-prairie-in-winter-light";
     for (const [url, expected] of [
-      ["https://barbart.ca" + paintingLabelPath("1943x1967.md")],
+      ["https://barbart.ca" + (await paintingLabelPath("1943x1967.md"))],
+      [
+        paintingPageUrl("first-thaw", "fr", "/q/178ab337a2010fed"),
+        "https://barbart.ca/fr/q/178ab337a2010fed",
+      ],
       [
         paintingPageUrl("night-reeds"),
         "https://barbart.ca/paintings/night-reeds",

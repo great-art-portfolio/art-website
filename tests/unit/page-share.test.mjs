@@ -9,9 +9,9 @@ it("builds a studio caption from available details without dangling separators",
     priceLabel: null,
     sold: false,
     meta: "",
-    slug: "first-thaw",
+    labelPath: "/q/178ab337a2010fed",
   };
-  const link = "https://barbart.ca/paintings/first-thaw";
+  const link = "https://barbart.ca/q/178ab337a2010fed";
   const title = "New in the gallery: “First Thaw”";
   assert.equal(
     buildShareCaption({
@@ -32,7 +32,7 @@ it("builds a studio caption from available details without dangling separators",
   );
   assert.equal(buildShareCaption(bare), `${title}\n${link}`);
   assert.equal(
-    buildShareCaption({ ...bare, title: "", slug: "" }),
+    buildShareCaption({ ...bare, title: "", labelPath: "" }),
     "New in the gallery: “Untitled”",
   );
 });

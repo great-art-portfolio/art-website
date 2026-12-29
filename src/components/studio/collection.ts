@@ -8,9 +8,11 @@ import { studioRowHtml as rowHtml, viewsLabel } from "../../lib/studio-rows";
 import {
   compareGalleryOrder,
   groupByAvailability,
+  SITE_URL,
   slugifyTitle,
 } from "../../lib/site";
 import { requireSamePainting } from "../../lib/painting-save";
+import { paintingLabelPath } from "../../lib/painting-label";
 import { parsePainting, setOrder } from "../../lib/painting-edit";
 import {
   clearPracticeOverlay,
@@ -66,6 +68,7 @@ export interface LocalPainting {
   /** Repo path for live deletes ("" for unsaved practice rows). */
   mdPath: string;
   uploadId: string;
+  photoVersion: string;
   /** Views over the past 30 days. 0 when unknown, which hides the count. */
   views: number;
   /** Gallery position from `order:` frontmatter. Null until first reordered. */
@@ -96,7 +99,10 @@ function waitForPages(
   attempt = 0,
 ): void {
   window.clearTimeout(pageCheck);
-  if (!rows.some((row) => row.building)) return;
+  // A photo replacement keeps its editor available during the rebuild.
+  const waiting = (row: LocalPainting) =>
+    row.building || (!row.trash && row.snapshot && !row.image);
+  if (!rows.some(waiting)) return;
   // Re-read only the built page. No GitHub calls or publishing side effects.
   pageCheck = window.setTimeout(
     async () => {
@@ -122,7 +128,13 @@ function waitForPages(
               let changed = false;
               for (const row of rows) {
                 const ready = builtPages.get(row.mdPath);
-                if (row.building && ready && pageReady(row, ready)) {
+                if (
+                  waiting(row) &&
+                  ready &&
+                  pageReady(row, ready) &&
+                  ready.photoVersion === row.photoVersion &&
+                  ready.image
+                ) {
                   row.building = false;
                   row.image = ready.image;
                   changed = true;
@@ -166,6 +178,7 @@ function seedLocalRows(raw: BakedRow[]): LocalPainting[] {
       medium: "",
       mdPath: r.mdPath,
       uploadId: r.uploadId,
+      photoVersion: r.photoVersion,
       views: 0,
       order: r.order,
     }));
@@ -189,6 +202,7 @@ function mergePractice(
       image: prev?.image ?? "",
       mdPath: prev?.mdPath ?? "",
       uploadId: prev?.uploadId ?? "",
+      photoVersion: prev?.photoVersion ?? "",
       views: prev?.views ?? 0,
       order: p.order ?? prev?.order ?? null,
     };
@@ -301,11 +315,20 @@ async function fillRowQrs(list: Element): Promise<void> {
     // Imported lazily because the studio dev server sometimes fails to
     // pre-bundle the generator, and a top-level import failure would break
     // the panel.
-    const { paintingPageUrl, qrSvg } = await import("../../lib/qr");
-    for (const el of empty) {
-      const slug = el.getAttribute("data-slug") ?? "";
-      el.innerHTML = qrSvg(paintingPageUrl(slug), 0);
-    }
+    const { qrSvg } = await import("../../lib/qr");
+    await Promise.all(
+      empty.map(async (el) => {
+        const row = el
+          .closest(".row-actions")
+          ?.querySelector<HTMLButtonElement>(".row-del");
+        if (!row?.dataset.md) return;
+        const path = await paintingLabelPath(
+          row.dataset.md,
+          row.dataset.uploadId,
+        );
+        el.innerHTML = qrSvg(SITE_URL + path, 0);
+      }),
+    );
   } catch {
     // Leave the plain link.
   }
@@ -554,7 +577,7 @@ async function showCollectionLoadError(
 // A retry or a return to the dashboard can finish before an earlier read.
 // Only the latest visit and request may replace the list or start cleanup.
 let collectionGen = 0;
-let publishingDue: Promise<LocalPainting[]> | undefined;
+let publishingDue: ReturnType<typeof publishDueRows> | undefined;
 async function refreshCollection(cleanup = true): Promise<void> {
   const list = maybe("edit-list");
   if (!list) return;
@@ -602,39 +625,45 @@ async function refreshCollection(cleanup = true): Promise<void> {
     return;
   }
   if (!active()) return;
-  const rows: LocalPainting[] = [];
-  for (const { f, content } of contents) {
-    const mdPath = `src/content/paintings/${f}`;
-    if (content === null) continue;
+  function rowFor(mdPath: string, content: string | null): LocalPainting[] {
+    if (content === null) return [];
     const p = parsePainting(content);
-    if (p === null || p.title === "") continue;
+    if (p === null || p.title === "") return [];
     const slug = slugifyTitle(p.title);
-    rows.push({
-      slug,
-      title: p.title,
-      price: Number(p.price),
-      sold: p.sold,
-      draft: p.draft,
-      publishOn: p.publishOn,
-      trash: p.trash,
-      trashedAt: p.trashedAt,
-      snapshot: content,
-      image:
-        builtPages.get(mdPath)?.uploadId === p.uploadId
-          ? (builtPages.get(mdPath)?.image ?? "")
-          : "",
-      alt: p.alt,
-      description: p.description,
-      widthIn: p.widthIn,
-      heightIn: p.heightIn,
-      depthIn: p.depthIn,
-      medium: p.medium,
-      mdPath,
-      uploadId: p.uploadId,
-      views: viewsBySlug[slug] ?? 0,
-      order: p.order,
-    });
+    const baked = builtPages?.get(mdPath);
+    return [
+      {
+        slug,
+        title: p.title,
+        price: Number(p.price),
+        sold: p.sold,
+        draft: p.draft,
+        publishOn: p.publishOn,
+        trash: p.trash,
+        trashedAt: p.trashedAt,
+        snapshot: content,
+        image:
+          baked?.uploadId === p.uploadId &&
+          baked.photoVersion === p.photoVersion
+            ? baked.image
+            : "",
+        alt: p.alt,
+        description: p.description,
+        widthIn: p.widthIn,
+        heightIn: p.heightIn,
+        depthIn: p.depthIn,
+        medium: p.medium,
+        mdPath,
+        uploadId: p.uploadId,
+        photoVersion: p.photoVersion,
+        views: viewsBySlug[slug] ?? 0,
+        order: p.order,
+      },
+    ];
   }
+  const rows = contents.flatMap(({ f, content }) =>
+    rowFor(`src/content/paintings/${f}`, content),
+  );
   // Purge trash older than 30 days, then publish due drafts. If the purge
   // fails, show the unpurged rows with an error toast instead of an empty list.
   let live = rows;
@@ -661,7 +690,11 @@ async function refreshCollection(cleanup = true): Promise<void> {
   try {
     if (cleanup) {
       publishingDue = publishDueRows(live, active);
-      live = await publishingDue;
+      const latest = await publishingDue;
+      live = live.flatMap((row) => {
+        const content = latest.get(row.mdPath);
+        return content === undefined ? [row] : rowFor(row.mdPath, content);
+      });
     }
   } catch (err: unknown) {
     if (!active()) return;
