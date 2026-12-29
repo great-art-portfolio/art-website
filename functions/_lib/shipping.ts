@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { flag, type AppEnv } from "./env";
 
 /** Shippo integration, disabled by default. Enable with ENABLE_SHIPPO and
@@ -14,16 +15,25 @@ export interface ShippoAddress {
   email?: string;
 }
 
-export interface ShippoQuote {
-  enabled: boolean;
-  rates?: unknown;
-}
+export type ShippoQuote =
+  { enabled: false } | { enabled: true; rates: unknown[] };
 
-export interface ShippoLabel {
-  enabled: boolean;
-  labelUrl?: string;
-  trackingNumber?: string;
-}
+export type ShippoLabel =
+  | { enabled: false }
+  | { enabled: true; labelUrl: string; trackingNumber: string };
+
+const quoteSchema = z.object({
+  status: z.string().optional(),
+  rates: z.array(z.unknown()),
+});
+
+// A 201 acknowledges creation of a transaction. It can still be pending
+// or failed, and a buyer's address can appear in the provider's errors.
+const labelSchema = z.object({
+  status: z.literal("SUCCESS"),
+  label_url: z.url({ protocol: /^https$/ }),
+  tracking_number: z.string().trim().min(1),
+});
 
 function auth(env: AppEnv): string {
   if (env.SHIPPO_API_TOKEN === undefined || env.SHIPPO_API_TOKEN === "") {
@@ -64,9 +74,11 @@ export async function fetchShippoRates(
       async: false,
     }),
   });
-  if (!res.ok) throw new Error(`Shippo error: ${await res.text()}`);
-  const data = (await res.json()) as { rates: unknown };
-  return { enabled: true, rates: data.rates };
+  if (!res.ok) throw new Error(`Shippo rates HTTP ${res.status}`);
+  const quote = quoteSchema.safeParse(await res.json());
+  if (!quote.success || quote.data.status === "ERROR")
+    throw new Error("Shippo didn't return shipping rates");
+  return { enabled: true, rates: quote.data.rates };
 }
 
 export async function buyShippoLabel(
@@ -83,14 +95,12 @@ export async function buyShippoLabel(
       async: false,
     }),
   });
-  if (!res.ok) throw new Error(`Shippo error: ${await res.text()}`);
-  const data = (await res.json()) as {
-    label_url: string;
-    tracking_number: string;
-  };
+  if (!res.ok) throw new Error(`Shippo transaction HTTP ${res.status}`);
+  const label = labelSchema.safeParse(await res.json());
+  if (!label.success) throw new Error("Shippo didn't confirm the label");
   return {
     enabled: true,
-    labelUrl: data.label_url,
-    trackingNumber: data.tracking_number,
+    labelUrl: label.data.label_url,
+    trackingNumber: label.data.tracking_number,
   };
 }

@@ -116,6 +116,11 @@ test("buy sends the page's painting and opens Stripe", async ({ page }) => {
     priceCents: 14000,
   });
   await expect(page.getByRole("heading", { name: "Thank you!" })).toBeVisible();
+  await page.locator(".lang-pick summary").click();
+  await page.locator('.lang-pick a[data-lang="fr"]').click();
+  await expect(page).toHaveURL(/\/fr\/thanks$/);
+  await expect(page.locator("main h1")).toContainText("Merci");
+  await expect(page.locator("main .back")).toHaveAttribute("href", "/fr");
 });
 
 test("a late checkout cannot redirect the next painting, which can still report a refusal", async ({

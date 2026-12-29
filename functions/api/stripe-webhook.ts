@@ -211,7 +211,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   }
 
   const mail = saleEmail(event, { alreadySold, marked, replaced });
-  const emailed = await sendSiteEmail(env, {
+  const delivery = sendSiteEmail(env, {
     to: [artistInbox(env)],
     ...(event.data.object.customer_details?.email
       ? { replyTo: event.data.object.customer_details.email }
@@ -226,7 +226,10 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     });
     return false;
   });
-  if (!emailed) {
+  // A slow or failed email must not leave the other buyers able to pay.
+  await closeOthers();
+  closeAgainLater();
+  if (!(await delivery)) {
     // Stripe retries; the painting is already marked, so the retry only
     // sends this email.
     await logEvent(env, {
@@ -236,7 +239,5 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
     });
     return serverError("Sale email not sent");
   }
-  await closeOthers();
-  closeAgainLater();
   return json(duplicate ? { ok: true, duplicate } : { ok: true, alreadySold });
 };

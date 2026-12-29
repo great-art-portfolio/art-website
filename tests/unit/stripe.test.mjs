@@ -361,11 +361,51 @@ describe("POST /api/stripe-webhook", () => {
     await Promise.all(background);
     assert.deepEqual(calls.expired, ["cs_other", "cs_other"]);
   });
-  it("answers 500 when the sale email fails, so Stripe tries again", async () => {
+  it("closes competing checkouts twice even if the artist's email needs a retry", async (t) => {
     const calls = stubServices(md, { emailDown: true });
-    const res = await webhook({ request: webhookRequest(paidEvent()), env });
+    const background = [];
+    const res = await webhook({
+      request: webhookRequest(paidEvent()),
+      env,
+      waitUntil: (task) => background.push(task),
+    });
     assert.equal(res.status, 500);
     assert.equal(calls.commitMessage, "Sold online: Night Reeds");
+    assert.deepEqual(calls.expired, ["cs_other"]);
+    t.mock.timers.tick(20_000);
+    await Promise.all(background);
+    assert.deepEqual(calls.expired, ["cs_other", "cs_other"]);
+  });
+  it("asks for a shipping address instead of using the buyer's address for another recipient", async () => {
+    const calls = stubServices(md);
+    const event = paidEvent({
+      customer_details: {
+        name: "Buyer",
+        email: "buyer@local.test",
+        address: {
+          line1: "1 Buyer Street",
+          city: "Toronto",
+          state: "ON",
+          postal_code: "M5V 1J9",
+          country: "CA",
+        },
+      },
+      collected_information: {
+        shipping_details: { name: "Recipient", address: null },
+      },
+    });
+    const res = await webhook({ request: webhookRequest(event), env });
+    assert.equal(res.status, 200);
+    assert.match(calls.emails[0].text, /confirm the shipping/i);
+    assert.doesNotMatch(calls.emails[0].text, /1 Buyer Street|Ship to:/);
+    const old = paidEvent().data.object.collected_information.shipping_details;
+    const legacy = paidEvent({
+      ...event.data.object,
+      collected_information: null,
+      shipping_details: old,
+    });
+    await webhook({ request: webhookRequest(legacy), env });
+    assert.match(calls.emails[1].text, /Ship to:\nAda Buyer\n1 Main St/);
   });
   it("follows a renamed work across checkouts but never marks a replacement sold", async () => {
     const paid = paidEvent();
@@ -564,7 +604,7 @@ describe("POST /api/checkout", () => {
       assert.equal(res.status, 403);
     }
   });
-  it("sends the built price to Stripe and returns its page", async () => {
+  it("sends the catalog price and artwork type to Stripe and returns its page", async () => {
     let sent = null;
     globalThis.fetch = async (url, init) => {
       assert.equal(String(url), "https://api.stripe.com/v1/checkout/sessions");
@@ -573,11 +613,31 @@ describe("POST /api/checkout", () => {
         JSON.stringify({ url: "https://checkout.stripe.com/c/pay/x" }),
       );
     };
-    const res = await post(purchase);
+    const res = await post({ ...purchase, print: true });
     assert.deepEqual(await res.json(), {
       url: "https://checkout.stripe.com/c/pay/x",
     });
     assert.equal(sent.get("line_items[0][price_data][unit_amount]"), "14000");
+    const description = "line_items[0][price_data][product_data][description]";
+    assert.match(sent.get(description), /Original painting/);
+    const printCatalog = {
+      paintings: [{ ...item, print: true }],
+      languages: ["fr"],
+    };
+    const printOrder = await post(
+      { ...purchase, print: false, locale: "fr" },
+      { ASSETS: { fetch: async () => Response.json(printCatalog) } },
+    );
+    assert.equal(printOrder.status, 200);
+    assert.equal(sent.get(description), "Tirage");
+    assert.equal(
+      sent.get("line_items[0][price_data][product_data][name]"),
+      item.title,
+    );
+    assert.equal(
+      sent.get("payment_intent_data[description]"),
+      "Print: Night Reeds",
+    );
   });
   it("rejects mismatched, sold and unknown listings before contacting Stripe", async () => {
     const calls = [];
@@ -597,6 +657,24 @@ describe("POST /api/checkout", () => {
       assert.equal(res.status, status, JSON.stringify(changes));
     }
     assert.deepEqual(calls, []);
+  });
+
+  it("answers a French buyer in French if the painting just sold or changed", async () => {
+    const sold = await post({
+      ...purchase,
+      slug: "gone",
+      title: "Gone",
+      locale: "fr",
+    });
+    assert.equal(sold.status, 409);
+    assert.equal((await sold.json()).error, "Cette œuvre a trouvé preneur.");
+    const changed = await post({
+      ...purchase,
+      priceCents: 13000,
+      locale: "fr",
+    });
+    assert.equal(changed.status, 409);
+    assert.match((await changed.json()).error, /Le paiement/);
   });
 
   it("checks git for repriced, hidden, deleted or sold work before payment", async () => {

@@ -10,7 +10,13 @@ const { locale = "en" } = Astro.props;
 const s = t(locale).thanks;
 ---
 
-<Layout title={s.title} description={s.description} noindex locale={locale}>
+<Layout
+  title={s.title}
+  description={s.description}
+  noindex
+  locale={locale}
+  alternates="/thanks"
+>
   <main class="thanks" id="main">
     <p class="eyebrow">{s.eyebrow}</p>
     <h1>{s.heading}</h1>

@@ -1,4 +1,5 @@
-import { localePath, type Locale } from "../../src/i18n/locales";
+import { isLocale, localePath, type Locale } from "../../src/i18n/locales";
+import { t } from "../../src/i18n/strings";
 import { formatPriceCAD } from "../../src/lib/money";
 import { flag, type AppEnv } from "./env";
 import { logEvent } from "./log";
@@ -61,21 +62,25 @@ export type LivePainting =
   | "missing"
   | null;
 
-const NOT_FOR_SALE: Sellable = {
-  ok: false,
-  status: 404,
-  error: "That painting isn't for sale.",
+const refusals = {
+  missing: "That painting isn't for sale.",
+  sold: "Sorry, this painting has just sold.",
+  stale: "This page is out of date. Reload it and try again.",
 };
-const JUST_SOLD: Sellable = {
-  ok: false,
-  status: 409,
-  error: "Sorry, this painting has just sold.",
-};
-const OUT_OF_DATE: Sellable = {
-  ok: false,
-  status: 409,
-  error: "This page is out of date. Reload it and try again.",
-};
+
+// The buyer sees these 4xx replies directly on the painting page.
+function refused(reason: keyof typeof refusals, locale?: string): Sellable {
+  const words = isLocale(locale) && locale !== "en" ? t(locale) : null;
+  return {
+    ok: false,
+    status: reason === "missing" ? 404 : 409,
+    error: !words
+      ? refusals[reason]
+      : reason === "sold"
+        ? words.painting.soldNote
+        : words.paintingClient.checkoutUnavailable,
+  };
+}
 
 /** Matches the page's request against the built catalog, then against
  * git when it's known (a sale, an edit or a deletion since the build). The
@@ -87,23 +92,25 @@ export function findSellable(
   live: LivePainting = null,
 ): Sellable {
   const item = catalog.find((p) => p.slug === body.slug);
-  if (item === undefined || live === "missing") return NOT_FOR_SALE;
+  if (item === undefined || live === "missing")
+    return refused("missing", body.locale);
   // Two different works can share the same title and price over time.
   if (
     item.labelPath !== body.labelPath ||
     (live && item.labelPath && item.labelPath !== live.labelPath)
   )
-    return OUT_OF_DATE;
-  if (item.sold || live?.sold === true) return JUST_SOLD;
-  if (live !== null && (live.draft || live.trash)) return NOT_FOR_SALE;
+    return refused("stale", body.locale);
+  if (item.sold || live?.sold === true) return refused("sold", body.locale);
+  if (live !== null && (live.draft || live.trash))
+    return refused("missing", body.locale);
   if (item.title !== body.title || item.priceCents !== body.priceCents)
-    return OUT_OF_DATE;
+    return refused("stale", body.locale);
   // Repriced in the studio since the build.
   if (
     live !== null &&
     (live.priceCents !== item.priceCents || live.title !== item.title)
   )
-    return OUT_OF_DATE;
+    return refused("stale", body.locale);
   return { ok: true, item };
 }
 
@@ -115,6 +122,7 @@ export function checkoutParams(
   opts: { tax: boolean; nowSec: number; locale?: Locale },
 ): URLSearchParams {
   const loc: Locale = opts.locale ?? "en";
+  const words = t(loc).painting;
   const p = new URLSearchParams();
   p.set("mode", "payment");
   p.set("line_items[0][quantity]", "1");
@@ -123,13 +131,16 @@ export function checkoutParams(
   p.set("line_items[0][price_data][product_data][name]", item.title);
   p.set(
     "line_items[0][price_data][product_data][description]",
-    "Original painting",
+    item.print ? words.print : words.eyebrow,
   );
   p.set("metadata[painting_slug]", item.slug);
   p.set("metadata[painting_title]", item.title);
   p.set("metadata[painting_file]", item.file);
   if (item.labelPath) p.set("metadata[painting_label]", item.labelPath);
-  p.set("payment_intent_data[description]", `Painting: ${item.title}`);
+  p.set(
+    "payment_intent_data[description]",
+    `${item.print ? "Print" : "Painting"}: ${item.title}`,
+  );
   SHIP_TO.forEach((c, i) => {
     p.set(`shipping_address_collection[allowed_countries][${i}]`, c);
   });
@@ -340,14 +351,31 @@ export function isPaidSale(event: StripeEvent): boolean {
 const money = (cents: number | null | undefined): string =>
   formatPriceCAD(cents ?? 0);
 
-function addressLines(a: StripeAddress): string[] {
-  if (a === null || a === undefined) return ["(no address)"];
-  const cityLine = [a.city, a.state, a.postal_code]
-    .filter((s) => s !== null && s !== undefined && s !== "")
-    .join(" ");
-  return [a.line1, a.line2, cityLine, a.country].filter(
-    (s): s is string => s !== null && s !== undefined && s !== "",
-  );
+// A buyer can send a gift to a different person. Never fill gaps in
+// shipping details with the name or address used for payment.
+function shippingLines(
+  name: string | null | undefined,
+  a: StripeAddress,
+): string[] {
+  if (
+    !name?.trim() ||
+    !a?.line1?.trim() ||
+    !a.city?.trim() ||
+    !a.state?.trim() ||
+    !a.postal_code?.trim() ||
+    !a.country?.trim()
+  )
+    return [
+      "Please confirm the shipping name and address with the buyer before shipping.",
+    ];
+  return [
+    "Ship to:",
+    name,
+    a.line1,
+    ...(a.line2 ? [a.line2] : []),
+    `${a.city} ${a.state} ${a.postal_code}`,
+    a.country,
+  ];
 }
 
 /** The artist's sale email: who bought what, and where to ship it. */
@@ -369,9 +397,7 @@ export function saleEmail(
       ? `Phone: ${buyer.phone}`
       : "",
     "",
-    "Ship to:",
-    ship?.name ?? buyer?.name ?? "",
-    ...addressLines(ship?.address ?? buyer?.address),
+    ...shippingLines(ship?.name, ship?.address),
     "",
     opts.replaced
       ? "The listing has changed since checkout. Nothing was marked sold. Check which painting the buyer ordered before shipping."

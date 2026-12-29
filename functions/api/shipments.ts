@@ -30,8 +30,9 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   } catch {
     return badRequest("Invalid JSON");
   }
+  const buying = body["action"] === "buy";
   try {
-    if (body["action"] === "buy") {
+    if (buying) {
       const rateId = typeof body["rateId"] === "string" ? body["rateId"] : "";
       if (rateId === "") return badRequest("rateId is required");
       const label = await buyShippoLabel(context.env, { rateId });
@@ -59,10 +60,16 @@ export const onRequestPost: PagesFunction<AppEnv> = async (context) => {
   } catch (err) {
     await logEvent(context.env, {
       event: "shipping.threw",
-      message: "Quoting shipping threw",
+      message: buying
+        ? "Couldn't confirm the shipping label"
+        : "Couldn't get shipping rates",
       err,
       request: context.request,
     });
-    return serverError();
+    return serverError(
+      buying
+        ? "Couldn't confirm the label. Check Shippo before buying another one."
+        : "Couldn't load shipping rates. Try again later.",
+    );
   }
 };
