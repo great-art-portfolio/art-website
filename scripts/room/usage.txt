@@ -1,10 +1,13 @@
 Usage: scripts/room/tools COMMAND [arguments]
 
-  fetch ASSET_DIR
-      Download the CC0 scene models and textures from Poly Haven.
+  render RENDER_DIR [--preview] [--cpu]
+      Render living-room.blend offline to room.jpg and room.json.
+      Use --preview for a quick 600×400 check and --cpu to skip Metal.
   export RENDER_DIR [SITE_ROOT]
-      Write room WebPs and measurements. SITE_ROOT defaults to this checkout.
+      Write the full render's WebPs and measurements. SITE_ROOT defaults to this checkout.
   composite RENDER_DIR PHOTO WIDTH_IN HEIGHT_IN OUT.jpg
       Save a full-size preview and a second crop named OUT-close.jpg.
+  fetch ASSET_DIR
+      Optionally download the original CC0 furnishings and floor textures.
 
-RENDER_DIR contains Blender's room.json and room.jpg. See scripts/room/README.md.
+See scripts/room/README.md for editing and rendering the packed scene.

@@ -1,4 +1,4 @@
-//! Files needed by room.py, at the fixed resolutions used for this render.
+//! Optional originals for editing the furnishings packed in living-room.blend.
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{

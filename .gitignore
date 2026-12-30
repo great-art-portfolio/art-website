@@ -48,3 +48,4 @@ NEXT_PROMPT.md
 
 # Local Rust room utilities
 /scripts/room/target/
+/scripts/room/*.blend[0-9]*
