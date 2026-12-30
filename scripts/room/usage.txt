@@ -1,0 +1,10 @@
+Usage: scripts/room/tools COMMAND [arguments]
+
+  fetch ASSET_DIR
+      Download the CC0 scene models and textures from Poly Haven.
+  export RENDER_DIR [SITE_ROOT]
+      Write room WebPs and measurements. SITE_ROOT defaults to this checkout.
+  composite RENDER_DIR PHOTO WIDTH_IN HEIGHT_IN OUT.jpg
+      Save a full-size preview and a second crop named OUT-close.jpg.
+
+RENDER_DIR contains Blender's room.json and room.jpg. See scripts/room/README.md.

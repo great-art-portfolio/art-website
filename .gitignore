@@ -45,3 +45,6 @@ NEXT_PROMPT.md
 !.env.example
 *.pem
 *.key
+
+# Local Rust room utilities
+/scripts/room/target/

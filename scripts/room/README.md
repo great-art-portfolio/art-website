@@ -1,26 +1,37 @@
 # Room render
 
-The painting page's "In a room" view: each painting hangs at true size
+The painting page's "In a room" view hangs each painting at true size
 above a sofa in a Blender render. `src/lib/room.ts` places it from the
 measurements in `src/lib/room-data.ts`.
 
-To change the room:
+## Rebuild the room
 
-1. `python3 -I scripts/room/fetch.py <assets dir>` downloads the models
-   and floor texture (2k glTF and jpg) into a folder outside the repo.
-2. `blender -b --python scripts/room/room.py -- <assets dir> <render dir> 256 2000`
-   builds the scene and renders `room.jpg` and `room.json`. The camera
-   faces the wall square on, so the wall has one scale.
-3. `python3 -I scripts/room/export.py <render dir>` writes
-   `public/rooms/living-room-*.webp`, the light map, and
-   `src/lib/room-data.ts`.
+Use Rust and Cargo, a C compiler for libwebp, curl and Blender on the Mac.
+The Rust helpers run only when preparing assets. The site build uses the
+existing WebP files and measurements.
 
-`composite.py` hangs a painting photo on a render for a quick look
-outside the site.
+1. `scripts/room/tools fetch ASSET_DIR` downloads 2k glTF models and JPEG
+   textures. Use a directory outside the checkout. Existing files are reused.
+2. `blender -b --python scripts/room/room.py -- ASSET_DIR RENDER_DIR 256 2000`
+   builds the scene in Blender and renders `room.jpg` and `room.json`.
+   The camera faces the wall square on, giving the wall a single scale.
+3. `scripts/room/tools export RENDER_DIR` writes the three room sizes and
+   the lighting map in `public/rooms/` and the measurements in
+   `src/lib/room-data.ts`. Append a separate output directory to review
+   the generated files without replacing the site's current assets.
+
+## Preview a painting locally
+
+`scripts/room/tools composite RENDER_DIR painting.jpg 24 18 preview.jpg`
+hangs a 24 × 18 inch painting nine inches above the sofa. It writes
+`preview.jpg` and a closer `preview-close.jpg` that keeps the sofa in view.
+The painting takes the wall's light and casts a soft shadow.
+
+Run `cargo test --locked --manifest-path scripts/room/Cargo.toml` for
+offline tests of the files, lighting, placement and downloads.
 
 ## Assets
 
-All from Poly Haven, CC0 (no attribution required, any use):
-`sofa_02`, `potted_plant_01`, `side_table_01` (models) and `wood_floor`
-(texture). The wall, skirting board, ceiling and lights are made in
-`room.py`.
+The models (`sofa_02`, `potted_plant_01`, `side_table_01`) and floor
+texture (`wood_floor`) come from Poly Haven under CC0. The wall, skirting
+board, ceiling and lights are made in `room.py` with Blender's Python API.
